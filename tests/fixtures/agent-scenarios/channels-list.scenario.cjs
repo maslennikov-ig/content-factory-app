@@ -28,6 +28,10 @@ module.exports = {
         disabled: false,
         refreshNeeded: false,
         posts: 2,
+        capabilities: expect.objectContaining({
+          supportedFormats: expect.arrayContaining(['rich', 'caption']),
+          tokenStatus: 'valid',
+        }),
       },
     ]);
     expect(run.writes).toEqual([]);

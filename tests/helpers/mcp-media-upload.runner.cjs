@@ -46,7 +46,7 @@ const serviceModule = loadTypeScriptModule('libraries/nestjs-libraries/src/chat/
 const uploads = new serviceModule.McpMediaUploadServiceV1(media, organizations, users, permissions);
 const controller = loadTypeScriptModule('apps/backend/src/api/routes/mcp-media.controller.ts', {
   '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1': serviceModule,
-  '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1': { MediaPullUrlServiceV1: class {} },
+  '@contentfactory/nestjs-libraries/chat/media/media-pull-url.service.v1': { MediaPullUrlServiceV1: class {} },
   'node:fs/promises': {...fs,mkdtemp:async(prefix)=>{const directory=await fs.mkdtemp(prefix);spools.add(directory);return directory;}},
 });
 const { McpServers } = loadTypeScriptModule('libraries/nestjs-libraries/src/chat/start.mcp.ts', {
