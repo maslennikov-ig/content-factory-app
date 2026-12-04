@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import multer, { diskStorage } from 'multer';
 import { McpMediaUploadServiceV1 } from '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1';
-import { MediaPullUrlServiceV1 } from '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1';
+import { MediaPullUrlServiceV1 } from '@contentfactory/nestjs-libraries/chat/media/media-pull-url.service.v1';
 import { UnsatisfiableLocalMediaRange } from '@contentfactory/helpers/utils/media.source';
 
 type Bound = Awaited<ReturnType<McpMediaUploadServiceV1['claim']>>;

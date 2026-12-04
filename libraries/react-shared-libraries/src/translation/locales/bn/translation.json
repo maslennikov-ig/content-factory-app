@@ -2206,6 +2206,8 @@
   "validation_tiktok_interactions_changed": "TikTok-এর ইন্টারঅ্যাকশন সেটিংস বদলেছে। প্রকাশের আগে মন্তব্য, Duet এবং Stitch যাচাই করুন।",
   "validation_tiktok_disclosure_invalid": "প্রকাশের আগে TikTok-এর বাণিজ্যিক ঘোষণা নির্বাচিত ব্র্যান্ড ও গোপনীয়তার সেটিংসের সঙ্গে মিলতে হবে।",
   "validation_tiktok_duration_invalid": "TikTok ভিডিওর দৈর্ঘ্য পাওয়া যাচ্ছে না অথবা এটি অ্যাকাউন্টের বর্তমান সীমা ছাড়িয়েছে। প্রকাশের আগে ভিডিওটি পরীক্ষা করুন।",
+  "validation_tiktok_video_mp4_only": "TikTok ভিডিও পোস্টের জন্য MP4 ফরম্যাট প্রয়োজন।",
+  "validation_tiktok_photo_jpeg_webp_only": "TikTok ফটো পোস্ট শুধু JPEG বা WebP ছবি সমর্থন করে।",
   "media_settings_save_failed": "মিডিয়ার সেটিংস সংরক্ষণ করা যায়নি। প্রবেশাধিকার যাচাই করে আবার চেষ্টা করুন।",
   "media_settings_provider_support": "Reels ও YouTube কভার ছবি সমর্থন করে; Reels ও TikTok ভিডিওর ফ্রেম বেছে নেওয়া সমর্থন করে। প্রতিটি প্ল্যাটফর্ম কেবল তার সমর্থিত সেটিংস প্রয়োগ করে।",
   "comment": "মন্তব্য",

@@ -10,11 +10,11 @@ export function mediaPresentationKind(media: {
   name: string;
   type?: string;
 }): 'image' | 'video' {
-  if (isVideoMediaPath(media.path) || isVideoMediaPath(media.name)) return 'video';
   const pathname = (media.path || '').split(/[?#]/, 1)[0];
   const extension = /\.([a-z0-9]+)$/i.exec(pathname)?.[1] ||
     /\.([a-z0-9]+)$/i.exec(media.name)?.[1];
   if (extension) {
+    if (isVideoMediaPath(`a.${extension}`)) return 'video';
     if (/^(png|jpe?g|gif|webp|avif|svg|bmp|heic)$/i.test(extension)) return 'image';
   }
   return media.type === 'video' || media.type?.startsWith('video/') ? 'video' : 'image';

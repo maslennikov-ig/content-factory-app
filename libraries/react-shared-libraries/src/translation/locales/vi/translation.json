@@ -2206,6 +2206,8 @@
   "validation_tiktok_interactions_changed": "Cài đặt tương tác TikTok đã thay đổi. Hãy kiểm tra bình luận, Duet và Stitch trước khi đăng.",
   "validation_tiktok_disclosure_invalid": "Trước khi đăng, thông tin công bố thương mại trên TikTok phải phù hợp với thương hiệu và quyền riêng tư đã chọn.",
   "validation_tiktok_duration_invalid": "Không xác định được thời lượng video TikTok hoặc video vượt quá giới hạn hiện tại của tài khoản. Hãy kiểm tra video trước khi đăng.",
+  "validation_tiktok_video_mp4_only": "Bài đăng video TikTok yêu cầu định dạng MP4.",
+  "validation_tiktok_photo_jpeg_webp_only": "Bài đăng ảnh TikTok chỉ hỗ trợ ảnh JPEG hoặc WebP.",
   "media_settings_save_failed": "Không thể lưu cài đặt nội dung đa phương tiện. Hãy kiểm tra quyền truy cập rồi thử lại.",
   "media_settings_provider_support": "Reels và YouTube hỗ trợ ảnh bìa; Reels và TikTok hỗ trợ chọn khung hình video. Mỗi nền tảng chỉ áp dụng các cài đặt mà nền tảng đó hỗ trợ.",
   "comment": "Bình luận",

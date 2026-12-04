@@ -486,6 +486,7 @@ describe('kcxz.49: scheduling and moving over MCP ask in the conversation', () =
     const offered = catalogue.filter((one) => one.risk === 'confirm' && registry.isMcpCapability(one));
     expect(offered.map(({ id, mcpConfirm }) => [id, mcpConfirm])).toEqual([
       ['telegram.publish_ready', 'ask'],
+      ['post.publish_ready', 'ask'],
       ['video.heygen_voice_intake', 'ask'],
       ['video.heygen_voice_select', 'ask'],
       ['plan.schedule', 'request'],

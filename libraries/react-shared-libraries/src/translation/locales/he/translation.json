@@ -2206,6 +2206,8 @@
   "validation_tiktok_interactions_changed": "הגדרות האינטראקציה ב-TikTok השתנו. בדקו תגובות, Duet ו-Stitch לפני הפרסום.",
   "validation_tiktok_disclosure_invalid": "לפני הפרסום, הגילוי המסחרי ב-TikTok חייב להתאים למותגים ולהגדרות הפרטיות שנבחרו.",
   "validation_tiktok_duration_invalid": "משך הסרטון ב-TikTok אינו זמין או חורג מהמגבלה הנוכחית של החשבון. יש לבדוק את הסרטון לפני הפרסום.",
+  "validation_tiktok_video_mp4_only": "פוסטים של וידאו ב-TikTok דורשים פורמט MP4.",
+  "validation_tiktok_photo_jpeg_webp_only": "פוסטים של תמונות ב-TikTok תומכים רק בתמונות JPEG או WebP.",
   "media_settings_save_failed": "לא ניתן לשמור את הגדרות המדיה. בדקו את הרשאות הגישה ונסו שוב.",
   "media_settings_provider_support": "Reels ו-YouTube תומכים בתמונות שער; Reels ו-TikTok תומכים בבחירת פריים מהסרטון. כל פלטפורמה מחילה רק את ההגדרות שבהן היא תומכת.",
   "comment": "תגובה",

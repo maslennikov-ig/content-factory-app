@@ -429,7 +429,12 @@ export const buildCapabilityTool = (
     // A confirm call asks before anything runs: the card's own line.
     // A refusal of the arguments (a zone not named over MCP) is the tool's
     // answer, as it would be from the run.
-    if (asksByCode && capability.risk === 'confirm' && !confirmed) {
+    const needsMcpConfirm =
+      asksByCode &&
+      capability.risk === 'confirm' &&
+      !confirmed &&
+      (capability.mcpConfirmCondition ? capability.mcpConfirmCondition(input) : true);
+    if (needsMcpConfirm) {
       let line: string | undefined;
       try {
         line = await capability.describeApproval?.(

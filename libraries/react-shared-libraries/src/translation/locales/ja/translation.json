@@ -2206,6 +2206,8 @@
   "validation_tiktok_interactions_changed": "TikTokの交流設定が変更されました。公開前にコメント、Duet、Stitchを確認してください。",
   "validation_tiktok_disclosure_invalid": "公開前に、TikTokの商用コンテンツの開示を、選択したブランドとプライバシー設定に合わせてください。",
   "validation_tiktok_duration_invalid": "TikTok動画の長さを取得できないか、アカウントの現在の上限を超えています。公開前に動画を確認してください。",
+  "validation_tiktok_video_mp4_only": "TikTokの動画投稿にはMP4形式が必要です。",
+  "validation_tiktok_photo_jpeg_webp_only": "TikTokの写真投稿ではJPEGまたはWebP画像のみがサポートされています。",
   "media_settings_save_failed": "メディア設定を保存できませんでした。アクセス権を確認して、もう一度お試しください。",
   "media_settings_provider_support": "ReelsとYouTubeはカバー画像に、ReelsとTikTokは動画のフレーム指定に対応しています。各プラットフォームで対応する設定のみが適用されます。",
   "comment": "コメント",

@@ -177,7 +177,8 @@ describe('the chat’s facts.add', () => {
   };
 
   test('stores the same moment the form does and answers the day named', async () => {
-    const { output, written } = await run('2027-12-31', 'America/Los_Angeles');
+    const futureDay = `${new Date().getUTCFullYear() + 1}-12-31`;
+    const { output, written } = await run(futureDay, 'America/Los_Angeles');
     expect(written[0].freshUntil).toBe(
       adapter.buildFactCreatePayload(
         {
@@ -188,17 +189,18 @@ describe('the chat’s facts.add', () => {
           temporalKind: 'CURRENT',
           effectiveFrom: '',
           effectiveTo: '',
-          freshUntil: '2027-12-31',
+          freshUntil: futureDay,
         },
         'America/Los_Angeles'
       ).freshUntil
     );
     expect(written[0].temporalKind).toBe('CURRENT');
-    expect(output.summary.validUntil).toBe('2027-12-31');
+    expect(output.summary.validUntil).toBe(futureDay);
   });
 
   test('a day that is not a day is refused before anything is written', async () => {
-    const { output, written } = await run('2027-02-30', 'Europe/Moscow');
+    const leapInvalidDay = `${new Date().getUTCFullYear() + 1}-02-30`;
+    const { output, written } = await run(leapInvalidDay, 'Europe/Moscow');
     expect(written).toEqual([]);
     expect(output).toMatchObject({ ok: false, code: 'FACT_DATE_INVALID' });
   });

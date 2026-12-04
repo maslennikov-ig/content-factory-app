@@ -52,6 +52,14 @@ const EXACT: Record<string, { key: string; fallback: string }> = {
     key: 'validation_tiktok_interactions_changed',
     fallback: 'TikTok interaction settings changed. Review comments, Duet and Stitch before publishing.',
   },
+  'TikTok video posts require MP4 format': {
+    key: 'validation_tiktok_video_mp4_only',
+    fallback: 'TikTok video posts require MP4 format',
+  },
+  'TikTok photo posts only support JPEG or WebP images': {
+    key: 'validation_tiktok_photo_jpeg_webp_only',
+    fallback: 'TikTok photo posts only support JPEG or WebP images',
+  },
   // --- checkValidity: media rules per provider -----------------------------
   'You can only upload one video per post.': {
     key: 'validation_one_video_per_post',

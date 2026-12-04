@@ -226,6 +226,8 @@ export type CapabilityDeclaration<
    *   сделать, зачем спрашивать повторно»).
    */
   mcpConfirm?: 'ask' | 'request';
+  /** Optional MCP-only gate for `confirm` + `mcpConfirm: 'ask'` (defaults to always asking). */
+  mcpConfirmCondition?: (input: z.infer<TInput>) => boolean;
   /**
    * `confirm` class, and an `asksInWebChat` one, required: the approval card's «what and where», read from
    * the workspace for the stored arguments (the entity by id, in the caller's

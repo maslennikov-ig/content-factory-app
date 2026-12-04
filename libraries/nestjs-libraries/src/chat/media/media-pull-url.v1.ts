@@ -1,6 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { MediaService } from '@contentfactory/nestjs-libraries/database/prisma/media/media.service';
 import { mcpUrls } from '@contentfactory/nestjs-libraries/database/prisma/oauth/mcp-urls';
 
 export const MEDIA_PULL_TTL_SECONDS = 30 * 60;
@@ -124,22 +122,4 @@ export function createMediaPullUrlV1(input: {
   const token = signMediaPullTokenV1(input);
   const filename = sanitizePullFilenameV1(input.filename);
   return `${base}/mcp-media/pull/${token}/${filename}`;
-}
-
-@Injectable()
-export class MediaPullUrlServiceV1 {
-  constructor(private readonly media: MediaService) {}
-
-  async openPullMedia(
-    token: string,
-    options: { signal?: AbortSignal; range?: string; headOnly?: boolean } = {}
-  ) {
-    const scope = verifyMediaPullTokenV1(token);
-    if (!scope) throw new NotFoundException();
-    return this.media.openOwnedMediaV1(scope.organizationId, scope.mediaId, {
-      signal: options.signal,
-      range: options.range,
-      localMetadataOnly: options.headOnly,
-    });
-  }
 }

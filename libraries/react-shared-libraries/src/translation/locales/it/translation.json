@@ -2206,6 +2206,8 @@
   "validation_tiktok_interactions_changed": "Le impostazioni di interazione di TikTok sono cambiate. Controlla commenti, Duet e Stitch prima di pubblicare.",
   "validation_tiktok_disclosure_invalid": "Prima della pubblicazione, la dichiarazione commerciale di TikTok deve corrispondere ai marchi e alla privacy selezionati.",
   "validation_tiktok_duration_invalid": "La durata del video TikTok non è disponibile o supera il limite attuale dell’account. Controlla il video prima di pubblicare.",
+  "validation_tiktok_video_mp4_only": "I post video su TikTok richiedono il formato MP4.",
+  "validation_tiktok_photo_jpeg_webp_only": "I post foto su TikTok supportano solo immagini JPEG o WebP.",
   "media_settings_save_failed": "Impossibile salvare le impostazioni multimediali. Verifica i permessi di accesso e riprova.",
   "media_settings_provider_support": "Reels e YouTube supportano le immagini di copertina; Reels e TikTok supportano la scelta di un fotogramma del video. Ogni piattaforma applica soltanto le impostazioni supportate.",
   "comment": "Commento",

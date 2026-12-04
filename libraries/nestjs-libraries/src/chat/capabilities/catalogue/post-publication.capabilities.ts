@@ -633,14 +633,17 @@ function mapStatusReceipt(post: {
   };
 }
 
-function buildConfirmationQuestion(ctx: CapabilityRunContext, input: PostPublishInput, prepared: PreparedPost): string {
+function buildConfirmationQuestion(ctx: ApprovalDescribeContext, input: PostPublishInput, prepared: PreparedPost): string {
   const ru = ctx.language === 'ru';
-  const name = prepared.channel.displayName || prepared.channel.name;
+  const name = (prepared.channel.displayName || prepared.channel.name).slice(0, 80);
   const excerpt = prepared.textForPreview.slice(0, 80);
   const when = input.mode === 'schedule'
     ? localTime(prepared.publishDateIso, prepared.zone, ctx.language) || prepared.publishDateIso
     : null;
-  const mediaLabel = prepared.media.map((m) => (m.originalName || m.name).slice(0, 60)).join(', ');
+  const mediaLabel = prepared.media
+    .map((m) => (m.originalName || m.name).slice(0, 40))
+    .join(', ')
+    .slice(0, 120);
   const disclosureNote = prepared.disclosures.length
     ? (ru
         ? ` Подтверждение TikTok: ${prepared.disclosures.map((d) => d.url).join(', ')}.`
@@ -653,10 +656,22 @@ function buildConfirmationQuestion(ctx: CapabilityRunContext, input: PostPublish
     : '';
 
   if (ru) {
-    const action = when ? `Запланировать на ${when}` : 'Опубликовать сейчас';
+    const action = input.mode === 'draft'
+      ? 'Создать черновик'
+      : input.mode === 'reserve'
+        ? 'Поставить в резерв'
+        : when
+          ? `Запланировать на ${when}`
+          : 'Опубликовать сейчас';
     return `${action} в канал «${name}» (${prepared.channel.providerIdentifier}, формат ${input.format})${excerpt ? ` текст «${excerpt}»` : ''}${mediaLabel ? ` с медиа: ${mediaLabel}` : ''}${input.firstComment ? ' и первым комментарием' : ''}?${disclosureNote}${followUpNote}`;
   }
-  const action = when ? `Schedule for ${when}` : 'Publish now';
+  const action = input.mode === 'draft'
+    ? 'Create draft'
+    : input.mode === 'reserve'
+      ? 'Reserve'
+      : when
+        ? `Schedule for ${when}`
+        : 'Publish now';
   return `${action} to “${name}” (${prepared.channel.providerIdentifier}, format ${input.format})${excerpt ? ` “${excerpt}”` : ''}${mediaLabel ? ` with media: ${mediaLabel}` : ''}${input.firstComment ? ' and a first comment' : ''}?${disclosureNote}${followUpNote}`;
 }
 
@@ -668,10 +683,26 @@ export const postPublishReady = defineCapability({
   input: postPublishInput,
   description:
     'Create, reserve, schedule, or immediately publish one ready post to Instagram, YouTube, TikTok, or Telegram with verbatim text (no LLM rewriting). Modes draft and reserve run without confirmation. Modes schedule (requires scheduledAt + timeZone) and publish_now first return a 24-hour one-time confirmation code; repeat the exact call with confirmation after the person approves. Poll post_publication_status with the same requestId.',
-  risk: 'write',
+  risk: 'confirm',
   mcpConfirm: 'ask',
+  mcpConfirmCondition: (input) => input.mode === 'schedule' || input.mode === 'publish_now',
   door: door(PostsController, 'createPost'),
   untrusted: [],
+  describeApproval: async (ctx, input) => {
+    const prepared = await prepareUniversalPost(ctx, input);
+    const posts = ctx.service(PostsService);
+    const [validation] = await posts.validatePosts(ctx.organizationId, prepared.body.posts);
+    if (!validation || !validation.valid || validation.errors !== true ||
+        validation.emptyContent || validation.tooLong) {
+      throw codedFailure(
+        'POST_PUBLISH_VALIDATION_FAILED',
+        typeof validation?.errors === 'string'
+          ? validation.errors
+          : validation?.settingsError || 'The post does not pass channel validation.'
+      );
+    }
+    return buildConfirmationQuestion(ctx, input, prepared);
+  },
   approvalContent: async (ctx, input) => {
     const prepared = await prepareUniversalPost(ctx, input);
     return prepared.canonicalContent;

@@ -95,9 +95,24 @@ async function samplePayloads() {
 
 describe('media_prepare_upload + ffprobe/sharp/subtitle inspection', () => {
   let tmpDir;
+  let prevMcpEnabled;
+  let prevBackendUrl;
+  let prevFrontendUrl;
   beforeAll(() => {
+    prevMcpEnabled = process.env.MCP_ENABLED;
+    prevBackendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
+    prevFrontendUrl = process.env.FRONTEND_URL;
     process.env.MCP_ENABLED = 'true';
     process.env.NEXT_PUBLIC_BACKEND_URL = 'https://factory.example/api';
+    process.env.FRONTEND_URL = 'https://factory.example';
+  });
+  afterAll(() => {
+    if (prevMcpEnabled === undefined) delete process.env.MCP_ENABLED;
+    else process.env.MCP_ENABLED = prevMcpEnabled;
+    if (prevBackendUrl === undefined) delete process.env.NEXT_PUBLIC_BACKEND_URL;
+    else process.env.NEXT_PUBLIC_BACKEND_URL = prevBackendUrl;
+    if (prevFrontendUrl === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = prevFrontendUrl;
   });
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cf-prep-upload-'));

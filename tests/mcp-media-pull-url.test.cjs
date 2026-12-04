@@ -58,24 +58,27 @@ describe('HMAC Pull-URL (/api/mcp-media/pull/:token/:filename)', () => {
     };
 
     const pullModule = loadTypeScriptModule('libraries/nestjs-libraries/src/chat/media/media-pull-url.v1.ts', {
-      '@contentfactory/nestjs-libraries/database/prisma/media/media.service': { MediaService: class MediaService {} },
       '@contentfactory/nestjs-libraries/database/prisma/oauth/mcp-urls': {
         mcpUrls: () => (process.env.NEXT_PUBLIC_BACKEND_URL ? { issuer: process.env.NEXT_PUBLIC_BACKEND_URL } : null),
       },
     });
+    const pullServiceModule = loadTypeScriptModule('libraries/nestjs-libraries/src/chat/media/media-pull-url.service.v1.ts', {
+      '@contentfactory/nestjs-libraries/database/prisma/media/media.service': { MediaService: class MediaService {} },
+      './media-pull-url.v1': pullModule,
+    });
     const mockUploadModule = { McpMediaUploadServiceV1: class McpMediaUploadServiceV1 {} };
     const controllerModule = loadTypeScriptModule('apps/backend/src/api/routes/mcp-media.controller.ts', {
       '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1': mockUploadModule,
-      '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1': pullModule,
+      '@contentfactory/nestjs-libraries/chat/media/media-pull-url.service.v1': pullServiceModule,
     });
 
-    const pullService = new pullModule.MediaPullUrlServiceV1(fakeMediaService);
+    const pullService = new pullServiceModule.MediaPullUrlServiceV1(fakeMediaService);
     class TestModule {}
     Module({
       controllers: [controllerModule.McpMediaControllerV1],
       providers: [
         { provide: mockUploadModule.McpMediaUploadServiceV1, useValue: {} },
-        { provide: pullModule.MediaPullUrlServiceV1, useValue: pullService },
+        { provide: pullServiceModule.MediaPullUrlServiceV1, useValue: pullService },
         controllerModule.McpMediaTicketInterceptorV1,
       ],
     })(TestModule);
