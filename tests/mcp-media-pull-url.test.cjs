@@ -160,10 +160,13 @@ describe('HMAC Pull-URL (/api/mcp-media/pull/:token/:filename)', () => {
     const badRangeRes = await fetch(pullUrl, { headers: { Range: 'bytes=999-1005' }, redirect: 'manual' });
     expect(badRangeRes.status).toBe(416);
 
-    // Forged signature -> 404
+    // Forged signature -> 404 (even if only a trailing base64url char is altered)
     const token = pullUrl.split('/pull/')[1].split('/')[0];
-    const forged = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
-    expect((await fetch(`${baseUrl}/mcp-media/pull/${forged}/test-video.mp4`)).status).toBe(404);
+    const forgedTail = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
+    expect((await fetch(`${baseUrl}/mcp-media/pull/${forgedTail}/test-video.mp4`)).status).toBe(404);
+    const [payloadPart, sigPart] = token.split('.');
+    const forgedHead = `${payloadPart}.${(sigPart[0] === 'A' ? 'B' : 'A')}${sigPart.slice(1)}`;
+    expect((await fetch(`${baseUrl}/mcp-media/pull/${forgedHead}/test-video.mp4`)).status).toBe(404);
 
     // Expired token -> 404
     const expiredToken = signMediaPullTokenV1({

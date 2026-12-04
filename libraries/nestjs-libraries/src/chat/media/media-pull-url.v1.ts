@@ -83,7 +83,14 @@ export function verifyMediaPullTokenV1(
   }
   const expectedSig = createHmac('sha256', key).update(payloadB64).digest();
   const providedSig = Buffer.from(providedSigB64, 'base64url');
-  if (expectedSig.length !== providedSig.length || !timingSafeEqual(expectedSig, providedSig)) {
+  const expectedSigB64 = Buffer.from(expectedSig.toString('base64url'), 'utf8');
+  const providedSigUtf8 = Buffer.from(providedSigB64, 'utf8');
+  if (
+    expectedSig.length !== providedSig.length ||
+    !timingSafeEqual(expectedSig, providedSig) ||
+    expectedSigB64.length !== providedSigUtf8.length ||
+    !timingSafeEqual(expectedSigB64, providedSigUtf8)
+  ) {
     return null;
   }
   try {
