@@ -60,13 +60,13 @@ export class MediaService {
   }
 
   /** Server-selected storage source; callers must additionally prove post/media association. */
-  async openOwnedMediaV1(organizationId: string, mediaId: string, options: { signal?: AbortSignal; thumbnail?: boolean; range?: string } = {}) {
+  async openOwnedMediaV1(organizationId: string, mediaId: string, options: { signal?: AbortSignal; thumbnail?: boolean; range?: string; localMetadataOnly?: boolean } = {}) {
     const row = await this._mediaRepository.getMediaById(organizationId, mediaId);
     if (!row || row.deletedAt || row.organizationId !== organizationId) throw new NotFoundException();
     const path = options.thumbnail ? row.thumbnail : row.path;
     if (!path) throw new NotFoundException();
     if (options.thumbnail && !await this._mediaRepository.getLiveMediaByPath(organizationId, path)) throw new NotFoundException();
-    const source = await readMediaSource(path, { signal: options.signal, range: options.range });
+    const source = await readMediaSource(path, { signal: options.signal, range: options.range, localMetadataOnly: options.localMetadataOnly });
     return { ...source, contentType: lookup(path.split('?')[0]) || 'application/octet-stream', filename: row.originalName || row.name };
   }
 

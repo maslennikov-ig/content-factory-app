@@ -46,6 +46,7 @@ const serviceModule = loadTypeScriptModule('libraries/nestjs-libraries/src/chat/
 const uploads = new serviceModule.McpMediaUploadServiceV1(media, organizations, users, permissions);
 const controller = loadTypeScriptModule('apps/backend/src/api/routes/mcp-media.controller.ts', {
   '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1': serviceModule,
+  '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1': { MediaPullUrlServiceV1: class {} },
   'node:fs/promises': {...fs,mkdtemp:async(prefix)=>{const directory=await fs.mkdtemp(prefix);spools.add(directory);return directory;}},
 });
 const { McpServers } = loadTypeScriptModule('libraries/nestjs-libraries/src/chat/start.mcp.ts', {
@@ -215,5 +216,36 @@ let app, client;
   assert.equal(storageWrites, 3);
   assert([...spools].every(directory => !existsSync(directory)));
   report.directPhoto = true;
+
+  const vttBytes = Buffer.from('WEBVTT\n\n00:00:00.000 --> 00:00:02.500\nHello world\n', 'utf8');
+  const vttProof = randomBytes(32).toString('base64url');
+  const preparedVtt = unwrap(await call('media_prepare_upload', {
+    kind: 'subtitle',
+    file: {
+      name: 'captions.vtt',
+      size: vttBytes.length,
+      mimeType: 'text/vtt',
+      sha256: createHash('sha256').update(vttBytes).digest('hex'),
+      uploadProofSha256: createHash('sha256').update(vttProof).digest('hex'),
+    },
+  }));
+  assert.equal(preparedVtt.kind, 'subtitle');
+  assert.equal(preparedVtt.mimeType, 'text/vtt');
+  const vttBody = new FormData();
+  vttBody.append('file', new Blob([vttBytes], { type: 'text/vtt' }), 'captions.vtt');
+  const vttRes = await fetch(preparedVtt.uploadUrl, {
+    method: 'POST',
+    headers: { Accept: 'application/json; cf-upload-ticket=' + vttProof },
+    body: vttBody,
+  });
+  assert.equal(vttRes.status, 201, await vttRes.clone().text());
+  const vttReceipt = unwrap(await call('media_upload_status', { sessionId: preparedVtt.sessionId }));
+  assert.equal(vttReceipt.state, 'ready');
+  assert.equal(vttReceipt.inspection.cueCount, 1);
+  assert.equal(vttReceipt.inspection.durationSeconds, 2.5);
+  assert.equal(storageWrites, 4);
+  assert([...spools].every(directory => !existsSync(directory)));
+  report.prepareUpload = true;
+
   await client.close();await app.close();console.log('REPORT '+JSON.stringify(report));
 })().catch(async error=>{console.error(error);await client?.close().catch(()=>{});await app?.close().catch(()=>{});process.exitCode=1;});

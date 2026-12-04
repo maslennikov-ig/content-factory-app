@@ -9,9 +9,15 @@ import { PermissionsService } from '@contentfactory/backend/services/auth/permis
 import { AuthorizationActions, Sections } from '@contentfactory/backend/services/auth/permissions/permission.exception.class';
 import { ioRedis } from '@contentfactory/nestjs-libraries/redis/redis.service';
 import { UploadFactory } from '@contentfactory/nestjs-libraries/upload/upload.factory';
-import { MAX_IMAGE_UPLOAD_SIZE, MAX_VIDEO_UPLOAD_SIZE } from '@contentfactory/nestjs-libraries/upload/upload.limits';
+import { MAX_AUDIO_UPLOAD_SIZE, MAX_IMAGE_UPLOAD_SIZE, MAX_SUBTITLE_UPLOAD_SIZE, MAX_VIDEO_UPLOAD_SIZE, MCP_UPLOAD_KIND_MIMES, maxUploadSizeForMimeType, type McpUploadKindV1 } from '@contentfactory/nestjs-libraries/upload/upload.limits';
 import { mcpUrls } from '@contentfactory/nestjs-libraries/database/prisma/oauth/mcp-urls';
 import type { CapabilityIdentity } from '../capabilities/capability.types';
+import { inspectUploadedMediaFileV1, type MediaInspectionV1 } from './mcp-media-inspection.v1';
+
+export { MCP_UPLOAD_KIND_MIMES, type McpUploadKindV1 };
+
+const mimeMatchesExpected = (expected: string, detected: string) =>
+  expected === detected || (expected === 'audio/wav' && detected === 'audio/vnd.wave');
 
 const SESSION_SECONDS = 15 * 60;
 const TICKET_SECONDS = 2 * 60;
@@ -20,8 +26,8 @@ const digestKey = (kind: string, digest: string) => `cf:mcp-media:v1:${kind}:${d
 const key = (kind: string, value: string) => digestKey(kind, createHash('sha256').update(value).digest('hex'));
 type Identity = Pick<CapabilityIdentity, 'organizationId' | 'userId'>;
 export type McpUploadFileV1 = { name: string; size: number; nonce: string };
-type Session = Identity & { sessionId: string; expiresAt: string; state: 'waiting' | 'uploading' | 'ready' | 'failed'; mediaId?: string; sha256?: string; error?: string; directPhoto?: boolean };
-type Ticket = { session: Session; file: McpUploadFileV1; fileSha256?: string };
+type Session = Identity & { sessionId: string; expiresAt: string; state: 'waiting' | 'uploading' | 'ready' | 'failed'; mediaId?: string; sha256?: string; error?: string; directPhoto?: boolean; inspection?: MediaInspectionV1 };
+type Ticket = { session: Session; file: McpUploadFileV1; fileSha256?: string; expectedKind?: McpUploadKindV1; expectedMimeType?: string };
 
 @Injectable()
 export class McpMediaUploadServiceV1 {
@@ -59,7 +65,7 @@ export class McpMediaUploadServiceV1 {
     await this.save(session);
     return { sessionId: session.sessionId, state: session.state, expiresAt: session.expiresAt,
       manualUploadUrl: `${process.env.FRONTEND_URL?.replace(/\/$/, '') || ''}/media`,
-      limits: { imageBytes: MAX_IMAGE_UPLOAD_SIZE, videoBytes: MAX_VIDEO_UPLOAD_SIZE } };
+      limits: { imageBytes: MAX_IMAGE_UPLOAD_SIZE, videoBytes: MAX_VIDEO_UPLOAD_SIZE, audioBytes: MAX_AUDIO_UPLOAD_SIZE, subtitleBytes: MAX_SUBTITLE_UPLOAD_SIZE } };
   }
   async ticket(identity: Identity, sessionId: string, file: McpUploadFileV1) {
     await this.active(identity, true);
@@ -75,6 +81,32 @@ export class McpMediaUploadServiceV1 {
     await ioRedis.set(key('ticket', ticket), JSON.stringify({ session, file } satisfies Ticket), 'EX', TICKET_SECONDS);
     return { ticket, uploadUrl: `${this.base()}/mcp-media/upload`, expiresIn: TICKET_SECONDS };
   }
+  async prepareUpload(
+    identity: Identity,
+    kind: McpUploadKindV1,
+    fileSpec: { name: string; size: number; mimeType: string; sha256: string; uploadProofSha256: string }
+  ) {
+    const allowedMimes = MCP_UPLOAD_KIND_MIMES[kind];
+    const limit = maxUploadSizeForMimeType(fileSpec.mimeType);
+    if (!allowedMimes?.includes(fileSpec.mimeType) || !limit || !Number.isSafeInteger(fileSpec.size) || fileSpec.size < 1 || fileSpec.size > limit) {
+      throw new BadRequestException('Unsupported upload kind, MIME type, or file size.');
+    }
+    const uploadUrl = `${this.base()}/mcp-media/upload`;
+    const created = await this.create(identity, true);
+    const session = await this.session(identity, created.sessionId);
+    const file = { name: fileSpec.name, size: fileSpec.size, nonce: randomUUID() };
+    const ticket: Ticket = {
+      session,
+      file,
+      fileSha256: fileSpec.sha256,
+      expectedKind: kind,
+      expectedMimeType: fileSpec.mimeType,
+    };
+    const stored = await ioRedis.set(digestKey('ticket', fileSpec.uploadProofSha256),
+      JSON.stringify(ticket), 'EX', TICKET_SECONDS, 'NX');
+    if (stored !== 'OK') throw new BadRequestException('Generate a new upload proof.');
+    return { ...created, kind, mimeType: fileSpec.mimeType, transport: 'multipart' as const, uploadUrl, uploadExpiresIn: TICKET_SECONDS };
+  }
   async preparePhoto(
     identity: Identity,
     photo: { name: string; size: number; sha256: string; uploadProofSha256: string }
@@ -83,7 +115,7 @@ export class McpMediaUploadServiceV1 {
     const created = await this.create(identity, true);
     const session = await this.session(identity, created.sessionId);
     const file = { name: photo.name, size: photo.size, nonce: randomUUID() };
-    const ticket: Ticket = { session, file, fileSha256: photo.sha256 };
+    const ticket: Ticket = { session, file, fileSha256: photo.sha256, expectedKind: 'image' };
     // The client keeps the preimage locally. Only its digest crosses MCP.
     const stored = await ioRedis.set(digestKey('ticket', photo.uploadProofSha256),
       JSON.stringify(ticket), 'EX', TICKET_SECONDS, 'NX');
@@ -112,10 +144,14 @@ export class McpMediaUploadServiceV1 {
     try {
       if (!file || (file.originalname !== bound.file.name && Buffer.from(file.originalname, 'latin1').toString('utf8') !== bound.file.name) || file.size !== bound.file.size || !file.path || file.buffer) throw new BadRequestException('The selected file does not match its upload ticket.');
       const originalName = bound.file.name;
-      const source = await openDiskUploadV1({ path: file.path, size: file.size, originalname: originalName, mimetype: file.mimetype });
+      const source = await openDiskUploadV1({ path: file.path, size: file.size, originalname: originalName, mimetype: bound.expectedMimeType || file.mimetype });
       const hash = createHash('sha256');
       try {
-        if (bound.fileSha256 && !source.mimetype.startsWith('image/')) {
+        if (bound.expectedMimeType && !mimeMatchesExpected(bound.expectedMimeType, source.mimetype)) {
+          throw new BadRequestException('The selected file does not match its declared MIME type.');
+        } else if (bound.expectedKind === 'image' && !source.mimetype.startsWith('image/')) {
+          throw new BadRequestException('The selected file must be an image.');
+        } else if (bound.fileSha256 && !bound.expectedKind && !source.mimetype.startsWith('image/')) {
           throw new BadRequestException('The selected file must be an image.');
         }
         for await (const chunk of source.stream) hash.update(chunk);
@@ -124,11 +160,12 @@ export class McpMediaUploadServiceV1 {
       if (bound.fileSha256 && bound.fileSha256 !== sha256) {
         throw new BadRequestException('The selected file does not match its upload digest.');
       }
+      const inspection = await inspectUploadedMediaFileV1(file.path, source.mimetype, file.size);
       const storage = UploadFactory.createStorage();
       if (!storage.uploadFileFromDiskV1) throw new BadRequestException('Disk upload is not supported by this storage provider');
-      const stored = await storage.uploadFileFromDiskV1({ path: file.path, size: file.size, originalname: originalName, mimetype: file.mimetype });
+      const stored = await storage.uploadFileFromDiskV1({ path: file.path, size: file.size, originalname: originalName, mimetype: source.mimetype });
       const row = await this.media.saveFile(bound.session.organizationId, stored.originalname, stored.path, originalName);
-      await this.save({ ...bound.session, state: 'ready', mediaId: row.id, sha256 });
+      await this.save({ ...bound.session, state: 'ready', mediaId: row.id, sha256, inspection });
       return this.status(bound.session, bound.session.sessionId);
     } catch (error) {
       await this.failed(bound);
@@ -139,9 +176,19 @@ export class McpMediaUploadServiceV1 {
   async status(identity: Identity, sessionId: string) {
     await this.active(identity);
     const session = await this.session(identity, sessionId);
-    const output = { sessionId, state: session.state, expiresAt: session.expiresAt, ...(session.error ? { error: session.error } : {}), ...(session.sha256 ? { sha256: session.sha256 } : {}) };
+    const output = {
+      sessionId,
+      state: session.state,
+      expiresAt: session.expiresAt,
+      ...(session.error ? { error: session.error } : {}),
+      ...(session.sha256 ? { sha256: session.sha256 } : {}),
+      ...(session.inspection ? { inspection: session.inspection } : {}),
+    };
     if (!session.mediaId) return output;
-    try { return { ...output, media: await this.metadata(identity, session.mediaId) }; }
+    try {
+      const media = await this.metadata(identity, session.mediaId);
+      return { ...output, media: session.inspection ? { ...media, ...session.inspection } : media };
+    }
     catch { return { ...output, state: 'failed' as const, error: 'MEDIA_NOT_AVAILABLE' }; }
   }
   async metadata(identity: Identity, mediaId: string) {

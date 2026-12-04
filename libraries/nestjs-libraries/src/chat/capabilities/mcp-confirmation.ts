@@ -36,9 +36,10 @@ import { approvalFingerprint } from './approval-fingerprint';
 
 export const MCP_CONFIRMATION_TTL_SECONDS = 10 * 60;
 
-export const confirmationWindow = (toolName: string) => toolName === 'telegram_publish_ready'
-  ? { seconds: 24 * 60 * 60, label: '24 hours' }
-  : { seconds: MCP_CONFIRMATION_TTL_SECONDS, label: '10 minutes' };
+export const confirmationWindow = (toolName: string) =>
+  toolName === 'telegram_publish_ready' || toolName === 'post_publish_ready'
+    ? { seconds: 24 * 60 * 60, label: '24 hours' }
+    : { seconds: MCP_CONFIRMATION_TTL_SECONDS, label: '10 minutes' };
 
 /** The argument an MCP call carries its code in; never a product field. */
 export const MCP_CONFIRMATION_FIELD = 'confirmation';

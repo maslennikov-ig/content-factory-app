@@ -19,6 +19,11 @@ import {
   door,
   type CapabilityRunContext,
 } from '../capability.types';
+import {
+  channelCapabilitiesFor,
+  computeTokenStatusV1,
+  type ChannelCapabilitiesV1,
+} from './channel-capabilities.v1';
 
 /**
  * Overview and channels, read side (spec §5.2). Both doors carry no policy on
@@ -207,6 +212,7 @@ type ChannelRow = {
   disabled: boolean;
   refreshNeeded: boolean;
   posts: number;
+  capabilities: ChannelCapabilitiesV1;
 };
 
 export const channelsList = defineCapability({
@@ -214,25 +220,36 @@ export const channelsList = defineCapability({
   group: 'channels',
   label: { ru: 'Каналы', en: 'Channels' },
   description:
-    'List the connected channels with their ids, platform, whether they are switched off or need reconnecting, and how many published, queued or failed posts each has (the «Каналы» count; channel.open counts every post, drafts included). Free. Use it before anything that needs a channel id.',
+    'List the connected channels with their ids, platform, whether they are switched off or need reconnecting, how many published, queued or failed posts each has (the «Каналы» count; channel.open counts every post, drafts included), and per-channel capabilities/tokenStatus. Free. Use it before anything that needs a channel id.',
   input: z.object({}),
   risk: 'read',
   door: door(IntegrationsController, 'getIntegrationList'),
   // Channel names are set on the platform, by whoever owns the channel there.
   untrusted: ['workspace-text'],
   run: async (ctx): Promise<{ channels: ChannelRow[] }> => {
-    const rows = await ctx
-      .service(IntegrationService)
-      .getIntegrationsForChannelList(ctx.organizationId);
+    const integrationService = ctx.service(IntegrationService);
+    const [rows, tokenStatuses] = await Promise.all([
+      integrationService.getIntegrationsForChannelList(ctx.organizationId),
+      typeof integrationService.getChannelTokenStatuses === 'function'
+        ? integrationService.getChannelTokenStatuses(ctx.organizationId).catch(() => ({}))
+        : Promise.resolve({} as Record<string, ReturnType<typeof computeTokenStatusV1>>),
+    ]);
     return {
-      channels: rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        platform: row.providerIdentifier,
-        disabled: !!row.disabled,
-        refreshNeeded: !!row.refreshNeeded,
-        posts: row._count?.posts ?? 0,
-      })),
+      channels: rows.map((row) => {
+        const tokenStatus = tokenStatuses[row.id] ?? computeTokenStatusV1({
+          refreshNeeded: row.refreshNeeded,
+          disabled: row.disabled,
+        });
+        return {
+          id: row.id,
+          name: row.name,
+          platform: row.providerIdentifier,
+          disabled: !!row.disabled,
+          refreshNeeded: !!row.refreshNeeded,
+          posts: row._count?.posts ?? 0,
+          capabilities: channelCapabilitiesFor(row.providerIdentifier, tokenStatus),
+        };
+      }),
     };
   },
   summarize: (output) => ({ channels: output.channels }),

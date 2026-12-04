@@ -797,6 +797,21 @@ export class IntegrationRepository {
     });
   }
 
+  getIntegrationTokenHealth(org: string) {
+    return this._integration.model.integration.findMany({
+      where: {
+        organizationId: org,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        refreshNeeded: true,
+        disabled: true,
+        tokenExpiration: true,
+      },
+    });
+  }
+
   /** Short cards for the assistant picker, bounded before rows leave Prisma. */
   browseChannels(organizationId: string, query: { q?: string; cursor?: string; ids?: string[]; limit: number }) {
     return this._integration.model.integration.findMany({

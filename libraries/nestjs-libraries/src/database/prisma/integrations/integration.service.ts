@@ -44,6 +44,10 @@ import {
   type PlanModeV1,
 } from '@contentfactory/nestjs-libraries/content-intelligence/pieces/adaptation-plan';
 import { AnalyticsSnapshotService } from '@contentfactory/nestjs-libraries/integrations/analytics.snapshot.service';
+import {
+  computeTokenStatusV1,
+  type TokenStatusV1,
+} from '@contentfactory/nestjs-libraries/chat/capabilities/catalogue/channel-capabilities.v1';
 
 dayjs.extend(utc);
 
@@ -488,6 +492,14 @@ export class IntegrationService {
 
   getIntegrationsForChannelList(org: string) {
     return this._integrationRepository.getIntegrationsForChannelList(org);
+  }
+
+  async getChannelTokenStatuses(org: string): Promise<Record<string, TokenStatusV1>> {
+    const rows = await this._integrationRepository.getIntegrationTokenHealth(org);
+    const nowMs = Date.now();
+    return Object.fromEntries(
+      rows.map((row) => [row.id, computeTokenStatusV1(row, nowMs)])
+    );
   }
 
   async getChannelPosts(org: string, id: string, limit: number) {

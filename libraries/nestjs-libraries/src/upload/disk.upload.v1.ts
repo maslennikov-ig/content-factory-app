@@ -2,7 +2,8 @@ import { constants, createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
-import { maxUploadSizeForMimeType, MAX_VIDEO_UPLOAD_SIZE } from './upload.limits';
+import { parseSync } from 'subtitle';
+import { MAX_SUBTITLE_UPLOAD_SIZE, maxUploadSizeForMimeType, MAX_VIDEO_UPLOAD_SIZE } from './upload.limits';
 
 const { fromBuffer } = require('file-type');
 
@@ -22,14 +23,62 @@ export type DiskUploadResultV1 = {
 
 const ALLOWED = new Set([
   'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-  'image/avif', 'image/bmp', 'image/tiff', 'video/mp4',
+  'image/avif', 'image/bmp', 'image/tiff',
+  'video/mp4', 'video/quicktime',
+  'audio/mpeg', 'audio/wav', 'audio/vnd.wave', 'audio/mp4', 'audio/ogg',
 ]);
+
+async function detectSubtitleUpload(
+  file: Awaited<ReturnType<typeof open>>,
+  input: DiskUploadFileV1
+): Promise<{ mime: 'text/vtt' | 'application/x-subrip'; ext: 'vtt' | 'srt' } | undefined> {
+  const wantsVtt = input.mimetype === 'text/vtt' || /\.vtt$/i.test(input.originalname);
+  const wantsSrt = input.mimetype === 'application/x-subrip' || /\.srt$/i.test(input.originalname);
+  if (!wantsVtt && !wantsSrt) return undefined;
+  if (input.size > MAX_SUBTITLE_UPLOAD_SIZE) throw new Error('DISK_UPLOAD_SIZE_LIMIT');
+
+  const buf = Buffer.alloc(input.size);
+  let offset = 0;
+  while (offset < buf.length) {
+    const res = await file.read(buf, offset, buf.length - offset, offset);
+    if (!res.bytesRead) throw new Error('DISK_UPLOAD_SIZE_MISMATCH');
+    offset += res.bytesRead;
+  }
+  if (buf.includes(0)) throw new Error('Unsupported file type.');
+
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    throw new Error('Unsupported file type.');
+  }
+  const normalized = text.replace(/^\uFEFF/, '');
+  if (wantsVtt && !/^WEBVTT(?:\s|$)/.test(normalized)) {
+    throw new Error('Unsupported file type.');
+  }
+
+  let nodes: ReturnType<typeof parseSync>;
+  try {
+    nodes = parseSync(normalized);
+  } catch {
+    throw new Error('Unsupported file type.');
+  }
+  if (!nodes.some((node) => node.type === 'cue')) {
+    throw new Error('Unsupported file type.');
+  }
+  return wantsVtt
+    ? { mime: 'text/vtt', ext: 'vtt' }
+    : { mime: 'application/x-subrip', ext: 'srt' };
+}
 
 /** Pin a single regular file, sniff <=4100 bytes, then expose bounded chunks. */
 export async function openDiskUploadV1(input: DiskUploadFileV1) {
   if (!input || typeof input.path !== 'string' || !Number.isSafeInteger(input.size) ||
       input.size <= 0 || input.size > MAX_VIDEO_UPLOAD_SIZE) throw new Error('DISK_UPLOAD_SIZE_INVALID');
-  const file = await open(input.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const flags = process.platform === 'linux'
+    ? constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    : constants.O_RDONLY;
+  const file = await open(input.path, flags);
   try {
     const initial = await file.stat();
     if (!initial.isFile() || initial.nlink !== 1 || initial.size !== input.size) throw new Error('DISK_UPLOAD_FILE_INVALID');
@@ -40,9 +89,13 @@ export async function openDiskUploadV1(input: DiskUploadFileV1) {
       if (!result.bytesRead) throw new Error('DISK_UPLOAD_SIZE_MISMATCH');
       read += result.bytesRead;
     }
-    const detected = await fromBuffer(prefix);
+    let detected: { mime: string; ext: string } | undefined = await fromBuffer(prefix);
+    if (!detected) {
+      detected = await detectSubtitleUpload(file, input);
+    }
     const limit = detected && maxUploadSizeForMimeType(detected.mime);
-    if (!detected || !ALLOWED.has(detected.mime) || !limit) throw new Error('Unsupported file type.');
+    const isSubtitle = detected?.mime === 'text/vtt' || detected?.mime === 'application/x-subrip';
+    if (!detected || (!ALLOWED.has(detected.mime) && !isSubtitle) || !limit) throw new Error('Unsupported file type.');
     if (input.size > limit) throw new Error('DISK_UPLOAD_SIZE_LIMIT');
     const assertUnchanged = async () => {
       const current = await file.stat();
@@ -52,9 +105,11 @@ export async function openDiskUploadV1(input: DiskUploadFileV1) {
         throw new Error('DISK_UPLOAD_FILE_CHANGED');
       }
     };
-    // The transfer stream owns a duplicate descriptor; destroying it must not
-    // close the validation descriptor used by assertUnchanged.
-    const source = createReadStream(`/proc/self/fd/${file.fd}`, {autoClose:true,start:0,end:input.size-1,highWaterMark:64*1024});
+    // The transfer stream owns a duplicate descriptor on Linux; on non-Linux
+    // fallback keep the handle open until close() so assertUnchanged can stat it.
+    const source = process.platform === 'linux'
+      ? createReadStream(`/proc/self/fd/${file.fd}`, { autoClose: true, start: 0, end: input.size - 1, highWaterMark: 64 * 1024 })
+      : file.createReadStream({ autoClose: false, start: 0, end: input.size - 1, highWaterMark: 64 * 1024 });
     const stream = Readable.from((async function* () {
       let bytes = 0;
       try {
@@ -64,9 +119,9 @@ export async function openDiskUploadV1(input: DiskUploadFileV1) {
       } finally { source.destroy(); }
     })());
     return {
-      stream, size:input.size, mimetype:detected.mime as string, extension:detected.ext as string,
+      stream, size: input.size, mimetype: detected.mime as string, extension: detected.ext as string,
       assertUnchanged,
-      close:async()=>{stream.destroy();source.destroy();await finished(source).catch(()=>{});await file.close();},
+      close: async () => { stream.destroy(); source.destroy(); await finished(source).catch(() => {}); await file.close(); },
     };
   } catch (error) { await file.close(); throw error; }
 }

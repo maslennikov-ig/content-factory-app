@@ -16,12 +16,17 @@ import {
 import { TikTokDto, validTikTokDisclosure, TIKTOK_DISCLOSURE_MESSAGE, type TikTokCreatorInfo } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
 import { timer } from '@contentfactory/helpers/utils/timer';
 import { hasExtension } from '@contentfactory/helpers/utils/has.extension';
+import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 import { createReadStream } from 'node:fs';
 import { spoolMediaSource } from '@contentfactory/helpers/utils/media.source';
 import { mediaUploadFetch } from './media-upload-sources';
 import { Integration } from '@prisma/client';
 import { Rules } from '@contentfactory/nestjs-libraries/chat/rules.description.decorator';
 import { inspectTikTokOwnedVideo, inspectTikTokVideoSpool } from './tiktok-video-inspection';
+import { canSignMediaPullUrlV1, createMediaPullUrlV1 } from '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1';
+
+const isAllowedTikTokPhotoPath = (path?: string | null) =>
+  typeof path === 'string' && /\.(jpe?g|webp)(?:[?#]|$)/i.test(path);
 
 @Rules(
   [
@@ -62,14 +67,22 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     }
     if (
       (firstItems?.length ?? 0) > 1 &&
-      firstItems?.some((p) => (p?.path?.indexOf?.('mp4') ?? -1) > -1)
+      firstItems?.some((p) => isVideoMediaPath(p?.path))
     ) {
       return 'Only pictures are supported when selecting multiple items';
-    } else if (
-      firstItems?.length !== 1 &&
-      (firstItems?.[0]?.path?.indexOf?.('mp4') ?? -1) > -1
+    }
+    if (
+      firstItems?.some((p) => isVideoMediaPath(p?.path) && !hasExtension(p?.path, 'mp4'))
     ) {
+      return 'TikTok video posts require MP4 format';
+    }
+    if (firstItems?.length !== 1 && isVideoMediaPath(firstItems?.[0]?.path)) {
       return 'You need one media';
+    }
+    if (!isVideoMediaPath(firstItems?.[0]?.path)) {
+      if (firstItems.some((p) => !isAllowedTikTokPhotoPath(p?.path))) {
+        return 'TikTok photo posts only support JPEG or WebP images';
+      }
     }
     return true;
   }
@@ -777,13 +790,19 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
   private buildTikokSourceInfoBody(
     firstPost: PostDetails<TikTokDto>,
-    videoSize?: number
+    videoSize?: number,
+    organizationId?: string
   ) {
     const isPhoto = !hasExtension(firstPost?.media?.[0]?.path, 'mp4');
 
     // TikTok photo posts only support PULL_FROM_URL, there is no FILE_UPLOAD
     // path for photos, so this branch keeps pulling from the URL.
     if (isPhoto) {
+      const canSign = Boolean(
+        organizationId &&
+        typeof canSignMediaPullUrlV1 === 'function' &&
+        canSignMediaPullUrlV1()
+      );
       return {
         post_mode:
           this.contentPostingMethod(firstPost) === 'DIRECT_POST'
@@ -793,7 +812,18 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
         source_info: {
           source: 'PULL_FROM_URL',
           photo_cover_index: 0,
-          photo_images: firstPost.media?.map((p) => p.path),
+          photo_images: firstPost.media?.map((p) => {
+            const mediaId = (p as any).id;
+            if (canSign && mediaId) {
+              const filename = p.path.split(/[?#]/, 1)[0].split('/').pop();
+              return createMediaPullUrlV1({
+                organizationId: organizationId!,
+                mediaId,
+                filename,
+              });
+            }
+            return p.path;
+          }),
         },
       };
     }
@@ -838,6 +868,16 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       }
     }
     const videoPath = firstPost?.media?.[0]?.path!;
+    if (isPhoto) {
+      if (firstPost.media?.some((p) => isVideoMediaPath(p.path))) {
+        throw new BadBody('tiktok-video-format-unsupported', '{}', '{}',
+          'TikTok video posts require MP4 format.');
+      }
+      if (firstPost.media?.some((p) => !isAllowedTikTokPhotoPath(p.path))) {
+        throw new BadBody('tiktok-photo-format-unsupported', '{}', '{}',
+          'TikTok photo posts only support JPEG or WebP images.');
+      }
+    }
 
     const videoSource = !isPhoto ? await spoolMediaSource(videoPath) : undefined;
     try {
@@ -870,7 +910,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
           },
           body: JSON.stringify({
             post_info: postInfo.post_info,
-            ...this.buildTikokSourceInfoBody(firstPost, videoSize),
+            ...this.buildTikokSourceInfoBody(firstPost, videoSize, integration?.organizationId),
           }),
         }
       )

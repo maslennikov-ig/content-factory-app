@@ -27,13 +27,15 @@ export async function resolveOwnedPostMediaV1(organizationId: string, references
       if (!external || (reference.id && await lookup.exists(reference.id))) throw new Error('MEDIA_NOT_OWNED');
     }
     const thumbnail = reference.thumbnail !== undefined ? reference.thumbnail : stored?.thumbnail;
+    let thumbnailId = reference.thumbnailId;
     if (thumbnail && belongsToConfiguredStorage(thumbnail)) {
       const cover = await lookup.byPath(organizationId, thumbnail);
       if (!cover || cover.deletedAt || cover.organizationId !== organizationId) throw new Error('MEDIA_COVER_NOT_OWNED');
+      thumbnailId = cover.id;
     }
     if (stored && reference.path !== stored.path) changed = true;
     return { ...reference, ...stored, alt: reference.alt !== undefined ? reference.alt : stored?.alt,
-      thumbnail, thumbnailTimestamp: reference.thumbnailTimestamp !== undefined ? reference.thumbnailTimestamp : stored?.thumbnailTimestamp };
+      thumbnail, ...(thumbnailId ? { thumbnailId } : {}), thumbnailTimestamp: reference.thumbnailTimestamp !== undefined ? reference.thumbnailTimestamp : stored?.thumbnailTimestamp };
   }));
   return { items, changed };
 }

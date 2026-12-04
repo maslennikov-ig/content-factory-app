@@ -15,6 +15,7 @@ import { InstagramDto } from '@contentfactory/nestjs-libraries/dtos/posts/provid
 import { InstagramProvider } from '@contentfactory/nestjs-libraries/integrations/social/instagram.provider';
 import { Integration } from '@prisma/client';
 import { Rules } from '@contentfactory/nestjs-libraries/chat/rules.description.decorator';
+import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 
 const instagramProvider = new InstagramProvider();
 
@@ -61,13 +62,14 @@ export class InstagramStandaloneProvider
     if (!firstPost?.length) {
       return 'Should have at least one media';
     }
+    if (firstPost.length > 10) {
+      return 'Instagram carousel only supports up to 10 media attachments';
+    }
     if (this.assetBoolean(settings?.is_trial_reel)) {
       if ((firstPost?.length ?? 0) > 1) {
         return 'Trial Reels can only have one video';
       }
-      const hasVideo = firstPost?.some(
-        (f) => (f?.path?.indexOf?.('mp4') ?? -1) > -1
-      );
+      const hasVideo = firstPost?.some((f) => isVideoMediaPath(f?.path));
       if (!hasVideo) {
         return 'Trial Reels must be a video';
       }

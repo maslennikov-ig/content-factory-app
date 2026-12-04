@@ -20,6 +20,21 @@ export const MAX_IMAGE_UPLOAD_SIZE = 10 * 1024 * 1024; // 10 MB
 /** Video is not compressed, and one minute of 1080p already passes 100 MB. */
 export const MAX_VIDEO_UPLOAD_SIZE = 1024 * 1024 * 1024; // 1 GB
 
+/** Audio ceiling for voiceovers and soundtracks. */
+export const MAX_AUDIO_UPLOAD_SIZE = 100 * 1024 * 1024; // 100 MB
+
+/** Plain-text subtitle ceiling (.vtt / .srt). */
+export const MAX_SUBTITLE_UPLOAD_SIZE = 2 * 1024 * 1024; // 2 MB
+
+export type McpUploadKindV1 = 'image' | 'video' | 'audio' | 'subtitle';
+
+export const MCP_UPLOAD_KIND_MIMES: Readonly<Record<McpUploadKindV1, readonly string[]>> = {
+  image: ['image/png', 'image/jpeg', 'image/webp'],
+  video: ['video/mp4', 'video/quicktime'],
+  audio: ['audio/mpeg', 'audio/wav'],
+  subtitle: ['text/vtt', 'application/x-subrip'],
+};
+
 /**
  * The ceiling for a detected mime type, or `undefined` when the type is not
  * one this product accepts. Callers decide what refusing looks like.
@@ -27,6 +42,8 @@ export const MAX_VIDEO_UPLOAD_SIZE = 1024 * 1024 * 1024; // 1 GB
 export function maxUploadSizeForMimeType(mimeType: string): number | undefined {
   if (mimeType?.startsWith('image/')) return MAX_IMAGE_UPLOAD_SIZE;
   if (mimeType?.startsWith('video/')) return MAX_VIDEO_UPLOAD_SIZE;
+  if (mimeType?.startsWith('audio/')) return MAX_AUDIO_UPLOAD_SIZE;
+  if (mimeType === 'text/vtt' || mimeType === 'application/x-subrip') return MAX_SUBTITLE_UPLOAD_SIZE;
   return undefined;
 }
 

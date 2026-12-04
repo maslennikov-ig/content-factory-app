@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { MediaController } from '@contentfactory/backend/api/routes/media.controller';
 import { McpMediaUploadServiceV1 } from '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1';
-import { MAX_IMAGE_UPLOAD_SIZE } from '@contentfactory/nestjs-libraries/upload/upload.limits';
+import {
+  MAX_IMAGE_UPLOAD_SIZE,
+  MAX_VIDEO_UPLOAD_SIZE,
+  MCP_UPLOAD_KIND_MIMES,
+  maxUploadSizeForMimeType,
+  type McpUploadKindV1,
+} from '@contentfactory/nestjs-libraries/upload/upload.limits';
 import { defineCapability, door, type CapabilityRunContext } from '../capability.types';
 import { codedFailure } from './selection';
 import { UPLOAD_WIDGET_URI_V1 } from '../../ui/media-upload.widget.v1';
@@ -13,12 +19,58 @@ const localPhoto = z.object({
   uploadProofSha256: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
 
+const ALL_UPLOAD_MIMES = [
+  'video/mp4',
+  'video/quicktime',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'audio/mpeg',
+  'audio/wav',
+  'text/vtt',
+  'application/x-subrip',
+] as const;
+
+const localUploadFile = z.object({
+  name: z.string().min(1).max(255).regex(/^[^\x00-\x1f/\\]+$/),
+  size: z.number().int().positive().max(MAX_VIDEO_UPLOAD_SIZE),
+  mimeType: z.enum(ALL_UPLOAD_MIMES),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  uploadProofSha256: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+
 function prepareLocalPhoto(ctx: CapabilityRunContext, photo: z.infer<typeof localPhoto>) {
   const { name, size, sha256, uploadProofSha256 } = photo;
   if (!name || !size || !sha256 || !uploadProofSha256) {
     throw codedFailure('MEDIA_UPLOAD_INVALID', 'Supply the photo name, size and both digests.');
   }
   return ctx.service(McpMediaUploadServiceV1).preparePhoto(ctx, { name, size, sha256, uploadProofSha256 });
+}
+
+function prepareLocalUpload(
+  ctx: CapabilityRunContext,
+  kind: McpUploadKindV1,
+  file: z.infer<typeof localUploadFile>
+) {
+  const { name, size, mimeType, sha256, uploadProofSha256 } = file;
+  if (!name || !size || !mimeType || !sha256 || !uploadProofSha256) {
+    throw codedFailure('MEDIA_UPLOAD_INVALID', 'Supply the file name, size, MIME type, and both digests.');
+  }
+  const allowed = MCP_UPLOAD_KIND_MIMES[kind];
+  const limit = maxUploadSizeForMimeType(mimeType);
+  if (!allowed?.includes(mimeType) || !limit || size > limit) {
+    throw codedFailure(
+      'MEDIA_UPLOAD_INVALID',
+      `File mimeType "${mimeType}" and size ${size} do not match allowed limits for kind "${kind}".`
+    );
+  }
+  return ctx.service(McpMediaUploadServiceV1).prepareUpload(ctx, kind, {
+    name,
+    size,
+    mimeType,
+    sha256,
+    uploadProofSha256,
+  });
 }
 
 export const mediaUploadV1 = defineCapability({
@@ -39,6 +91,19 @@ export const mediaPreparePhotoV1 = defineCapability({
   input: z.object({ photo: localPhoto }).strict(),
   risk: 'write', door: door(MediaController, 'uploadSimple'), untrusted: [],
   run: (ctx, input) => prepareLocalPhoto(ctx, input.photo),
+  summarize: output => ({ ...output }),
+});
+
+export const mediaPrepareUploadV1 = defineCapability({
+  id: 'media.prepare_upload', group: 'media', entrances: ['mcp'],
+  label: { ru: 'Подготовить загрузку медиа', en: 'Prepare a media upload' },
+  description: 'Prepare any local image, video, audio, or subtitle file (.vtt/.srt) for direct streaming multipart upload without opening a file picker. Pass kind ("image"|"video"|"audio"|"subtitle") and file metadata (basename, size, mimeType, sha256, uploadProofSha256). Send file as multipart field file to uploadUrl with Accept: application/json; cf-upload-ticket=<proof>. Check media_upload_status for ready, mediaId, measured ffprobe/image facts, and platform compatibility warnings.',
+  input: z.object({
+    kind: z.enum(['image', 'video', 'audio', 'subtitle']),
+    file: localUploadFile,
+  }).strict(),
+  risk: 'write', door: door(MediaController, 'uploadSimple'), untrusted: [],
+  run: (ctx, input) => prepareLocalUpload(ctx, input.kind, input.file),
   summarize: output => ({ ...output }),
 });
 
@@ -76,4 +141,4 @@ export const mediaInspectV1 = defineCapability({
   summarize: output => ({ ...output }),
 });
 
-export const MEDIA_UPLOAD_CAPABILITIES_V1 = [mediaUploadV1, mediaPreparePhotoV1, mediaUploadTicketV1, mediaUploadStatusV1, mediaInspectV1] as const;
+export const MEDIA_UPLOAD_CAPABILITIES_V1 = [mediaUploadV1, mediaPreparePhotoV1, mediaPrepareUploadV1, mediaUploadTicketV1, mediaUploadStatusV1, mediaInspectV1] as const;

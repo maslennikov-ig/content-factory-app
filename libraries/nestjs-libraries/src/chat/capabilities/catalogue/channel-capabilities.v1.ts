@@ -1,0 +1,114 @@
+import { MAX_VIDEO_UPLOAD_SIZE } from '@contentfactory/nestjs-libraries/upload/upload.limits';
+
+export type TokenStatusV1 = 'valid' | 'expiring_soon' | 'needs_reconnect';
+
+export type ChannelCapabilitiesV1 = {
+  supportedFormats: string[];
+  supportsCustomCover: boolean;
+  supportsFirstComment: boolean;
+  supportsScheduledPublish: boolean;
+  maxVideoSizeBytes: number;
+  maxVideoDurationSeconds: number | null;
+  maxCaptionLength: number;
+  acceptedVideoMimeTypes: string[];
+  tokenStatus: TokenStatusV1;
+};
+
+const EXPIRING_SOON_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Compute token health strictly as a bounded status enum without exposing raw
+ * tokens or raw expiration timestamps.
+ */
+export function computeTokenStatusV1(
+  row: {
+    refreshNeeded?: boolean | null;
+    disabled?: boolean | null;
+    tokenExpiration?: Date | string | null;
+  },
+  nowMs = Date.now()
+): TokenStatusV1 {
+  if (row.refreshNeeded || row.disabled) {
+    return 'needs_reconnect';
+  }
+  if (row.tokenExpiration) {
+    const expMs = row.tokenExpiration instanceof Date
+      ? row.tokenExpiration.getTime()
+      : Date.parse(String(row.tokenExpiration));
+    if (Number.isFinite(expMs)) {
+      if (expMs <= nowMs) return 'needs_reconnect';
+      if (expMs - nowMs <= EXPIRING_SOON_MS) return 'expiring_soon';
+    }
+  }
+  return 'valid';
+}
+
+export function channelCapabilitiesFor(
+  platform: string,
+  tokenStatus: TokenStatusV1,
+  platformMaxLength?: number | null
+): ChannelCapabilitiesV1 {
+  switch (platform) {
+    case 'instagram':
+    case 'instagram-standalone':
+      return {
+        supportedFormats: ['reel', 'story', 'post', 'carousel'],
+        supportsCustomCover: true,
+        supportsFirstComment: true,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: 900, // 15 min Reels API limit (90s recommended)
+        maxCaptionLength: platformMaxLength ?? 2200,
+        acceptedVideoMimeTypes: ['video/mp4', 'video/quicktime'],
+        tokenStatus,
+      };
+    case 'youtube':
+      return {
+        supportedFormats: ['short', 'long_video'],
+        supportsCustomCover: true,
+        supportsFirstComment: true,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: 180, // Shorts threshold; long_video may be longer
+        maxCaptionLength: platformMaxLength ?? 5000,
+        acceptedVideoMimeTypes: ['video/mp4', 'video/quicktime'],
+        tokenStatus,
+      };
+    case 'tiktok':
+      return {
+        supportedFormats: ['post', 'reel', 'short', 'carousel'],
+        supportsCustomCover: false,
+        supportsFirstComment: false,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: 600,
+        maxCaptionLength: platformMaxLength ?? 2000,
+        acceptedVideoMimeTypes: ['video/mp4'],
+        tokenStatus,
+      };
+    case 'telegram':
+      return {
+        supportedFormats: ['rich', 'caption'],
+        supportsCustomCover: false,
+        supportsFirstComment: false,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: null,
+        maxCaptionLength: platformMaxLength ?? 4096,
+        acceptedVideoMimeTypes: ['video/mp4', 'video/quicktime'],
+        tokenStatus,
+      };
+    default:
+      return {
+        supportedFormats: ['post'],
+        supportsCustomCover: false,
+        supportsFirstComment: false,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: null,
+        maxCaptionLength: platformMaxLength ?? 2000,
+        acceptedVideoMimeTypes: ['video/mp4'],
+        tokenStatus,
+      };
+  }
+}

@@ -134,9 +134,17 @@ const fakes = [
       mapTypeToPost: async body => body,
       validatePosts: async () => [{ valid: true, errors: true, emptyContent: false, tooLong: false }],
       createPost: async (org, body, source, options) => {
-        const { integration, value: [post] } = body.posts[0];
+        const { integration, settings, value: [post] } = body.posts[0];
         publicationWrites.push({ org, source, options, content: post.content, image: post.image });
-        publications.set(post.id, { id: post.id, org, integrationId: integration.id, state: 'QUEUE', releaseURL: null });
+        publications.set(post.id, {
+          id: post.id,
+          org,
+          integrationId: integration.id,
+          state: body.type === 'draft' ? 'DRAFT' : 'QUEUE',
+          editorialStage: body.posts[0]?.editorialStage ?? null,
+          settings: settings ? JSON.stringify(settings) : null,
+          releaseURL: null,
+        });
       },
     },
   },
@@ -471,8 +479,28 @@ class Assistant {
       writesBeforeApproval,
       queued,
       delivered,
-      writes: publicationWrites,
+      writes: [...publicationWrites],
     };
+  });
+
+  await step('universalPostPublication', async () => {
+    const call = async (name, args) => {
+      const result = await client.callTool({ name, arguments: args });
+      const payload = JSON.parse(result.content[0].text);
+      if (!payload.ok) throw new Error(`Tool ${name} refused with ${payload.code}`);
+      return payload.summary;
+    };
+    const draftReq = {
+      requestId: '6ed97ca3-5bfc-4caf-bfa0-12770ee3403e',
+      channelId: telegramChannel.id,
+      mode: 'draft',
+      format: 'caption',
+      html: '<p>Universal draft caption</p>',
+      mediaIds: [telegramCover.id],
+    };
+    const draft = await call('post_publish_ready', draftReq);
+    const status = await call('post_publication_status', { requestId: draftReq.requestId });
+    return { draft, status };
   });
 
   await step('demotion', async () => {

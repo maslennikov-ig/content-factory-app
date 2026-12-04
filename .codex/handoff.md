@@ -1,13 +1,18 @@
-# Content Factory handoff — 18 November 2026
+# Content Factory handoff — 19 November 2026
 
 ## Telegram confirmation in Codex (19 November 2026)
 
-Local fix for `content-factory-next-9iy7`. Prepare workspace photos through
-`media_prepare_photo` to avoid opening a picker. A final preview for immediate
-publication carries the server's confirmation question. The exact ready post
-can be confirmed once within 24 hours. Other MCP confirmations retain their
-ten-minute lifetime. The production connector still requires its original
-flow until released. The incident's Telegram request has no delivery receipt.
+Production serves public `84de6e1039f0` from private `cca17f80d`
+(`content-factory-next-9iy7`, release `content-factory-next-frcq`).
+The ready-post MCP preview returned its 24-hour one-use approval window
+on the production server. Existing ten-minute approvals retain their
+original expiry. Local workspace photos use `media_prepare_photo`.
+
+The running container and three PM2 processes are healthy with zero
+restarts. The worker returned `ok`, the served source archive matched
+the release hash and the database preflight returned zero SQL lines.
+The rollback tag is `cd2f0b72d654`.
+[Release record](../docs/operations/production-deploy.md#current-release-84de6e1039f0).
 
 ## Telegram Rich Message layout (18 November 2026)
 
@@ -24,6 +29,36 @@ connector succeeded. The tool description already loaded by the current
 chat still showed the earlier schema. No Telegram publication or client
 rendering was exercised. The verified rollback is `85b4b5501112`.
 [Release record](../docs/operations/production-deploy.md#current-release-cd2f0b72d654).
+
+## Windows cutover (16 November 2026)
+
+The primary Windows checkout is `C:\Users\masle\code\content-factory-next`
+on private `main` at `996cab32bab9`. Begin with [START-WINDOWS.md](../START-WINDOWS.md)
+and load the project's Windows Node 22.23.2 and pnpm 10.6.1. The checkout
+comes from a fresh GitHub mirror. Git Credential Manager sign-in is needed
+for direct access from Windows. Frozen pnpm install, Prisma Client
+generation, 13 repository-address checks and native bcrypt passed. The full local application and native
+Beads connection still need a Windows smoke when they are needed.
+
+Production serves public `85b4b5501112` from private `b67ee51bf620`. The
+private tip differs from that source in two documentation files. The
+running container was healthy with zero restarts. Its API, login, worker
+and source archive checks passed. Build and CodeQL passed for the exact
+public commit. GitHub issues #1290 and #1292 are closed.
+
+The encrypted Content Factory package in
+`%USERPROFILE%\ContentFactory-Migration-20261115\MC2-ContentFactory-Windows-20261116`
+preserves the local history, working copies and both stashes. A native
+Windows restoration of Social Factory worktree `w001` recovered its SHA,
+45 commits outside main, the local patch, both stashes and 40 matching
+files. The additional encrypted WSL delta preserves newer orchestration
+files. The same transfer folder has the archive checksums and instructions.
+Windows age and tar opened the encrypted project package.
+
+Keep the full snapshots and the Windows-side `WSL-Retirement-2026-11-15`
+folder for historical artifacts and local database recovery. The Content
+Factory check does not decide whether the whole Ubuntu distribution can
+be retired. Other projects still have active WSL work.
 
 ## Telegram rich posts and local photo transfer
 

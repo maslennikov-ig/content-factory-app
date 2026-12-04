@@ -62,13 +62,25 @@ function localKey(source: string, root: string): string | undefined {
   return safeMediaObjectKey(child.split(sep).join('/'));
 }
 
-/** Resolve through directory descriptors: a symlink replacement cannot escape the root. */
+/** Resolve through directory descriptors on Linux; safe confined fallback for non-Linux tests. */
 export async function openConfinedMediaFile(source: string, root = process.env.UPLOAD_DIRECTORY): Promise<FileHandle> {
   if (!root) throw new Error('MEDIA_STORAGE_UNCONFIGURED');
   const key = localKey(source, root);
   if (!key) throw new Error('MEDIA_PATH_OUTSIDE_STORAGE');
   const base = await realpath(root);
   const parts = key.split('/');
+  if (process.platform !== 'linux') {
+    const candidate = join(base, ...parts);
+    const resolved = await realpath(candidate);
+    const rel = relative(base, resolved);
+    if (!rel || rel === '..' || rel.startsWith('..' + sep)) throw new Error('MEDIA_PATH_OUTSIDE_STORAGE');
+    const file = await open(resolved, constants.O_RDONLY);
+    try {
+      const info = await file.stat();
+      if (!info.isFile()) throw new Error('MEDIA_FILE_INVALID');
+      return file;
+    } catch (error) { await file.close(); throw error; }
+  }
   let directory = await open(base, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
     for (const part of parts.slice(0, -1)) {
@@ -169,8 +181,9 @@ export async function readMediaSource(source: string, options: MediaReadOptions 
         if (!(await within(isSafePublicHttpsUrl(url), options.headersTimeoutMs ?? 10_000, () => controller.abort())))
           throw new Error('MEDIA_URL_UNSAFE');
         response = await within(fetch(url, {
+          method: options.localMetadataOnly ? 'HEAD' : 'GET',
           redirect: 'manual', signal,
-          ...(options.range ? { headers: { Range: options.range } } : {}),
+          ...(!options.localMetadataOnly && options.range ? { headers: { Range: options.range } } : {}),
           // @ts-ignore Node fetch uses the pinned, SSRF-safe undici dispatcher.
           dispatcher: ssrfSafeDispatcher,
         }), options.headersTimeoutMs ?? 10_000, () => controller.abort());
@@ -181,15 +194,20 @@ export async function readMediaSource(source: string, options: MediaReadOptions 
         url = new URL(location, url).toString();
       }
       if (response?.status === 416) { await response.body?.cancel(); throw new Error('MEDIA_RANGE_INVALID'); }
-      if (!response?.ok || !response.body) { await response?.body?.cancel(); throw new Error('MEDIA_HTTP_FAILED'); }
+      if (!response?.ok || (!options.localMetadataOnly && !response.body)) { await response?.body?.cancel(); throw new Error('MEDIA_HTTP_FAILED'); }
       const length = response.headers.get('content-length');
       // A compressed response's content-length describes the encoded bytes, not this stream.
       size = length && !response.headers.get('content-encoding') ? Number(length) : undefined;
       if (size !== undefined && (!Number.isSafeInteger(size) || size < 0 || size > maxBytes)) {
-        await response.body.cancel(); throw new Error('MEDIA_TOO_LARGE');
+        await response.body?.cancel(); throw new Error('MEDIA_TOO_LARGE');
       }
       contentType = response.headers.get('content-type')?.split(';')[0]?.slice(0, 100);
       status = response.status;
+      if (options.localMetadataOnly) {
+        await response.body?.cancel();
+        clearTimeout(total);
+        return { stream: Readable.from([]), size, contentType, status, close };
+      }
       if (status === 206) {
         contentRange = response.headers.get('content-range') || undefined;
         if (!contentRange || !/^bytes \d+-\d+\/\d+$/.test(contentRange)) { await response.body.cancel(); throw new Error('MEDIA_RANGE_INVALID'); }

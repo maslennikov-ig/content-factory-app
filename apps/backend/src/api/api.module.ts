@@ -56,6 +56,7 @@ import {
 import { McpController } from '@contentfactory/backend/api/routes/mcp.controller';
 import { McpMediaControllerV1, McpMediaTicketInterceptorV1 } from './routes/mcp-media.controller';
 import { McpMediaUploadServiceV1 } from '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1';
+import { MediaPullUrlServiceV1 } from '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1';
 import { McpBearerMiddleware } from '@contentfactory/backend/services/auth/mcp.bearer.middleware';
 import { McpOAuthRepository } from '@contentfactory/nestjs-libraries/database/prisma/oauth/mcp-oauth.repository';
 import { McpOAuthService } from '@contentfactory/nestjs-libraries/database/prisma/oauth/mcp-oauth.service';
@@ -160,6 +161,7 @@ const authenticatedController = [
   ],
   providers: [
     McpMediaUploadServiceV1,
+    MediaPullUrlServiceV1,
     McpMediaTicketInterceptorV1,
     PreviewReviewServiceV1,
     PreviewReviewRepositoryV1,

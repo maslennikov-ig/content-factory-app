@@ -687,6 +687,40 @@ const fixtures = () => ({
     input: { requestId: '3ed97ca3-5bfc-4caf-bfa0-12770ee3403e' },
     services: { PostsRepository: { getPost: async () => null } },
   },
+  'post.publish_ready': {
+    input: {
+      requestId: '4ed97ca3-5bfc-4caf-bfa0-12770ee3403e',
+      channelId: 'c1',
+      mode: 'draft',
+      format: 'reel',
+      text: `Ready ${INJECTION}`,
+      mediaIds: ['1926f180-7f69-48fa-b83f-c268ce2c385f'],
+    },
+    services: {
+      IntegrationService: {
+        getIntegrationById: async (organizationId, id) => ({
+          id, organizationId, internalId: 'ig_channel', name: INJECTION,
+          providerIdentifier: 'instagram',
+        }),
+      },
+      MediaService: {
+        getMediaById: async (organizationId, id) => ({
+          id, organizationId, name: 'clip.mp4', path: '/uploads/clip.mp4',
+        }),
+      },
+      PostsRepository: { getPost: async () => ({ id: 'mcp-post-fixture', integrationId: 'c1', state: 'DRAFT', settings: JSON.stringify({ _cfMcpMeta: { mode: 'draft', format: 'reel', manualFollowUps: [] } }) }) },
+      PostsService: {
+        mapTypeToPost: async body => body,
+        validatePosts: async () => [{ valid: true, errors: true, emptyContent: false, tooLong: false }],
+        createPost: async () => [],
+      },
+      McpConfirmationService: { issue: async () => 'cf-fixture' },
+    },
+  },
+  'post.publication_status': {
+    input: { requestId: '4ed97ca3-5bfc-4caf-bfa0-12770ee3403e' },
+    services: { PostsRepository: { getPost: async () => null } },
+  },
   'workspace.snapshot': {
     input: {},
     services: {
@@ -1107,6 +1141,7 @@ const mediaFixtures = () => {
     McpMediaUploadServiceV1: {
       create: async () => ({sessionId,state:'waiting',manualUploadUrl:'https://frontend.example/media'}),
       preparePhoto: async () => ({sessionId,transport:'multipart',uploadUrl:'https://backend.example/mcp-media/upload'}),
+      prepareUpload: async () => ({sessionId,kind:'video',mimeType:'video/mp4',transport:'multipart',uploadUrl:'https://backend.example/mcp-media/upload'}),
       ticket: async () => ({ticket:'host-only-fixture-ticket',uploadUrl:'https://backend.example/mcp-media/upload'}),
       status: async () => ({sessionId,state:'ready',media:{mediaId:sessionId,name:INJECTION,previewUrl:'https://backend.example/private-preview'}}),
       metadata: async () => ({mediaId:sessionId,name:INJECTION,previewUrl:'https://backend.example/private-preview'}),
@@ -1144,6 +1179,7 @@ const mediaFixtures = () => {
   return {
     'media.upload': { input:{}, services:media },
     'media.prepare_photo': { input:{photo:{name:'fixture.png',size:1,sha256:'a'.repeat(64),uploadProofSha256:'b'.repeat(64)}}, services:media },
+    'media.prepare_upload': { input:{kind:'video',file:{name:'fixture.mp4',size:1024,mimeType:'video/mp4',sha256:'a'.repeat(64),uploadProofSha256:'b'.repeat(64)}}, services:media },
     'media.upload_ticket': { input:{sessionId,file:{name:'fixture.png',size:1,nonce:'11111111-0000-4000-8000-000000000003'}}, services:media },
     'media.upload_status': { input:{sessionId}, services:media },
     'media.inspect': { input:{mediaId:sessionId}, services:media },

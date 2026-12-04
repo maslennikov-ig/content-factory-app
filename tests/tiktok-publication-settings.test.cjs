@@ -11,9 +11,9 @@ const {TiktokProvider} = loadTypeScriptModule('libraries/nestjs-libraries/src/in
     assetBoolean(value) { return value === true || value === 'true'; }
   }, BadBody, RefreshToken: class RefreshToken extends Error {}},
   '@contentfactory/nestjs-libraries/chat/rules.description.decorator': {Rules: () => () => {}},
-}, {sources: {'@contentfactory/helpers/utils/has.extension': 'libraries/helpers/src/utils/has.extension.ts'},
+}, {sources: {'@contentfactory/helpers/utils/has.extension': 'libraries/helpers/src/utils/has.extension.ts', '@contentfactory/helpers/utils/media-kind': 'libraries/helpers/src/utils/media-kind.ts'},
   resolve: request => request.startsWith('@contentfactory/') && !request.endsWith('/social.abstract') &&
-    !request.endsWith('/rules.description.decorator') && !request.endsWith('/has.extension') && !request.endsWith('/tiktok.dto') && !request.endsWith('/media.source') ? {} : undefined});
+    !request.endsWith('/rules.description.decorator') && !request.endsWith('/has.extension') && !request.endsWith('/media-kind') && !request.endsWith('/tiktok.dto') && !request.endsWith('/media.source') ? {} : undefined});
 
 function fixture(path, settings) {
   const provider = new TiktokProvider();

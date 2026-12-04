@@ -24,6 +24,7 @@ import type { GaxiosResponse } from 'gaxios/build/src/common';
 import { Rules } from '@contentfactory/nestjs-libraries/chat/rules.description.decorator';
 import { loadGoogleApis } from '@contentfactory/nestjs-libraries/integrations/social/google.sdk';
 import { YOUTUBE_THUMBNAIL_FAILED_STATUS } from '../publication-warnings';
+import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 
 type Schema$Video = youtube_v3.Schema$Video;
 
@@ -90,7 +91,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     if (items?.[0]?.length !== 1) {
       return 'You need one media';
     }
-    if ((firstItems?.[0]?.path?.indexOf?.('mp4') ?? -1) === -1) {
+    if (!isVideoMediaPath(firstItems?.[0]?.path)) {
       return 'Item must be a video';
     }
     return true;
@@ -453,6 +454,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
             snippet: {
               title: settings.title,
               description: firstPost?.message,
+              categoryId: settings.categoryId || '22',
               ...(settings?.tags?.length
                 ? { tags: settings.tags.map((p: {label: string}) => p.label) }
                 : {}),
@@ -497,6 +499,49 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
         releaseURL: `https://www.youtube.com/watch?v=${videoId}`,
         postId: videoId,
         status,
+      },
+    ];
+  }
+
+  async comment(
+    _id: string,
+    postId: string,
+    _lastCommentId: string | undefined,
+    accessToken: string,
+    postDetails: PostDetails[]
+  ): Promise<PostResponse[]> {
+    const [commentPost] = postDetails;
+    const { client, youtube } = await clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+    const youtubeClient = youtube(client);
+
+    const response = await this.runInConcurrent(async () =>
+      youtubeClient.commentThreads.insert({
+        part: ['snippet'],
+        requestBody: {
+          snippet: {
+            videoId: postId,
+            topLevelComment: {
+              snippet: {
+                textOriginal: commentPost.message,
+              },
+            },
+          },
+        },
+      })
+    );
+
+    const commentId = response?.data?.id;
+    if (typeof commentId !== 'string' || !commentId.trim()) {
+      throw new Error('YouTube did not return a comment id; comment outcome is unknown.');
+    }
+
+    return [
+      {
+        id: commentPost.id,
+        postId: commentId,
+        releaseURL: `https://www.youtube.com/watch?v=${postId}&lc=${commentId}`,
+        status: 'success',
       },
     ];
   }

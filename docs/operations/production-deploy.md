@@ -36,7 +36,30 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `cd2f0b72d654`
+## Current release `84de6e1039f0`
+
+The production container started on 19 November at 10:41:53 UTC. It serves
+public commit `84de6e1039f01ba2024e2f91ec70282e8e5ce0a3` from private
+`cca17f80db8308343f3d5bbeb14b17ff84aa2acb`, under registry digest
+`sha256:f465b646c67d8409dfea05f6219d76cfb8948bbc734bd31edb51a3b76e9c740d`.
+Workspace photo transfers have a separate MCP tool. The production Telegram
+preview returned a 24-hour approval for the reviewed ready post.
+
+The first hosted Build attempt passed 16,872 Jest tests in 958 suites,
+351 Node tests, Python and the calendar run. CodeQL passed on the same commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/44499509959)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/44499510126).
+
+The container and all three PM2 processes had zero restarts. Worker readiness
+was `ok`. API, login and source returned HTTP 200. The served source archive
+matched SHA-256 `5fefb4d402fd47b0f7e2be6aa5151e0d5255acc1b2c64f1aceca5a0098124381`.
+Read-only Prisma checks before and after switching found zero SQL lines.
+The previous release `cd2f0b72d654` is the verified rollback image.
+[Serving source](https://factory.aidevteam.ru/api/public/source/version).
+
+<a id="current-release-cd2f0b72d654"></a>
+
+## Previous release `cd2f0b72d654`
 
 Public source `cd2f0b72d6542d2f2ad2fc701c78628f2cea0764` was prepared from
 private `72efe2739d6e6f742f03fd858eb52bf3c17606ca`. The release adds native

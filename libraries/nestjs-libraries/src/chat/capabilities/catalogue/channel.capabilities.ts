@@ -21,6 +21,11 @@ import { localTime, zoneOffsetMinutes } from '../person-time';
 import { namedTimeZone, namedTimeZoneInput } from './named-zone';
 import { CTA, EMOJI, HASHTAGS, LINKS, rememberOnChannel } from './adaptation.capabilities';
 import { codedFailure } from './selection';
+import {
+  channelCapabilitiesFor,
+  computeTokenStatusV1,
+  type ChannelCapabilitiesV1,
+} from './channel-capabilities.v1';
 
 /**
  * Channels from the chat (spec §5.2 «Каналы», `content-factory-next-kcxz.19`).
@@ -158,6 +163,7 @@ type ChannelRead = {
   /** `false` — the card was never saved; the platform's defaults apply. */
   writingStored: boolean;
   platformMaxLength: number | null;
+  capabilities: ChannelCapabilitiesV1;
 };
 
 const writingCardOf = (profile: Record<string, any>): WritingCard => {
@@ -206,12 +212,21 @@ const readChannel = async (
 ): Promise<ChannelRead> => {
   const row = await channelRow(ctx, id);
   const integrations = ctx.service(IntegrationService);
-  const [profile, plan, posts] = await Promise.all([
+  const [profile, plan, posts, tokenStatuses] = await Promise.all([
     integrations.getWritingProfile(ctx.organizationId, id).catch(() => null),
     integrations.getPlanMode(ctx.organizationId, id).catch(() => null),
     channelPostIds(ctx, id),
+    typeof integrations.getChannelTokenStatuses === 'function'
+      ? integrations.getChannelTokenStatuses(ctx.organizationId).catch(() => ({}))
+      : Promise.resolve({} as Record<string, ReturnType<typeof computeTokenStatusV1>>),
   ]);
   const now = new Date();
+  const platformMaxLength =
+    typeof profile?.provider?.maxLength === 'number' ? profile.provider.maxLength : null;
+  const tokenStatus = tokenStatuses[row.id] ?? computeTokenStatusV1({
+    refreshNeeded: row.refreshNeeded,
+    disabled: row.disabled,
+  });
   return {
     channelId: row.id,
     name: row.name,
@@ -224,8 +239,8 @@ const readChannel = async (
     timeZone: ctx.timeZone,
     writing: profile?.profile ? writingCardOf(profile.profile as Record<string, any>) : null,
     writingStored: profile?.stored === true,
-    platformMaxLength:
-      typeof profile?.provider?.maxLength === 'number' ? profile.provider.maxLength : null,
+    platformMaxLength,
+    capabilities: channelCapabilitiesFor(row.providerIdentifier, tokenStatus, platformMaxLength),
   };
 };
 

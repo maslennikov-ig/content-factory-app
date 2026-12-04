@@ -1443,6 +1443,46 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
           what: 'Статус отправки в Telegram пока неизвестен.',
           next: 'Проверьте статус публикации по тому же ID запроса.',
         },
+        POST_PUBLISH_CHANNEL_UNAVAILABLE: {
+          what: 'Выбранный канал недоступен для публикации.',
+          next: 'Выберите активный подключённый канал из списка каналов пространства.',
+        },
+        POST_PUBLISH_MEDIA_UNAVAILABLE: {
+          what: 'Указанные медиафайлы или обложка недоступны.',
+          next: 'Загрузите файлы через media_prepare_upload или выберите медиа из библиотеки пространства.',
+        },
+        POST_PUBLISH_FORMAT_INVALID: {
+          what: 'Формат поста или тип медиафайла не подходит для этой площадки.',
+          next: 'Проверьте поддерживаемые форматы канала и набор вложений.',
+        },
+        POST_PUBLISH_SETTINGS_INVALID: {
+          what: 'Настройки публикации для выбранной площадки заполнены неверно.',
+          next: 'Проверьте обязательные параметры площадки и повторите запрос.',
+        },
+        POST_PUBLISH_SCHEDULE_INVALID: {
+          what: 'Некорректное время отложенной публикации.',
+          next: 'Укажите будущую дату и время в формате ISO.',
+        },
+        POST_PUBLISH_TIME_ZONE_REQUIRED: {
+          what: 'Для запланированной публикации через MCP не указан часовой пояс.',
+          next: 'Передайте timeZone в формате IANA (например, Europe/Moscow).',
+        },
+        POST_PUBLISH_TIME_ZONE_UNKNOWN: {
+          what: 'Неизвестный часовой пояс.',
+          next: 'Укажите корректную зону IANA (например, Europe/Moscow).',
+        },
+        POST_PUBLISH_TIKTOK_CREATOR_UNAVAILABLE: {
+          what: 'Не удалось получить актуальные настройки аккаунта TikTok.',
+          next: 'Повторите попытку позже или переподключите канал TikTok.',
+        },
+        POST_PUBLISH_VALIDATION_FAILED: {
+          what: 'Пост не прошёл проверку для выбранного канала.',
+          next: 'Проверьте текст, медиафайлы и настройки площадки.',
+        },
+        POST_PUBLISH_UNKNOWN: {
+          what: 'Статус публикации пока неизвестен.',
+          next: 'Проверьте статус через post_publication_status с тем же requestId.',
+        },
         MEDIA_PROMPT_MISSING: {
           what: 'Рисовать не из чего: нет ни слов о картинке, ни текста поста — ничего не потратили.',
           next: 'Скажите, что на картинке, или назовите пост, к которому она.',
@@ -2495,6 +2535,46 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
         TELEGRAM_PUBLICATION_UNKNOWN: {
           what: 'The Telegram delivery status is unknown.',
           next: 'Check the publication status with the same request ID.',
+        },
+        POST_PUBLISH_CHANNEL_UNAVAILABLE: {
+          what: 'The selected channel is unavailable for publishing.',
+          next: 'Choose an active connected channel from this workspace.',
+        },
+        POST_PUBLISH_MEDIA_UNAVAILABLE: {
+          what: 'The requested media files or cover image are unavailable.',
+          next: 'Upload files with media_prepare_upload or pick media from this workspace library.',
+        },
+        POST_PUBLISH_FORMAT_INVALID: {
+          what: 'The post format or media type is invalid for this platform.',
+          next: 'Check the channel capabilities and attached media.',
+        },
+        POST_PUBLISH_SETTINGS_INVALID: {
+          what: 'Platform publication settings are invalid or incomplete.',
+          next: 'Review the required platform fields and try again.',
+        },
+        POST_PUBLISH_SCHEDULE_INVALID: {
+          what: 'The scheduled publication time is invalid.',
+          next: 'Provide a valid future ISO date-time.',
+        },
+        POST_PUBLISH_TIME_ZONE_REQUIRED: {
+          what: 'A time zone is required for scheduled MCP publications.',
+          next: 'Pass timeZone as an IANA zone such as Europe/Moscow.',
+        },
+        POST_PUBLISH_TIME_ZONE_UNKNOWN: {
+          what: 'The specified time zone is not recognized.',
+          next: 'Pass a valid IANA time zone such as Europe/Moscow.',
+        },
+        POST_PUBLISH_TIKTOK_CREATOR_UNAVAILABLE: {
+          what: 'Live TikTok creator account settings are unavailable.',
+          next: 'Try again later or reconnect the TikTok channel.',
+        },
+        POST_PUBLISH_VALIDATION_FAILED: {
+          what: 'The post did not pass channel validation.',
+          next: 'Check the post text, media attachments, and platform settings.',
+        },
+        POST_PUBLISH_UNKNOWN: {
+          what: 'The publication outcome is unknown.',
+          next: 'Check post_publication_status with the same requestId.',
         },
         MEDIA_PROMPT_MISSING: {
           what: 'There is nothing to draw from: no words about the picture and no post text — nothing was spent.',

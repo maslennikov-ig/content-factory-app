@@ -12,6 +12,7 @@ import { makeId } from '@contentfactory/nestjs-libraries/services/make.is';
 import { timer } from '@contentfactory/helpers/utils/timer';
 import dayjs from 'dayjs';
 import {
+  BadBody,
   SocialAbstract,
   ValidityMedia,
 } from '@contentfactory/nestjs-libraries/integrations/social.abstract';
@@ -19,7 +20,8 @@ import { InstagramDto } from '@contentfactory/nestjs-libraries/dtos/posts/provid
 import { Integration } from '@prisma/client';
 import { Rules } from '@contentfactory/nestjs-libraries/chat/rules.description.decorator';
 import { Tool } from '@contentfactory/nestjs-libraries/integrations/tool.decorator';
-import { hasExtension } from '@contentfactory/helpers/utils/has.extension';
+import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
+import { canSignMediaPullUrlV1, createMediaPullUrlV1 } from '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1';
 
 @Rules(
   "Instagram should have at least one attachment, if it's a story, it can have only one picture"
@@ -73,9 +75,7 @@ export class InstagramProvider
       if ((firstPost?.length ?? 0) > 1) {
         return 'Trial Reels can only have one video';
       }
-      const hasVideo = firstPost?.some(
-        (f) => (f?.path?.indexOf?.('mp4') ?? -1) > -1
-      );
+      const hasVideo = firstPost?.some((f) => isVideoMediaPath(f?.path));
       if (!hasVideo) {
         return 'Trial Reels must be a video';
       }
@@ -87,9 +87,7 @@ export class InstagramProvider
       if ((firstPost?.length ?? 0) > 1) {
         return 'Audio can only be added to a single video Reel';
       }
-      const hasVideo = firstPost?.some(
-        (f) => (f?.path?.indexOf?.('mp4') ?? -1) > -1
-      );
+      const hasVideo = firstPost?.some((f) => isVideoMediaPath(f?.path));
       if (!hasVideo) {
         return 'Audio can only be added to a video Reel';
       }
@@ -612,6 +610,56 @@ export class InstagramProvider
     };
   }
 
+  private resolveProviderMediaUrl(
+    path: string,
+    mediaId?: string,
+    organizationId?: string
+  ): string {
+    if (
+      mediaId &&
+      organizationId &&
+      typeof canSignMediaPullUrlV1 === 'function' &&
+      canSignMediaPullUrlV1()
+    ) {
+      const filename = path.split(/[?#]/, 1)[0].split('/').pop();
+      return createMediaPullUrlV1({ organizationId, mediaId, filename });
+    }
+    return path;
+  }
+
+  private async waitForContainerReady(
+    type: string,
+    containerId: string,
+    pollToken: string
+  ): Promise<void> {
+    const backoffMs = [5_000, 10_000, 15_000, 30_000];
+    const maxAttempts = 20;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const { status_code } = await (
+        await this.fetch(
+          `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?fields=status_code&access_token=${pollToken}`,
+          undefined,
+          '',
+          0,
+          true
+        )
+      ).json();
+      if (status_code === 'FINISHED' || status_code === 'PUBLISHED') {
+        return;
+      }
+      if (status_code === 'ERROR' || status_code === 'EXPIRED') {
+        throw new BadBody(
+          'instagram-media-container-failed',
+          JSON.stringify({ containerId, status_code }),
+          '{}',
+          `Instagram media container failed with status ${status_code}`
+        );
+      }
+      await timer(backoffMs[Math.min(attempt, backoffMs.length - 1)]);
+    }
+    throw new Error('Media processing timed out');
+  }
+
   async post(
     id: string,
     token: string,
@@ -627,8 +675,14 @@ export class InstagramProvider
     console.log('in progress', id);
     const isStory = firstPost.settings.post_type === 'story';
     const isTrialReel = this.assetBoolean(firstPost.settings.is_trial_reel);
+    const orgId = integration?.organizationId;
     const medias = await Promise.all(
       firstPost?.media?.map(async (m) => {
+        const isVideo = isVideoMediaPath(m.path);
+        const mediaUrl = this.resolveProviderMediaUrl(m.path, (m as any).id, orgId);
+        const coverUrl = m.thumbnail
+          ? this.resolveProviderMediaUrl(m.thumbnail, (m as any).thumbnailId, orgId)
+          : undefined;
         const caption =
           firstPost.media?.length === 1
             ? `&caption=${encodeURIComponent(firstPost.message)}`
@@ -637,23 +691,30 @@ export class InstagramProvider
           (firstPost?.media?.length || 0) > 1 && !isStory
             ? `&is_carousel_item=true`
             : ``;
-        const mediaType = hasExtension(m.path, 'mp4')
+        const shareToFeed =
+          !isStory &&
+          firstPost?.media?.length === 1 &&
+          isVideo &&
+          typeof firstPost.settings?.share_to_feed === 'boolean'
+            ? `&share_to_feed=${firstPost.settings.share_to_feed ? 'true' : 'false'}`
+            : '';
+        const mediaType = isVideo
           ? firstPost?.media?.length === 1
             ? isStory
-              ? `video_url=${m.path}&media_type=STORIES`
-              : m.thumbnail
-              ? `video_url=${encodeURIComponent(m.path)}&media_type=REELS&cover_url=${encodeURIComponent(m.thumbnail)}`
-              : `video_url=${encodeURIComponent(m.path)}&media_type=REELS&thumb_offset=${
+              ? `video_url=${encodeURIComponent(mediaUrl)}&media_type=STORIES`
+              : coverUrl
+              ? `video_url=${encodeURIComponent(mediaUrl)}&media_type=REELS&cover_url=${encodeURIComponent(coverUrl)}${shareToFeed}`
+              : `video_url=${encodeURIComponent(mediaUrl)}&media_type=REELS&thumb_offset=${
                   m?.thumbnailTimestamp || 0
-                }`
+                }${shareToFeed}`
             : isStory
-            ? `video_url=${m.path}&media_type=STORIES`
-            : `video_url=${m.path}&media_type=VIDEO&thumb_offset=${
+            ? `video_url=${encodeURIComponent(mediaUrl)}&media_type=STORIES`
+            : `video_url=${encodeURIComponent(mediaUrl)}&media_type=VIDEO&thumb_offset=${
                 m?.thumbnailTimestamp || 0
               }`
           : isStory
-          ? `image_url=${m.path}&media_type=STORIES`
-          : `image_url=${m.path}`;
+          ? `image_url=${encodeURIComponent(mediaUrl)}&media_type=STORIES`
+          : `image_url=${encodeURIComponent(mediaUrl)}`;
 
         const trialParams = isTrialReel
           ? `&trial_params=${encodeURIComponent(
@@ -665,7 +726,7 @@ export class InstagramProvider
           : ``;
 
         const itemCollaborators = firstPost.media.length === 1 ? collaborators : '';
-        const altText = !hasExtension(m.path, 'mp4') && !isStory && m.alt
+        const altText = !isVideo && !isStory && m.alt
           ? `&alt_text=${encodeURIComponent(m.alt)}` : '';
 
         // audio_configuration is only supported for Reels (single video, not a story)
@@ -675,7 +736,7 @@ export class InstagramProvider
           type === 'graph.facebook.com' &&
           !isStory &&
           firstPost?.media?.length === 1 &&
-          hasExtension(m.path, 'mp4')
+          isVideo
             ? `&audio_configuration=${encodeURIComponent(
                 JSON.stringify({
                   audio_id: firstPost.settings.audio.id,
@@ -701,28 +762,7 @@ export class InstagramProvider
         ).json();
         console.log('in progress2', id);
 
-        let status = 'IN_PROGRESS';
-        let attempts = 0;
-        const maxAttempts = 18; // ~9 minutes at 30s interval
-        while (status === 'IN_PROGRESS') {
-          if (attempts++ >= maxAttempts) {
-            throw new Error('Media processing timed out');
-          }
-
-          const { status_code } = await (
-            await this.fetch(
-              `https://${type}/${META_GRAPH_API_VERSION}/${photoId}?access_token=${
-                userToken || accessToken
-              }&fields=status_code`,
-              undefined,
-              '',
-              0,
-              true
-            )
-          ).json();
-          await timer(30000);
-          status = status_code;
-        }
+        await this.waitForContainerReady(type, photoId, userToken || accessToken);
         console.log('in progress3', id);
 
         return photoId;
@@ -802,28 +842,7 @@ export class InstagramProvider
         )
       ).json();
 
-      let status = 'IN_PROGRESS';
-      let attempts = 0;
-      const maxAttempts = 18; // ~9 minutes at 30s interval
-      while (status === 'IN_PROGRESS') {
-        if (attempts++ >= maxAttempts) {
-          throw new Error('Media processing timed out');
-        }
-
-        const { status_code } = await (
-          await this.fetch(
-            `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?fields=status_code&access_token=${
-              userToken || accessToken
-            }`,
-            undefined,
-            '',
-            0,
-            true
-          )
-        ).json();
-        await timer(30000);
-        status = status_code;
-      }
+      await this.waitForContainerReady(type, containerId, userToken || accessToken);
 
       const { id: mediaId, ...all4 } = await (
         await this.fetch(

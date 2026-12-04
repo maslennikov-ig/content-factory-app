@@ -84,6 +84,7 @@ test('all preview JSON and media responses carry a no-store contract', () => {
 
 const { McpMediaControllerV1 } = loadWithMocks('apps/backend/src/api/routes/mcp-media.controller.ts', {
   '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1': { McpMediaUploadServiceV1: class {} },
+  '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1': { MediaPullUrlServiceV1: class {} },
 });
 
 test.each(['review', 'mcp'])('%s private preview forwards Range and emits partial response metadata', async kind => {

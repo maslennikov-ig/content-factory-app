@@ -1,6 +1,6 @@
 import { openDiskUploadV1, type DiskUploadFileV1, type DiskUploadResultV1 } from './disk.upload.v1';
 import { pipeline } from 'node:stream/promises';
-import { link, unlink } from 'node:fs/promises';
+import { link, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { IUploadProvider } from './upload.interface';
@@ -8,9 +8,9 @@ import { mkdirSync, writeFileSync } from 'fs';
 import { readMediaSource, removeConfinedMediaFile } from '@contentfactory/helpers/utils/media.source';
 import { MAX_IMAGE_UPLOAD_SIZE } from './upload.limits';
 import { constants } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isSafePublicHttpsUrl } from '@contentfactory/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import { ssrfSafeDispatcher } from '@contentfactory/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
@@ -27,11 +27,14 @@ const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
   'image/bmp',
   'image/tiff',
   'video/mp4',
+  'video/quicktime',
   'audio/mpeg',
   'audio/mp4',
   'audio/wav',
   'audio/vnd.wave',
   'audio/ogg',
+  'text/vtt',
+  'application/x-subrip',
 ]);
 
 export interface LocalReelUploadBindingV1 {
@@ -211,6 +214,39 @@ export class LocalStorage implements IUploadProvider {
 
   async uploadFileFromDiskV1(input: DiskUploadFileV1): Promise<DiskUploadResultV1> {
     const source = await openDiskUploadV1(input);
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '/');
+    const filename = `${randomUUID().replace(/-/g, '')}.${source.extension}`;
+
+    if (process.platform !== 'linux') {
+      const base = await realpath(resolve(this.uploadDirectory));
+      const targetDir = resolve(base, date);
+      const rel = relative(base, targetDir);
+      if (!rel || rel === '..' || rel.startsWith('..' + sep)) {
+        await source.close();
+        throw new Error('MEDIA_PATH_OUTSIDE_STORAGE');
+      }
+      await mkdir(targetDir, { recursive: true });
+      const staging = join(targetDir, `.${filename}.pending`);
+      const destination = join(targetDir, filename);
+      let completed = false;
+      try {
+        await pipeline(source.stream, createWriteStream(staging, { flags: 'wx', mode: 0o644, highWaterMark: 64 * 1024 }));
+        const handle = await open(staging, constants.O_RDONLY);
+        try {
+          if ((await handle.stat()).size !== source.size) throw new Error('DISK_UPLOAD_SIZE_MISMATCH');
+        } finally {
+          await handle.close();
+        }
+        await source.assertUnchanged();
+        await rename(staging, destination);
+        completed = true;
+        return { filename, originalname: filename, path: `${process.env.FRONTEND_URL}/uploads/${date}/${filename}`, mimetype: source.mimetype };
+      } finally {
+        if (!completed) await unlink(staging).catch(() => {});
+        await source.close();
+      }
+    }
+
     let directory: FileHandle | undefined;
     let target: FileHandle | undefined;
     let staging: string | undefined;
@@ -218,14 +254,12 @@ export class LocalStorage implements IUploadProvider {
     let completed = false;
     try {
       directory = await openDirectory(this.uploadDirectory);
-      const date = new Date().toISOString().slice(0,10).replace(/-/g,'/');
       for (const part of date.split('/')) {
         const path = `/proc/self/fd/${directory.fd}/${part}`;
         try { await mkdir(path); } catch(error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
         const child = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
         await directory.close(); directory = child;
       }
-      const filename = `${randomUUID().replace(/-/g,'')}.${source.extension}`;
       const destination = `/proc/self/fd/${directory.fd}/${filename}`;
       staging = `/proc/self/fd/${directory.fd}/.${filename}.pending`;
       target = await open(staging, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);

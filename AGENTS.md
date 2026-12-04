@@ -65,33 +65,12 @@ suite checks rather than something to remember.
 
 ## Orchestration
 
-- Linear is the canonical task/status authority (owner decision 2026-10-16).
-  [Hoba](https://linear.app/elwork/project/hoba-d8673575bf0c/issues) is the primary intake project. Beads
-  (`bd`) remains the agent work interface; GitHub is the subordinate mirror.
-  This checkout routes to `component:content-factory`, separate from Helixa
-  and MC-2. Do not create `tasks.json` or a parallel Markdown task ledger.
-- Task synchronization runs only on Helixa server `82.26.152.8` (`helixa-new`),
-  with native Beads databases centralized there. Keep using local `bd`; its
-  external database connection uses the private `helixa-beads-sync` SSH tunnel.
-  If unavailable, restore the tunnel with `/usr/bin/python3 ~/.agents/orchestration-console/scripts/helixa_beads_tunnel.py ensure`.
-  Never reinitialize these databases or re-enable either Windows sync task.
-  Local hooks do not publish; the server discovers edits every five minutes.
-  The local bridge status is a stale diagnostic copy. Inspect the live server
-  receipt and pending work using the managed runbook. Preserve the per-route
-  `linear-authority.json` publisher binding and explicit server metadata.
-- Existing linked tasks follow project moves within the same Linear team.
-  Keep their Beads identity, component and GitHub link; the bridge marks the
-  other project with `linear-project:<slug>`. New outside-project tasks are not
-  enrolled automatically.
-- Do not run native `bd linear sync`: it shares the existing GitHub
-  `external_ref`. Use `bd comments add` for durable progress notes. The managed
-  coordinator accepts Linear changes before GitHub publication; same-field
-  conflicts keep Linear's value and journal the attempted Beads edit.
-  Check activation/pending work with
-  `python3 ~/.agents/orchestration-console/scripts/linear_task_sync.py status`.
-  `mode=preparing` means import is ongoing; `mode=active` enables authority.
-  A failed sync is not an accepted task-state update. Operational contract:
-  `/home/me/.agents/orchestration-console/docs/runbooks/linear-task-sync.md`.
+- **Honey Badger Tasks** (`https://tasks.hoba.ceo`) via the `honey-tasks` MCP is the
+  canonical team task tracker (owner decision 2026-12-03, replacing Linear and
+  retiring the `82.26.152.8` Linear sync bridge). Use `boards_list`, `tasks_list`,
+  `task_get`, `task_create` (enters `triage`), `task_update` (up to `in_review`),
+  and `task_comment`; final `done` stays owner-only. Do not create `tasks.json`,
+  a parallel Markdown task ledger, or re-enable `helixa-linear-task-sync` / `bd linear sync`.
 - Current operational state lives in `.codex/handoff.md`; stable navigation lives in `.codex/project-index.md`; stage artifacts live in `.codex/stages/`.
 - Graphify is enabled as a local code graph: read `graphify-out/GRAPH_REPORT.md` and use focused `graphify query`, `path`, or `explain` before broad architecture or impact searches. The graph answers code-structure questions; read documents for their content. Never paste `graphify-out/graph.json` into chat context.
 - A missing local graph is not permission to hand-search. Use a suitable sibling or owner graph explicitly with `--graph <path>`, say whose graph you used, and treat it as read-only orientation. It may describe another branch or worktree, so confirm the exact file in the current tree before relying on it.

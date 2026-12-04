@@ -149,6 +149,12 @@ describe('the tools', () => {
     }]);
   });
 
+  test('the SDK prepares a universal post draft and reads its status', () => {
+    const run = noError('universalPostPublication');
+    expect(run.draft).toMatchObject({ state: 'DRAFT', channelId: 'c1', manualFollowUps: [] });
+    expect(run.status).toMatchObject({ state: 'DRAFT', postId: run.draft.postId, firstCommentState: 'NONE' });
+  });
+
   test('a paid call reaches the service as the OAuth person (X2)', () => {
     const run = noError('session');
     expect(run.paid).toMatchObject({ ok: true, capability: 'ideas.check' });
@@ -190,6 +196,7 @@ describe('the tools', () => {
       'media_upload_status',
       'media_inspect',
       'telegram_publication_status',
+      'post_publication_status',
       'video_catalog',
       'video_drafts',
       'video_draft',

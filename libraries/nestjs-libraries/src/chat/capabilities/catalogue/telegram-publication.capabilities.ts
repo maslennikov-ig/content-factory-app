@@ -59,7 +59,7 @@ const receipt = (post: { id: string; integrationId: string; state: string; relea
   telegramUrl: post.state === 'PUBLISHED' ? telegramUrl(post.releaseURL) : null,
 });
 
-async function prepare(ctx: ApprovalDescribeContext, input: PublicationInput) {
+export async function prepareTelegramReadyPost(ctx: ApprovalDescribeContext, input: PublicationInput) {
   const mediaIds = input.mediaIds ?? (input.coverMediaId ? [input.coverMediaId] : []);
   const rich = input.format === 'rich';
   if ((input.coverMediaId && input.mediaIds) || (!rich && !mediaIds.length) ||
@@ -142,7 +142,7 @@ export const telegramPublishReady = defineCapability({
   door: door(PostsController, 'createPost'),
   untrusted: [],
   describeApproval: async (ctx, input) => {
-    const { channel, photos, caption, richLayout } = await prepare(ctx, input);
+    const { channel, photos, caption, richLayout } = await prepareTelegramReadyPost(ctx, input);
     const name = channel.displayName || channel.name;
     const handle = /^[a-z][a-z0-9_]*$/i.test(channel.internalId) && channel.internalId !== 'undefined'
       ? ` (@${channel.internalId})`
@@ -155,7 +155,7 @@ export const telegramPublishReady = defineCapability({
       : `Publish ${rich ? 'the rich post ' : ''}“${excerpt}”${filenames ? ` with ${richLayout?.inline ? 'media placed in the text' : 'photos'} ${filenames}` : ''} in Telegram channel “${name}”${handle} now?`;
   },
   approvalContent: async (ctx, input) => {
-    const { channel, photos, content, richLayout } = await prepare(ctx, input);
+    const { channel, photos, content, richLayout } = await prepareTelegramReadyPost(ctx, input);
     return {
       channel: channel.internalId,
       format: input.format ?? 'caption',
@@ -168,7 +168,7 @@ export const telegramPublishReady = defineCapability({
     const existing = await findPost(ctx, id);
     if (existing) return receipt(existing);
 
-    const { body } = await prepare(ctx, input);
+    const { body } = await prepareTelegramReadyPost(ctx, input);
     const posts = ctx.service(PostsService);
     const [validation] = await posts.validatePosts(ctx.organizationId, body.posts);
     if (!validation || !validation.valid || validation.errors !== true ||

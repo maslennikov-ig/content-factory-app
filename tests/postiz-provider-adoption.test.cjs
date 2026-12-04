@@ -14,6 +14,7 @@ function provider(file,name,overrides={}){
   if(request.endsWith('/linkedin.provider'))return {LinkedinProvider:class{}};
   if(request.endsWith('/media.source'))return {readMediaSource:async()=>({stream:Readable.from(['media']),close:()=>{}})};
   if(request.endsWith('/has.extension'))return {hasExtension:(path,extension)=>new RegExp(`\\.${extension}(?:[?#]|$)`,'i').test(path)};
+  if(request.endsWith('/media-kind'))return {isVideoMediaPath:(path)=>Boolean(path)&&/\.(mp4|mov|webm|m4v)$/i.test(String(path).split(/[?#]/,1)[0])};
   if(request.endsWith('/timer'))return {timer:async()=>{}};
   if(request==='sharp')return ()=>{};
   if(request==='node-telegram-bot-api')return {__esModule:true,default:class{}};
