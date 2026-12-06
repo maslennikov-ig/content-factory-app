@@ -1,3 +1,4 @@
+import { providerErrorDiagnostic } from './provider-error-diagnostic';
 import { normalizeAnalytics, completeAnalyticsSum } from './analytics.data';
 import {
   AnalyticsData,
@@ -87,9 +88,13 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     return true;
   }
 
-  override handleErrors(body: string):
+  override handleErrors(body: string, status = 0) {
+    return providerErrorDiagnostic('tiktok', body, status, this.legacyErrors(body));
+  }
+
+  private legacyErrors(body: string):
     | {
-        type: 'refresh-token' | 'bad-body';
+        type: 'refresh-token' | 'bad-body' | 'retry';
         value: string;
       }
     | undefined {
@@ -120,7 +125,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     // Rate limiting errors
     if (body.indexOf('rate_limit_exceeded') > -1) {
       return {
-        type: 'bad-body' as const,
+        type: 'retry' as const,
         value: 'TikTok API rate limit exceeded, please try again later',
       };
     }
@@ -185,7 +190,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
     if (body.indexOf('spam_risk_too_many_posts') > -1) {
       return {
-        type: 'bad-body' as const,
+        type: 'retry' as const,
         value:
           'TikTok says your daily post limit reached, please try again tomorrow',
       };
@@ -193,17 +198,9 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
     if (body.indexOf('spam_risk_too_many_pending_share') > -1) {
       return {
-        type: 'bad-body' as const,
+        type: 'retry' as const,
         value:
           'TikTok limits pending posts to 5 within any 24-hour period. Please check your TikTok inbox in the TikTok mobile app and try again after 24 hours.',
-      };
-    }
-
-    if (body.indexOf('spam_risk_user_banned_from_posting') > -1) {
-      return {
-        type: 'bad-body' as const,
-        value:
-          'Account banned from posting, please check TikTok account status',
       };
     }
 
@@ -216,7 +213,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
     if (body.indexOf('reached_active_user_cap') > -1) {
       return {
-        type: 'bad-body' as const,
+        type: 'retry' as const,
         value: 'Daily active user quota reached, please try again later',
       };
     }

@@ -36,7 +36,36 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `84de6e1039f0`
+## Current release `b70ad1b96af8`
+
+The production container started on 4 December 2026 at 14:53:57 UTC. It serves
+public commit `b70ad1b96af80bd9405e7a9e60f4e9f7f14ef1b4` from private
+`d98d682046a8343b003d07bad797908e36134fa7` (PRs `#1302`–`#1305`), under registry
+digest `sha256:868002f19915ad2ee798c5dbf9a02778bbe34eefb501556aca1a8d4ee6a0712f`.
+This release adds Stage 1 autonomous multiplatform MCP publishing (`honey-wzcaya`):
+generalized streaming `media_prepare_upload` + `ffprobe` metadata, signed
+query-free `HEAD`/`GET /api/mcp-media/pull/:token/:filename`, Instagram/YouTube/TikTok
+parity fixes, `post_publish_ready` / `post_publication_status`, and channel
+capability/token-status reporting.
+
+The hosted Build passed 16,902 Jest tests in 963 suites (29 skipped), 351 Node
+tests, Python checks, and the +400-day calendar run. CodeQL passed on the same
+commit. [Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47350051087)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47350051116).
+
+The container and all three PM2 processes have zero restarts. Worker readiness
+returned `{"status":"ok"}`, `nginx -T` confirmed the `600s` streaming proxy
+settings on `/api/mcp-media/upload`, and read-only `prisma migrate diff` returned
+zero SQL statements both before and after switching. The served AGPL source
+archive matched SHA-256
+`d7e95b20d2ac20ee0c22ceabd52cd99a18722d1f941ddbaf78a58ea1b9dc9289`
+(`16,709,033` bytes). `retain-host-artifacts.sh` removed `cd2f0b72d654` and kept
+`84de6e1039f0` (`sha256:6c2cfa68e26939d18eb1fa084eb78639aa51b9062be581d6c8a6df7218af04cd`)
+as the rollback target. Live OAuth provider credentials in
+`/srv/content-factory-next/app.env` and Cloudflare WAF proxy routing remain
+owner actions before live social tests.
+
+## Previous release `84de6e1039f0`
 
 The production container started on 19 November at 10:41:53 UTC. It serves
 public commit `84de6e1039f01ba2024e2f91ec70282e8e5ce0a3` from private

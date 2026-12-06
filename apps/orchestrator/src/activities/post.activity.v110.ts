@@ -1,6 +1,9 @@
 import { Context } from '@temporalio/activity';
 import { publicProviderDiagnosticV110 } from '@contentfactory/nestjs-libraries/integrations/social/provider-error-diagnostic';
-import { Inject, Injectable } from '@nestjs/common';
+import { needsPrePublishTokenRefresh } from '@contentfactory/nestjs-libraries/integrations/social/oauth-refresh-capability';
+import { RefreshIntegrationService } from '@contentfactory/nestjs-libraries/integrations/refresh.integration.service';
+import { timer as waitMs } from '@contentfactory/helpers/utils/timer';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   Activity,
   ActivityMethod,
@@ -50,7 +53,9 @@ export class PostActivityV110 {
     private subscriptions: SubscriptionService,
     private temporal: TemporalService,
     @Inject(SOCIAL_FACTORY_PUBLICATION_GUARD)
-    private publicationGuard: SocialFactoryPublicationGuard
+    private publicationGuard: SocialFactoryPublicationGuard,
+    @Optional()
+    private refreshIntegrationService?: RefreshIntegrationService
   ) {}
 
   @ActivityMethod()
@@ -157,6 +162,30 @@ export class PostActivityV110 {
         provider = this.integrations.getSocialIntegration(
           integration.providerIdentifier
         );
+        if (
+          this.refreshIntegrationService &&
+          needsPrePublishTokenRefresh(integration)
+        ) {
+          const refreshed =
+            await this.refreshIntegrationService.refresh(integration);
+          if (!refreshed || !refreshed.accessToken) {
+            throw new Error('Integration token refresh failed');
+          }
+          if (provider.refreshWait) {
+            await waitMs(10_000);
+          }
+          integration = {
+            ...integration,
+            token: refreshed.accessToken,
+            refreshToken: refreshed.refreshToken ?? integration.refreshToken,
+            tokenExpiration:
+              typeof refreshed.expiresIn === 'number' &&
+              refreshed.expiresIn > 0
+                ? new Date(Date.now() + refreshed.expiresIn * 1000)
+                : integration.tokenExpiration,
+            refreshNeeded: false,
+          };
+        }
         const tagged = await this.posts.updateTags(integration.organizationId, [
           fresh,
         ]);

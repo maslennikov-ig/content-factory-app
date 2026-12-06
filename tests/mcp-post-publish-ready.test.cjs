@@ -21,7 +21,7 @@ function buildMcpHarness(overrides = {}) {
   const channels = new Map([
     ['ch-ig', { id: 'ch-ig', organizationId: 'org-1', internalId: 'ig_1', name: 'IG Channel', providerIdentifier: 'instagram', token: 'ig-tok', disabled: false, refreshNeeded: false }],
     ['ch-yt', { id: 'ch-yt', organizationId: 'org-1', internalId: 'yt_1', name: 'YT Channel', providerIdentifier: 'youtube', token: 'yt-tok', disabled: false, refreshNeeded: false }],
-    ['ch-tt', { id: 'ch-tt', organizationId: 'org-1', internalId: 'tt_1', name: 'TT Channel', providerIdentifier: 'tiktok', token: 'tt-tok', disabled: false, refreshNeeded: false }],
+    ['ch-tt', { id: 'ch-tt', organizationId: 'org-1', internalId: 'tt_1', name: 'TT Channel', providerIdentifier: 'tiktok', token: 'tt-tok', disabled: false, refreshNeeded: false, ...overrides.tiktokChannel }],
     ['ch-tg', { id: 'ch-tg', organizationId: 'org-1', internalId: 'tg_chan', name: 'TG Channel', providerIdentifier: 'telegram', token: 'tg-tok', disabled: false, refreshNeeded: false }],
   ]);
   const mediaDb = new Map([
@@ -58,6 +58,9 @@ function buildMcpHarness(overrides = {}) {
     [serviceTokens['@contentfactory/nestjs-libraries/integrations/integration.manager'].IntegrationManager, {
       getSocialIntegration: (provider) => provider === 'tiktok' ? { creatorInfo: tiktokCreatorInfo } : {},
     }],
+    ...(overrides.refreshService
+      ? [[serviceTokens['@contentfactory/nestjs-libraries/integrations/refresh.integration.service'].RefreshIntegrationService, overrides.refreshService]]
+      : []),
     [serviceTokens['@contentfactory/nestjs-libraries/database/prisma/posts/posts.repository'].PostsRepository, {
       getPost: async (id, _inc, org) => {
         const row = postsDb.get(id);
@@ -366,5 +369,110 @@ describe('post_publish_ready and post_publication_status', () => {
     expect(published.summary.manualFollowUps[0]).toContain('first comment manually');
     const ttDto = plainToInstance(TikTokDto, h.createdPayloads[0].body.posts[0].settings);
     expect(await validate(ttDto)).toHaveLength(0);
+  });
+
+  test('TikTok DIRECT_POST refreshes an expired token before creatorInfo and retries once on RefreshToken error', async () => {
+    const refresh = jest.fn(async (integ) => {
+      integ.token = 'fresh-tt-token';
+      integ.refreshToken = 'fresh-tt-refresh';
+      integ.tokenExpiration = new Date(Date.now() + 82800_000);
+      return {
+        id: 'tt_1',
+        name: 'TT Channel',
+        accessToken: 'fresh-tt-token',
+        refreshToken: 'fresh-tt-refresh',
+        expiresIn: 82800,
+        picture: '',
+        username: 'creator',
+      };
+    });
+    const creatorInfo = jest.fn(async (token) => {
+      expect(token).toBe('fresh-tt-token');
+      return {
+        creatorNickname: 'Creator',
+        privacyLevelOptions: ['SELF_ONLY'],
+        commentDisabled: false,
+        duetDisabled: false,
+        stitchDisabled: false,
+        maxVideoDurationSeconds: 180,
+      };
+    });
+    const h = buildMcpHarness({
+      tiktokChannel: {
+        token: 'expired-tt-token',
+        refreshToken: 'tt-refresh-secret',
+        tokenExpiration: new Date(Date.now() - 60_000),
+      },
+      refreshService: { refresh },
+      creatorInfo,
+    });
+    const preview = await h.call('post_publish_ready', {
+      requestId: randomUUID(),
+      channelId: 'ch-tt',
+      mode: 'publish_now',
+      format: 'short',
+      text: 'TikTok refreshed',
+      mediaIds: ['11111111-1111-4111-8111-111111111111'],
+      platformSettings: { tiktok: { contentPostingMethod: 'DIRECT_POST', privacyLevel: 'SELF_ONLY' } },
+    });
+    expect(preview.ok).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(creatorInfo).toHaveBeenCalledWith('fresh-tt-token');
+
+    // Retry path when tokenExpiration looks valid but TikTok rejects with RefreshToken
+    const { RefreshToken } = loadTypeScriptModule('libraries/nestjs-libraries/src/integrations/social.abstract.ts');
+    const retryCreatorInfo = jest
+      .fn()
+      .mockRejectedValueOnce(new RefreshToken('tiktok', '{}', '{}', 'expired'))
+      .mockResolvedValue({
+        creatorNickname: 'Creator',
+        privacyLevelOptions: ['SELF_ONLY'],
+        commentDisabled: false,
+        duetDisabled: false,
+        stitchDisabled: false,
+        maxVideoDurationSeconds: 180,
+      });
+    const hRetry = buildMcpHarness({
+      tiktokChannel: {
+        token: 'revoked-tt-token',
+        refreshToken: 'tt-refresh-secret',
+        tokenExpiration: new Date(Date.now() + 3600_000),
+      },
+      refreshService: { refresh },
+      creatorInfo: retryCreatorInfo,
+    });
+    const retryPreview = await hRetry.call('post_publish_ready', {
+      requestId: randomUUID(),
+      channelId: 'ch-tt',
+      mode: 'publish_now',
+      format: 'short',
+      text: 'TikTok retried',
+      mediaIds: ['11111111-1111-4111-8111-111111111111'],
+      platformSettings: { tiktok: { contentPostingMethod: 'DIRECT_POST', privacyLevel: 'SELF_ONLY' } },
+    });
+    expect(retryPreview.ok).toBe(true);
+    expect(retryCreatorInfo).toHaveBeenNthCalledWith(1, 'revoked-tt-token');
+    expect(retryCreatorInfo).toHaveBeenCalledWith('fresh-tt-token');
+
+    // Clean coded failure without leaking secrets when refresh fails
+    const hFail = buildMcpHarness({
+      tiktokChannel: {
+        token: 'expired-tt-token',
+        refreshToken: 'secret-refresh-should-not-leak',
+        tokenExpiration: new Date(Date.now() - 60_000),
+      },
+      refreshService: { refresh: async () => false },
+    });
+    const failed = await hFail.call('post_publish_ready', {
+      requestId: randomUUID(),
+      channelId: 'ch-tt',
+      mode: 'publish_now',
+      format: 'short',
+      text: 'TikTok failed',
+      mediaIds: ['11111111-1111-4111-8111-111111111111'],
+      platformSettings: { tiktok: { contentPostingMethod: 'DIRECT_POST', privacyLevel: 'SELF_ONLY' } },
+    });
+    expect(failed).toMatchObject({ ok: false, code: 'POST_PUBLISH_TIKTOK_CREATOR_UNAVAILABLE' });
+    expect(JSON.stringify(failed)).not.toContain('secret-refresh-should-not-leak');
   });
 });

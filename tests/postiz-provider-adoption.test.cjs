@@ -39,6 +39,12 @@ test.each([
  ['telegram',{response:{body:{error_code:400,description:"can't parse entities"}}},'bad-body'],
  ['telegram',{response:{body:{error_code:403}}},'bad-body'],
  ['youtube',{error:{errors:[{reason:'quotaExceeded'}]}},'retry'],
+ ['tiktok',{error:{code:'unaudited_client_can_only_post_to_private_accounts'}},'bad-body'],
+ ['tiktok',{error:{code:'access_token_invalid'}},'refresh-token'],
+ ['tiktok',{error:{code:'spam_risk_too_many_posts'}},'retry'],
+ ['tiktok',{error:{code:'duration_check_failed'}},'bad-body'],
+ ['threads',{error:{code:190}},'refresh-token'],
+ ['threads',{error:{code:4}},'retry'],
 ])('%s produces a localized static %s diagnostic',(name,body,type)=>{
  body.secret='private-token-and-caption';const result=diagnostic(name,body);
  expect(result.type).toBe(type);expect(result.value).toMatch(/[А-Яа-я]/);expect(result.value).not.toContain('private-token-and-caption');

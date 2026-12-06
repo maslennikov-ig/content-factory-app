@@ -158,6 +158,9 @@ test('sanitized provider reason survives persistence and recovery without permit
 test.each([
  ['telegram',{error_code:400}], ['vk',{error:{error_code:5}}],
  ['facebook',{error:{code:4}}], ['youtube',{error:{code:403}}],
+ ['tiktok',{error:{code:'unaudited_client_can_only_post_to_private_accounts'}}],
+ ['tiktok',{error:{code:'access_token_invalid'}}],
+ ['threads',{error:{code:4}}],
 ])('%s persists only its allowlisted static diagnostic', async (identifier, body) => {
  const {providerErrorDiagnostic,publicProviderDiagnosticV110,publicPendingProviderDiagnosticTextV110}=require('./helpers/load-ts-module.cjs').loadTypeScriptModule('libraries/nestjs-libraries/src/integrations/social/provider-error-diagnostic.ts');
  const provider=identifier==='facebook'?'meta':identifier;
@@ -230,3 +233,74 @@ test('an older confirmed operation cannot be downgraded by a different pending r
  expect(f.client.row.publicationJournal.attempts[0].status).toBe('confirmed');
  expect(f.client.row.publicationJournal.attempts[1].diagnosticV110).toBeUndefined();
 });
+
+test.each(['youtube', 'tiktok', 'vk', 'instagram-standalone', 'threads'])(
+  'preparing stage refreshes expired or near-expiring %s OAuth token before claimSend',
+  async (providerIdentifier) => {
+    const refresh = jest.fn(async (integ) => ({
+      id: integ.internalId,
+      name: integ.name,
+      accessToken: 'fresh-access-token',
+      refreshToken: 'fresh-refresh-token',
+      expiresIn: 3600,
+      picture: '',
+      username: '',
+    }));
+    const f = fixture(undefined, {
+      refreshIntegrationService: { refresh },
+      write: async (_internalId, token) => {
+        expect(token).toBe('fresh-access-token');
+        return f.receipts;
+      },
+    });
+    f.integration.providerIdentifier = providerIdentifier;
+    f.integration.token = 'stale-access-token';
+    f.integration.refreshToken = 'stored-refresh-token';
+    f.integration.refreshNeeded = false;
+    f.integration.disabled = false;
+    f.integration.tokenExpiration = new Date(Date.now() - 60_000);
+
+    const claimSpy = jest.spyOn(f.activity.publicationGuard, 'claimSend');
+    await expect(send(f)).resolves.toEqual(f.receipts);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(claimSpy).toHaveBeenCalledTimes(1);
+    expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(claimSpy.mock.invocationCallOrder[0]);
+    expect(f.calls.writes).toBe(1);
+  }
+);
+
+test('failed pre-publish token refresh stops in preparing before claimSend without leaving uncertainty', async () => {
+  const refresh = jest.fn(async () => false);
+  const f = fixture(undefined, { refreshIntegrationService: { refresh } });
+  f.integration.providerIdentifier = 'youtube';
+  f.integration.token = 'stale-access-token';
+  f.integration.refreshToken = 'stored-refresh-token';
+  f.integration.refreshNeeded = false;
+  f.integration.disabled = false;
+  f.integration.tokenExpiration = new Date(Date.now() + 60_000);
+
+  const claimSpy = jest.spyOn(f.activity.publicationGuard, 'claimSend');
+  await expect(send(f)).rejects.toMatchObject({ type: 'publication_preparation_failed', nonRetryable: true });
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(claimSpy).not.toHaveBeenCalled();
+  expect(f.calls.writes).toBe(0);
+  expect(f.client.row.publicationJournal).toBeNull();
+});
+
+test.each(['facebook', 'instagram'])(
+  'non-refreshable %s provider with a stored refreshToken string never auto-refreshes before claimSend',
+  async (providerIdentifier) => {
+    const refresh = jest.fn();
+    const f = fixture(undefined, { refreshIntegrationService: { refresh } });
+    f.integration.providerIdentifier = providerIdentifier;
+    f.integration.token = 'existing-page-token';
+    f.integration.refreshToken = 'existing-user-token';
+    f.integration.refreshNeeded = false;
+    f.integration.disabled = false;
+    f.integration.tokenExpiration = new Date(Date.now() - 60_000);
+
+    await expect(send(f)).resolves.toEqual(f.receipts);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(f.calls.writes).toBe(1);
+  }
+);

@@ -70,6 +70,8 @@ const SERVICE_MODULES = {
   // The platforms and how each connects (`channel.connect`, kcxz.19).
   '@contentfactory/nestjs-libraries/integrations/integration.manager':
     'IntegrationManager',
+  '@contentfactory/nestjs-libraries/integrations/refresh.integration.service':
+    'RefreshIntegrationService',
   // The AI settings doors' service (`ai.*`, kcxz.20).
   '@contentfactory/nestjs-libraries/openai/ai.provider.service':
     'AiProviderService',

@@ -1,4 +1,24 @@
-# Content Factory handoff — 19 November 2026
+# Content Factory handoff — 4 December 2026
+
+## Stage 1 multiplatform MCP publishing rollout (4 December 2026)
+
+Production serves public `b70ad1b96af8` from private `d98d682046a8`
+(`honey-wzcaya`: `honey-qmduil`, `honey-qekobj`, `honey-fww0s0`, `honey-rbgcva`,
+`honey-i1qjj5`; PRs `#1302`–`#1305`). Registry digest is
+`sha256:868002f19915ad2ee798c5dbf9a02778bbe34eefb501556aca1a8d4ee6a0712f`.
+Hosted [Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47350051087)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47350051116)
+passed cleanly.
+
+`cf-next-app` and all three PM2 processes are healthy with zero restarts, worker
+`/health/status` returned `ok`, `prisma migrate diff` was empty before and after
+switching, `/api/public/source/archive` matched SHA-256 `d7e95b20...` (`16,709,033`
+bytes), `HEAD /api/mcp-media/pull/invalid-token/test.mp4` returned `404` without
+redirect, and `POST /api/mcp-media/upload` returned `403`. `retain-host-artifacts.sh`
+kept `84de6e1039f0` as rollback. Owner still needs to wire live OAuth credentials
+in `/srv/content-factory-next/app.env` and verify Cloudflare WAF / domain rules
+for Meta/TikTok pull URLs before live social publishing.
+[Release record](../docs/operations/production-deploy.md#current-release-b70ad1b96af8).
 
 ## Telegram confirmation in Codex (19 November 2026)
 

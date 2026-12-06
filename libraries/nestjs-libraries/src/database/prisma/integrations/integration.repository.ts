@@ -805,9 +805,11 @@ export class IntegrationRepository {
       },
       select: {
         id: true,
+        providerIdentifier: true,
         refreshNeeded: true,
         disabled: true,
         tokenExpiration: true,
+        refreshToken: true,
       },
     });
   }

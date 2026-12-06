@@ -1,3 +1,4 @@
+import { providerErrorDiagnostic } from './provider-error-diagnostic';
 import { normalizeAnalytics } from './analytics.data';
 import {
   AnalyticsData,
@@ -35,13 +36,16 @@ export class ThreadsProvider extends SocialAbstract implements SocialProvider {
     return 500;
   }
 
-  override handleErrors(body: string):
+  override handleErrors(body: string, status = 0) {
+    return providerErrorDiagnostic('threads', body, status, this.legacyErrors(body));
+  }
+
+  private legacyErrors(body: string):
     | {
-        type: 'refresh-token' | 'bad-body';
+        type: 'refresh-token' | 'bad-body' | 'retry';
         value: string;
       }
     | undefined {
-    console.log(body);
     if (body.includes('Error validating access token')) {
       return { type: 'refresh-token', value: 'Threads access token expired' };
     }

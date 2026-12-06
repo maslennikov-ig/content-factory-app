@@ -498,7 +498,19 @@ export class IntegrationService {
     const rows = await this._integrationRepository.getIntegrationTokenHealth(org);
     const nowMs = Date.now();
     return Object.fromEntries(
-      rows.map((row) => [row.id, computeTokenStatusV1(row, nowMs)])
+      rows.map((row) => [
+        row.id,
+        computeTokenStatusV1(
+          {
+            refreshNeeded: row.refreshNeeded,
+            disabled: row.disabled,
+            tokenExpiration: row.tokenExpiration,
+            providerIdentifier: row.providerIdentifier,
+            hasRefreshToken: Boolean(row.refreshToken),
+          },
+          nowMs
+        ),
+      ])
     );
   }
 

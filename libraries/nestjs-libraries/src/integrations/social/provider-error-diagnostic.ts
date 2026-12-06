@@ -3,10 +3,21 @@ export type ProviderDiagnostic = {
   value: string;
 };
 
-type DiagnosticProvider = 'telegram' | 'vk' | 'meta' | 'youtube';
+type DiagnosticProvider =
+  | 'telegram'
+  | 'vk'
+  | 'meta'
+  | 'youtube'
+  | 'tiktok'
+  | 'threads';
 export type PublicProviderDiagnosticV110 = {
   provider: DiagnosticProvider;
-  code: 'reconnect' | 'permissions' | 'rate_limit' | 'content';
+  code:
+    | 'reconnect'
+    | 'permissions'
+    | 'rate_limit'
+    | 'content'
+    | 'private_account_required';
 };
 
 const providerNames = {
@@ -14,6 +25,8 @@ const providerNames = {
   vk: 'VK',
   meta: 'Meta',
   youtube: 'YouTube',
+  tiktok: 'TikTok',
+  threads: 'Threads',
 };
 const diagnosticMessages = {
   reconnect:
@@ -24,6 +37,8 @@ const diagnosticMessages = {
     'запрос отклонён из-за лимита. Дождитесь восстановления лимита и повторите попытку.',
   content:
     'проверьте текст, формат и размер медиа, обложку и настройки публикации. Исправьте содержимое перед повторной попыткой.',
+  private_account_required:
+    'приложение в тестовом режиме может публиковать напрямую только в приватный аккаунт. Переведите аккаунт в приватный режим в настройках TikTok или используйте загрузку в черновики (UPLOAD).',
 };
 
 /** Only these static categories may cross into the durable publication journal. */
@@ -69,7 +84,7 @@ function diagnosticProvider(
     identifier === 'instagram' ||
     identifier === 'instagram-standalone'
     ? 'meta'
-    : ['telegram', 'vk', 'youtube'].includes(identifier)
+    : ['telegram', 'vk', 'youtube', 'tiktok', 'threads'].includes(identifier)
     ? (identifier as DiagnosticProvider)
     : undefined;
 }
@@ -139,10 +154,10 @@ export function providerErrorDiagnostic(
   });
   if (
     (provider === 'vk' && [5, 27, 28].includes(code)) ||
-    (provider === 'meta' && code === 190) ||
+    ((provider === 'meta' || provider === 'threads') && code === 190) ||
     status === 401 ||
     code === 401 ||
-    /invalid_grant|revoked_access_token|session has been invalidated|access token.*expired/.test(
+    /invalid_grant|revoked_access_token|session has been invalidated|access token.*expired|access_token_invalid|error validating access token/.test(
       text
     ) ||
     legacy?.type === 'refresh-token'
@@ -153,11 +168,24 @@ export function providerErrorDiagnostic(
     );
 
   if (
+    provider === 'tiktok' &&
+    /unaudited_client_can_only_post_to_private_accounts/.test(text)
+  )
+    return diagnostic(
+      'bad-body',
+      publicProviderDiagnosticTextV110({
+        provider,
+        code: 'private_account_required',
+      })!
+    );
+
+  if (
     (provider === 'vk' && [7, 15, 20, 21, 200, 203, 210, 214].includes(code)) ||
-    (provider === 'meta' && [10, 200, 294].includes(code)) ||
+    ((provider === 'meta' || provider === 'threads') &&
+      [10, 200, 294].includes(code)) ||
     status === 403 ||
     code === 403 ||
-    /forbidden|not enough rights|chat_admin_required|insufficientpermissions|insufficient.*permission|permission denied|access denied/.test(
+    /forbidden|not enough rights|chat_admin_required|insufficientpermissions|insufficient.*permission|permission denied|access denied|scope_not_authorized|scope_permission_missed|spam_risk_user_banned_from_posting|url_ownership_unverified|user restricted|4279013/.test(
       text
     )
   )
@@ -168,10 +196,11 @@ export function providerErrorDiagnostic(
 
   if (
     (provider === 'vk' && [6, 9, 29].includes(code)) ||
-    (provider === 'meta' && [4, 17, 32, 613, 80004].includes(code)) ||
+    ((provider === 'meta' || provider === 'threads') &&
+      [4, 17, 32, 613, 80004].includes(code)) ||
     status === 429 ||
     code === 429 ||
-    /quotaexceeded|dailylimitexceeded|rate_limit_exceeded|too many requests/.test(
+    /quotaexceeded|dailylimitexceeded|rate_limit_exceeded|too many requests|spam_risk_too_many_posts|spam_risk_too_many_pending_share|reached_active_user_cap/.test(
       text
     )
   )
@@ -183,7 +212,7 @@ export function providerErrorDiagnostic(
   if (
     (provider === 'vk' && [22, 100, 121, 129].includes(code)) ||
     (provider === 'telegram' && code === 400) ||
-    /invalid(title|description|tags|categoryid)|invalid.*(media|video|image)|can't parse|caption.*long|message.*long|media.*(invalid|unsupported)|22070|unsupported.*(format|video|image)|thumbnail/.test(
+    /invalid(title|description|tags|categoryid)|invalid.*(media|video|image)|can't parse|caption.*long|message.*long|media.*(invalid|unsupported)|22070|unsupported.*(format|video|image)|thumbnail|file_format_check_failed|app_version_check_failed|duration_check_failed|frame_rate_check_failed|video_pull_failed|photo_pull_failed|privacy_level_option_mismatch|invalid_file_upload|invalid_params|picture_size_check_failed|spam_risk_text|media could not be fetched|text must be at most 500/.test(
       text
     ) ||
     legacy?.type === 'bad-body'

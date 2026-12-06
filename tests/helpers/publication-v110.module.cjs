@@ -16,11 +16,13 @@ function fixture(client, overrides = {}) {
   };
   const { PostActivityV110 } = loadTypeScriptModule('apps/orchestrator/src/activities/post.activity.v110.ts', {
     ...previous.dependencyMocks,
-    '@nestjs/common': { ...previous.dependencyMocks['@nestjs/common'], Inject: decorator },
+    '@nestjs/common': { ...previous.dependencyMocks['@nestjs/common'], Inject: decorator, Optional: decorator },
     '@temporalio/activity': { Context: { current: () => context } },
     '@contentfactory/nestjs-libraries/temporal/temporal.search.attribute': loadTypeScriptModule('libraries/nestjs-libraries/src/temporal/temporal.search.attribute.ts'),
+    '@contentfactory/nestjs-libraries/integrations/refresh.integration.service': { RefreshIntegrationService: class {} },
+    '@contentfactory/helpers/utils/timer': { timer: async () => {} },
   });
-  f.activity = new PostActivityV110(f.service, { getSocialIntegration: () => f.provider }, {}, f.temporal, f.activity.publicationGuard);
+  f.activity = new PostActivityV110(f.service, { getSocialIntegration: () => f.provider }, {}, f.temporal, f.activity.publicationGuard, overrides.refreshIntegrationService);
   return { ...f, abort, heartbeats };
 }
 

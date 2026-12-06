@@ -9,6 +9,9 @@ import { MediaService } from '@contentfactory/nestjs-libraries/database/prisma/m
 import { PostsRepository } from '@contentfactory/nestjs-libraries/database/prisma/posts/posts.repository';
 import { PostsService } from '@contentfactory/nestjs-libraries/database/prisma/posts/posts.service';
 import { IntegrationManager } from '@contentfactory/nestjs-libraries/integrations/integration.manager';
+import { RefreshIntegrationService } from '@contentfactory/nestjs-libraries/integrations/refresh.integration.service';
+import { RefreshToken } from '@contentfactory/nestjs-libraries/integrations/social.abstract';
+import { needsPrePublishTokenRefresh } from '@contentfactory/nestjs-libraries/integrations/social/oauth-refresh-capability';
 import {
   TIKTOK_DISCLOSURE_MESSAGE,
   validTikTokDisclosure,
@@ -426,8 +429,39 @@ async function prepareUniversalPost(
         const provider = ctx.service(IntegrationManager)?.getSocialIntegration?.('tiktok') as
           | { creatorInfo?: (token: string) => Promise<TikTokCreatorInfo> }
           | undefined;
-        if (provider?.creatorInfo && channel.token) {
-          creator = await provider.creatorInfo(channel.token);
+        let refreshService: RefreshIntegrationService | undefined;
+        try {
+          refreshService = ctx.service(RefreshIntegrationService);
+        } catch {
+          refreshService = undefined;
+        }
+        let activeToken = channel.token;
+        let refreshedOnce = false;
+        if (refreshService && needsPrePublishTokenRefresh(channel)) {
+          const refreshed = await refreshService.refresh(channel);
+          if (!refreshed || !refreshed.accessToken) {
+            throw new Error('TikTok token refresh failed');
+          }
+          activeToken = refreshed.accessToken;
+          refreshedOnce = true;
+        }
+        if (provider?.creatorInfo && activeToken) {
+          try {
+            creator = await provider.creatorInfo(activeToken);
+          } catch (error) {
+            const isRefreshErr =
+              error instanceof RefreshToken ||
+              (error as { type?: string } | null)?.type === 'refresh_token';
+            if (isRefreshErr && !refreshedOnce && refreshService && channel.refreshToken) {
+              const refreshed = await refreshService.refresh(channel);
+              if (!refreshed || !refreshed.accessToken) {
+                throw error;
+              }
+              creator = await provider.creatorInfo(refreshed.accessToken);
+            } else {
+              throw error;
+            }
+          }
         }
       } catch {
         throw codedFailure(

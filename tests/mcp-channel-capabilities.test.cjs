@@ -20,6 +20,42 @@ describe('channels_list and channel_open capabilities + safe tokenStatus', () =>
     expect(computeTokenStatusV1({ refreshNeeded: true, disabled: false, tokenExpiration: new Date(now + 30 * 86400_000) }, now)).toBe('needs_reconnect');
     expect(computeTokenStatusV1({ refreshNeeded: false, disabled: true, tokenExpiration: null }, now)).toBe('needs_reconnect');
     expect(computeTokenStatusV1({ refreshNeeded: false, disabled: false, tokenExpiration: null }, now)).toBe('valid');
+
+    // Refreshable separate-refresh-token OAuth providers stay 'valid' across short access-token expiry
+    for (const providerIdentifier of ['youtube', 'tiktok', 'vk']) {
+      expect(computeTokenStatusV1({
+        providerIdentifier,
+        hasRefreshToken: true,
+        refreshNeeded: false,
+        disabled: false,
+        tokenExpiration: new Date(now - 3600_000),
+      }, now)).toBe('valid');
+      expect(computeTokenStatusV1({
+        providerIdentifier,
+        hasRefreshToken: true,
+        refreshNeeded: true,
+        disabled: false,
+        tokenExpiration: new Date(now + 30 * 86400_000),
+      }, now)).toBe('needs_reconnect');
+    }
+
+    // Non-separate-refresh-token & self-refreshing providers still reflect tokenExpiration window
+    for (const providerIdentifier of ['facebook', 'instagram', 'instagram-standalone', 'threads']) {
+      expect(computeTokenStatusV1({
+        providerIdentifier,
+        hasRefreshToken: true,
+        refreshNeeded: false,
+        disabled: false,
+        tokenExpiration: new Date(now - 1000),
+      }, now)).toBe('needs_reconnect');
+      expect(computeTokenStatusV1({
+        providerIdentifier,
+        hasRefreshToken: true,
+        refreshNeeded: false,
+        disabled: false,
+        tokenExpiration: new Date(now + 3 * 86400_000),
+      }, now)).toBe('expiring_soon');
+    }
   });
 
   test('channelCapabilitiesFor describes IG, IG standalone, YouTube, TikTok, Telegram, and fallback', () => {

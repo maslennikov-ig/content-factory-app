@@ -1,4 +1,5 @@
 import { MAX_VIDEO_UPLOAD_SIZE } from '@contentfactory/nestjs-libraries/upload/upload.limits';
+import { hasSeparateRefreshToken } from '@contentfactory/nestjs-libraries/integrations/social/oauth-refresh-capability';
 
 export type TokenStatusV1 = 'valid' | 'expiring_soon' | 'needs_reconnect';
 
@@ -25,11 +26,16 @@ export function computeTokenStatusV1(
     refreshNeeded?: boolean | null;
     disabled?: boolean | null;
     tokenExpiration?: Date | string | null;
+    providerIdentifier?: string | null;
+    hasRefreshToken?: boolean | null;
   },
   nowMs = Date.now()
 ): TokenStatusV1 {
   if (row.refreshNeeded || row.disabled) {
     return 'needs_reconnect';
+  }
+  if (row.hasRefreshToken && hasSeparateRefreshToken(row.providerIdentifier)) {
+    return 'valid';
   }
   if (row.tokenExpiration) {
     const expMs = row.tokenExpiration instanceof Date
