@@ -27,6 +27,12 @@ import { PlugDto } from '@contentfactory/nestjs-libraries/dtos/plugs/plug.dto';
 import { difference, uniq } from 'lodash';
 import utc from 'dayjs/plugin/utc';
 import { AutopostRepository } from '@contentfactory/nestjs-libraries/database/prisma/autopost/autopost.repository';
+import {
+  hasSeparateRefreshToken,
+  isRefreshableOAuthProvider,
+  needsPrePublishTokenRefresh,
+} from '@contentfactory/nestjs-libraries/integrations/social/oauth-refresh-capability';
+import { resolveChannelPublicProfileV1 } from '@contentfactory/nestjs-libraries/integrations/social/channel-public-profile.v1';
 import { RefreshIntegrationService } from '@contentfactory/nestjs-libraries/integrations/refresh.integration.service';
 import { TemporalService } from 'nestjs-temporal-core';
 import type { ContentLanguage } from '@contentfactory/nestjs-libraries/dtos/content.language';
@@ -167,7 +173,21 @@ export class IntegrationService {
         HttpStatus.NOT_FOUND
       );
     }
-    return this.writingProfileResponse(integration);
+    const response = this.writingProfileResponse(integration);
+    if (!response.stored && !response.profile.brandProfileId) {
+      const defaultBrandProfileId =
+        await this._integrationRepository.getDefaultBrandProfileId?.(org);
+      if (defaultBrandProfileId) {
+        return {
+          ...response,
+          profile: {
+            ...response.profile,
+            brandProfileId: defaultBrandProfileId,
+          },
+        };
+      }
+    }
+    return response;
   }
 
   /**
@@ -794,7 +814,10 @@ export class IntegrationService {
     integration: string,
     date: string,
     forceRefresh = false,
-    { mayRefresh = true }: { mayRefresh?: boolean } = {}
+    {
+      mayRefresh = true,
+      strictRefusal = false,
+    }: { mayRefresh?: boolean; strictRefusal?: boolean } = {}
   ): Promise<AnalyticsData[]> {
     const getIntegration = await this.getIntegrationById(org.id, integration);
 
@@ -810,27 +833,56 @@ export class IntegrationService {
       getIntegration.providerIdentifier
     );
 
-    if (
-      dayjs(getIntegration?.tokenExpiration).isBefore(dayjs()) ||
-      forceRefresh
-    ) {
+    const isExpired = Boolean(
+      getIntegration?.tokenExpiration &&
+        dayjs(getIntegration.tokenExpiration).isBefore(dayjs())
+    );
+    const canAutoRefreshOnExpiry = Boolean(
+      getIntegration.refreshToken &&
+        hasSeparateRefreshToken(getIntegration.providerIdentifier)
+    );
+    const canProactiveRefresh = Boolean(
+      getIntegration.refreshToken &&
+        isRefreshableOAuthProvider(getIntegration.providerIdentifier)
+    );
+    const canRefreshNow = isExpired ? canAutoRefreshOnExpiry : canProactiveRefresh;
+    const shouldRefresh =
+      forceRefresh ||
+      isExpired ||
+      (mayRefresh && needsPrePublishTokenRefresh(getIntegration));
+
+    let didRefresh = false;
+
+    if (shouldRefresh) {
       if (!mayRefresh) throw analyticsNeedsReconnect();
-      const data = await this._refreshIntegrationService.refresh(
-        getIntegration
-      );
+      if (strictRefusal && !canRefreshNow) throw analyticsNeedsReconnect();
+      let data: false | { accessToken?: string } = false;
+      try {
+        data = await this._refreshIntegrationService.refresh(
+          getIntegration,
+          '',
+          { silent: strictRefusal }
+        );
+      } catch {
+        if (strictRefusal) throw analyticsNeedsReconnect();
+        return [];
+      }
       if (!data) {
+        if (strictRefusal) throw analyticsNeedsReconnect();
         return [];
       }
 
       const { accessToken } = data;
 
       if (accessToken) {
+        didRefresh = true;
         getIntegration.token = accessToken;
 
         if (integrationProvider.refreshWait) {
           await timer(10000);
         }
       } else {
+        if (strictRefusal) throw analyticsNeedsReconnect();
         await this.disconnectChannel(org.id, getIntegration);
         return [];
       }
@@ -874,7 +926,25 @@ export class IntegrationService {
               );
         }
         if (e instanceof RefreshToken) {
-          return this.checkAnalytics(org, integration, date, true);
+          if (
+            !forceRefresh &&
+            !didRefresh &&
+            (!strictRefusal || canAutoRefreshOnExpiry)
+          ) {
+            return this.checkAnalytics(org, integration, date, true, {
+              mayRefresh,
+              strictRefusal,
+            });
+          }
+          if (strictRefusal) {
+            throw analyticsNeedsReconnect();
+          }
+        }
+        if (strictRefusal) {
+          throw new AnalyticsReadRefusal(
+            'ANALYTICS_UNAVAILABLE',
+            'The platform did not answer for this channel; this is not an empty result. Nothing was changed.'
+          );
         }
       }
     }
@@ -1086,6 +1156,160 @@ export class IntegrationService {
     );
     const loadOnlyIds = exisingData.map((p) => p.value);
     return difference(id, loadOnlyIds);
+  }
+
+  async refreshChannelProfile(orgId: string, integrationId: string) {
+    const integration = await this.getIntegrationById(orgId, integrationId);
+    if (!integration || integration.deletedAt) {
+      throw new HttpException('Channel not found', HttpStatus.NOT_FOUND);
+    }
+    if (integration.type !== 'social') {
+      const publicProfile = resolveChannelPublicProfileV1({
+        providerIdentifier: integration.providerIdentifier,
+        profile: integration.profile,
+        internalId: integration.internalId,
+      });
+      return {
+        id: integration.id,
+        name: integration.name,
+        displayName: integration.displayName,
+        picture: integration.picture,
+        handle: publicProfile.handle,
+        profileUrl: publicProfile.profileUrl,
+        synced: false,
+      };
+    }
+
+    const socialProvider = this._integrationManager.getSocialIntegration(
+      integration.providerIdentifier
+    ) as SocialProvider & {
+      fetchPageInformation?: (
+        accessToken: string,
+        data: { id: string }
+      ) => Promise<{ name?: string; picture?: string; username?: string }>;
+      fetchProfile?: (
+        accessToken: string
+      ) => Promise<{ name?: string; picture?: string; username?: string }>;
+    };
+
+    let accessToken = integration.token;
+    let syncedMeta: {
+      name?: string;
+      picture?: string;
+      username?: string;
+    } | null = null;
+
+    const canRefresh = Boolean(
+      integration.refreshToken &&
+        hasSeparateRefreshToken(integration.providerIdentifier)
+    );
+    const isExpired = Boolean(
+      integration.tokenExpiration &&
+        dayjs(integration.tokenExpiration).isBefore(dayjs())
+    );
+
+    if (
+      canRefresh &&
+      (isExpired || needsPrePublishTokenRefresh(integration))
+    ) {
+      const refreshed = await this._refreshIntegrationService
+        .refresh(integration, '', { silent: true })
+        .catch(() => false as const);
+      if (refreshed && refreshed.accessToken) {
+        accessToken = refreshed.accessToken;
+        syncedMeta = {
+          ...(refreshed.name ? { name: refreshed.name } : {}),
+          ...(refreshed.picture ? { picture: refreshed.picture } : {}),
+          ...(refreshed.username ? { username: refreshed.username } : {}),
+        };
+      }
+    }
+
+    const fetchProviderMetadata = async (token: string) => {
+      if (
+        integration.providerIdentifier === 'youtube' &&
+        typeof socialProvider.fetchPageInformation === 'function'
+      ) {
+        return socialProvider.fetchPageInformation(token, {
+          id: integration.internalId,
+        });
+      }
+      if (
+        integration.providerIdentifier === 'tiktok' &&
+        typeof socialProvider.fetchProfile === 'function'
+      ) {
+        return socialProvider.fetchProfile(token);
+      }
+      return null;
+    };
+
+    if (!syncedMeta?.name && !syncedMeta?.picture && !syncedMeta?.username) {
+      try {
+        syncedMeta = await fetchProviderMetadata(accessToken);
+      } catch (err) {
+        if (err instanceof RefreshToken && canRefresh) {
+          const refreshed = await this._refreshIntegrationService
+            .refresh(integration, '', { silent: true })
+            .catch(() => false as const);
+          if (refreshed && refreshed.accessToken) {
+            accessToken = refreshed.accessToken;
+            syncedMeta = {
+              ...(refreshed.name ? { name: refreshed.name } : {}),
+              ...(refreshed.picture ? { picture: refreshed.picture } : {}),
+              ...(refreshed.username ? { username: refreshed.username } : {}),
+            };
+            if (!syncedMeta.name && !syncedMeta.picture && !syncedMeta.username) {
+              syncedMeta = await fetchProviderMetadata(accessToken).catch(() => null);
+            }
+          }
+        }
+      }
+    }
+
+    let picture: string | undefined;
+    if (syncedMeta?.picture) {
+      if (syncedMeta.picture.startsWith('/')) {
+        picture = syncedMeta.picture;
+      } else {
+        const uploaded = await UploadFactory.createStorage()
+          .uploadSimple(syncedMeta.picture)
+          .catch(() => null);
+        if (uploaded) {
+          picture = uploaded;
+        }
+      }
+    }
+
+    const updated = syncedMeta
+      ? await this._integrationRepository.updateChannelProfileMetadata(
+          orgId,
+          integrationId,
+          {
+            ...(syncedMeta.name ? { name: syncedMeta.name } : {}),
+            ...(picture ? { picture } : {}),
+            ...(syncedMeta.username ? { profile: syncedMeta.username } : {}),
+          }
+        )
+      : await this.getIntegrationById(orgId, integrationId);
+
+    const row = updated || integration;
+    const publicProfile = resolveChannelPublicProfileV1({
+      providerIdentifier: row.providerIdentifier,
+      profile: row.profile,
+      internalId: row.internalId,
+    });
+
+    return {
+      id: row.id,
+      name: row.name,
+      displayName: row.displayName,
+      picture: row.picture,
+      handle: publicProfile.handle,
+      profileUrl: publicProfile.profileUrl,
+      synced: Boolean(
+        syncedMeta?.name || syncedMeta?.picture || syncedMeta?.username
+      ),
+    };
   }
 
   async findFreeDateTime(

@@ -81,6 +81,7 @@ module.exports = {
   // separate, explicit zero-concurrency step.
   testPathIgnorePatterns: [
     '/tests/local-reel-renderer.test.cjs$',
+    '/tests/live-release-improvements-20261207.test.cjs$',
     '/tests/local-composition-upload-v2.test.cjs$',
     '/tests/local-composition-import-v2.test.cjs$',
     '/tests/local-composition-operation-v2.test.cjs$',

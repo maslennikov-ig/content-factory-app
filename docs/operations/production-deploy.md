@@ -36,7 +36,42 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `b70ad1b96af8`
+## Current release `53bfc5577cf0`
+
+The production container started on 6 December 2026 at 06:48:26 UTC. It serves
+public commit `53bfc5577cf020b876ca407a22e2efa54672e50d` from private
+`aac3cb01418252dfddc997b7967568b98d21ca31` (PR `#1307`), under registry
+digest `sha256:06951ac767c5d2b7cbc90afc731e43c38cea63b07b6fd878873e2c7f57a10183`.
+This release adds pre-publish OAuth token auto-refresh for refreshable providers
+(`youtube`, `tiktok`, `vk`, `linkedin`, `linkedin-page`, `pinterest`, `reddit`,
+`discord`, `kick`, `twitch`, `tumblr`, `whop`, `gmb`, `instagram-standalone`,
+`threads`) in `PostActivityV110` before `claimSend` and before live TikTok
+`creatorInfo` checks (safely excluding stub-refresh providers like `facebook` and
+FB-Page `instagram`), adds `tiktok` (including `private_account_required`) and
+`threads` to `providerErrorDiagnostic`, and keeps `tokenStatus` as `valid` for
+healthy separate-refresh-token channels (`honey-p2cakw`).
+
+The hosted Build passed 16,920 Jest tests in 963 suites (29 skipped, 329 skipped tests),
+351 Node tests, Python checks, Docker proofs, and the +400-day calendar run.
+CodeQL passed on the same commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47615987905)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47615987918).
+
+The container and all three PM2 processes (`backend`, `orchestrator`, `frontend`)
+are online with zero restarts. Worker readiness returned `{"status":"ok"}`,
+`/auth/login`, `/api/public/source`, and `/api/public/source/version` returned
+HTTP 200, and read-only Prisma preflight (`schema-preflight.sh`) returned
+`sqlLines: 0` both before and after switching. The served AGPL source archive
+matched SHA-256
+`01d9db9f8d12f79d0f69eb387e2ae3b14abe44fd1c06bb2c11df60e9c46788a6`
+(`16,713,035` bytes). `retain-host-artifacts.sh` removed `84de6e1039f0` and kept
+`b70ad1b96af8` (`sha256:868002f19915ad2ee798c5dbf9a02778bbe34eefb501556aca1a8d4ee6a0712f`)
+as the rollback target. Live MCP verification confirmed `tokenStatus: "valid"` on
+both YouTube and TikTok, automatic OAuth refresh + `private` upload to YouTube
+(`iwzmZZ_l7c4`), and localized Russian `private_account_required` diagnostic on
+TikTok Sandbox `DIRECT_POST` (`SELF_ONLY`).
+
+## Previous release `b70ad1b96af8`
 
 The production container started on 4 December 2026 at 14:53:57 UTC. It serves
 public commit `b70ad1b96af80bd9405e7a9e60f4e9f7f14ef1b4` from private

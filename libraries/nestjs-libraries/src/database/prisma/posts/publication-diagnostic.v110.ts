@@ -9,6 +9,8 @@ import {
   publicProviderDiagnosticTextV110,
   publicPendingProviderDiagnosticTextV110,
   publicPendingProviderReasonFromTextV110,
+  sanitizeDiagnosticStageV110,
+  sanitizeDiagnosticTokenV110,
   type PublicProviderDiagnosticV110,
 } from '../../../integrations/social/provider-error-diagnostic';
 import type { PostResponse } from '../../../integrations/social/social.integrations.interface';
@@ -81,9 +83,23 @@ export async function markPublicationUncertainV110(
       : publicProviderDiagnosticTextV110(pending.diagnosticV110)
       ? pending.diagnosticV110
       : undefined;
-    // Reconstruct the two permitted fields rather than copying an unchecked object.
+    // Reconstruct only the permitted fields rather than copying an unchecked object.
+    const safeStage = sanitizeDiagnosticStageV110(selected?.stage);
+    const safeProviderErrorCode = sanitizeDiagnosticTokenV110(
+      selected?.providerErrorCode,
+      80
+    );
+    const safePublishId = sanitizeDiagnosticTokenV110(selected?.publishId, 128);
     const safe = selected
-      ? { provider: selected.provider, code: selected.code }
+      ? {
+          provider: selected.provider,
+          code: selected.code,
+          ...(safeStage ? { stage: safeStage } : {}),
+          ...(safeProviderErrorCode
+            ? { providerErrorCode: safeProviderErrorCode }
+            : {}),
+          ...(safePublishId ? { publishId: safePublishId } : {}),
+        }
       : undefined;
     const next = safe
       ? {

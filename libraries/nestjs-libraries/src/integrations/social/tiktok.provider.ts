@@ -1,4 +1,9 @@
-import { providerErrorDiagnostic } from './provider-error-diagnostic';
+import {
+  attachProviderDiagnosticMetaV110,
+  providerErrorDiagnostic,
+  publicProviderDiagnosticTextV110,
+  sanitizeDiagnosticTokenV110,
+} from './provider-error-diagnostic';
 import { normalizeAnalytics, completeAnalyticsSum } from './analytics.data';
 import {
   AnalyticsData,
@@ -284,6 +289,35 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     return undefined;
   }
 
+  async fetchProfile(accessToken: string): Promise<{
+    name?: string;
+    picture?: string;
+    username?: string;
+  }> {
+    const response = await this.fetch(
+      'https://open.tiktokapis.com/v2/user/info/?fields=open_id,avatar_url,display_name,union_id,username',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
+    const body = await response.json();
+    const user = body?.data?.user ?? {};
+    return {
+      ...(typeof user.display_name === 'string' && user.display_name.trim()
+        ? { name: user.display_name.trim() }
+        : {}),
+      ...(typeof user.avatar_url === 'string' && user.avatar_url.trim()
+        ? { picture: user.avatar_url.trim() }
+        : {}),
+      ...(typeof user.username === 'string' && user.username.trim()
+        ? { username: user.username.trim() }
+        : {}),
+    };
+  }
+
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     const value = {
       client_key: process.env.TIKTOK_CLIENT_ID!,
@@ -445,39 +479,86 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  private extractTikTokErrorCode(payload: unknown): string | undefined {
+    let parsed: any = payload;
+    if (typeof payload === 'string') {
+      try {
+        parsed = JSON.parse(payload);
+      } catch {
+        parsed = undefined;
+      }
+    }
+    const failReason = parsed?.data?.fail_reason;
+    const errorCode = parsed?.error?.code;
+    const candidate =
+      typeof failReason === 'string' && failReason.trim()
+        ? failReason
+        : typeof errorCode === 'string' &&
+          errorCode.trim() &&
+          errorCode.trim().toLowerCase() !== 'ok'
+        ? errorCode
+        : undefined;
+    return sanitizeDiagnosticTokenV110(candidate, 80);
+  }
+
   private async uploadedVideoSuccess(
     id: string,
     publishId: string,
     accessToken: string
   ): Promise<{ url: string; id: string }> {
-    // eslint-disable-next-line no-constant-condition
-    for (const i of Array(27).keys()) {
-      // ~9 minutes at 20s interval
-      const post = await (
-        await this.fetch(
-          'https://open.tiktokapis.com/v2/post/publish/status/fetch/',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json; charset=UTF-8',
-              Authorization: `Bearer ${accessToken}`,
+    // 20 x 15s = 5 minutes so upload + polling stays well within Temporal's
+    // 10-minute startToCloseTimeout.
+    for (const i of Array(20).keys()) {
+      let post: any;
+      try {
+        post = await (
+          await this.fetch(
+            'https://open.tiktokapis.com/v2/post/publish/status/fetch/',
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json; charset=UTF-8',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({
+                publish_id: publishId,
+              }),
             },
-            body: JSON.stringify({
-              publish_id: publishId,
-            }),
-          },
-          '',
-          0,
-          true
-        )
-      ).json();
+            '',
+            0,
+            true
+          )
+        ).json();
+      } catch (error) {
+        if (error instanceof Error) {
+          const existingMeta = (
+            error as Error & {
+              diagnosticMeta?: {
+                code?: 'upload_failed' | 'provider_rejected';
+                providerErrorCode?: string;
+              };
+            }
+          ).diagnosticMeta;
+          attachProviderDiagnosticMetaV110(error, {
+            ...(existingMeta?.code ? {} : { code: 'upload_failed' }),
+            stage: 'status_poll',
+            ...(existingMeta?.providerErrorCode
+              ? {}
+              : error.name === 'TimeoutError'
+              ? { providerErrorCode: 'status_poll_http_timeout' }
+              : {}),
+            publishId,
+          });
+        }
+        throw error;
+      }
 
-      const { status, publicaly_available_post_id } = post.data;
+      const { status, publicaly_available_post_id } = post?.data ?? {};
 
       if (status === 'SEND_TO_USER_INBOX') {
         return {
           url: 'https://www.tiktok.com/messages?lang=en',
-          id: 'missing',
+          id: publishId,
         };
       }
 
@@ -495,23 +576,42 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
       if (status === 'FAILED') {
         const handleError = this.handleErrors(JSON.stringify(post));
-        throw new BadBody(
+        const err = new BadBody(
           'titok-error-upload',
           JSON.stringify(post),
           Buffer.from(JSON.stringify(post)),
-          handleError?.value || ''
+          handleError?.value ||
+            publicProviderDiagnosticTextV110({
+              provider: 'tiktok',
+              code: 'provider_rejected',
+            })!
         );
+        throw attachProviderDiagnosticMetaV110(err, {
+          code: 'provider_rejected',
+          stage: 'status_poll',
+          providerErrorCode: this.extractTikTokErrorCode(post),
+          publishId,
+        });
       }
 
-      await timer(20000);
+      await timer(15000);
     }
 
-    throw new BadBody(
+    const timeoutErr = new BadBody(
       'titok-error-upload',
       JSON.stringify({}),
       Buffer.from(JSON.stringify({})),
-      'TikTok refused to publish your post'
+      publicProviderDiagnosticTextV110({
+        provider: 'tiktok',
+        code: 'status_poll_timeout',
+      })!
     );
+    throw attachProviderDiagnosticMetaV110(timeoutErr, {
+      code: 'status_poll_timeout',
+      stage: 'status_poll_timeout',
+      providerErrorCode: 'poll_timeout',
+      publishId,
+    });
   }
 
   // UPLOAD does not publish - it only drops the media into the user's TikTok
@@ -740,7 +840,8 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     uploadUrl: string,
     path: string,
     videoSize: number,
-    contentType: string
+    contentType: string,
+    publishId?: string
   ) {
     const { chunkSize, totalChunkCount } = this.tiktokChunkPlan(videoSize);
 
@@ -754,18 +855,62 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
       let upload: Response;
       try {
-      upload = await mediaUploadFetch(uploadUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': contentType,
-          'Content-Length': String(contentLength),
-          'Content-Range': `bytes ${start}-${end}/${videoSize}`,
-        },
-        body,
-        // Required by undici when streaming a request body.
-        duplex: 'half',
-      } as any);
-      } finally { body.destroy(); }
+        upload = await mediaUploadFetch(uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': String(contentLength),
+            'Content-Range': `bytes ${start}-${end}/${videoSize}`,
+          },
+          body,
+          // Required by undici when streaming a request body.
+          duplex: 'half',
+        } as any);
+      } catch (error) {
+        const httpStatus = (error as { httpStatus?: number })?.httpStatus;
+        const metaCode = (error as { providerErrorCode?: string })
+          ?.providerErrorCode;
+        const providerErrorCode =
+          metaCode ||
+          (httpStatus
+            ? `http_${httpStatus}`
+            : error instanceof Error && error.name === 'TimeoutError'
+            ? 'chunk_upload_timeout'
+            : 'chunk_upload_error');
+        const statusClassified =
+          httpStatus === 401 || httpStatus === 403 || httpStatus === 429
+            ? this.handleErrors(
+                JSON.stringify(metaCode ? { error: { code: metaCode } } : {}),
+                httpStatus
+              )
+            : undefined;
+        const diagnosticCode =
+          httpStatus === 401
+            ? 'reconnect'
+            : httpStatus === 403
+            ? 'permissions'
+            : httpStatus === 429
+            ? 'rate_limit'
+            : 'upload_failed';
+        const uploadErr = new BadBody(
+          'tiktok-error-upload',
+          '{}',
+          Buffer.from('{}'),
+          statusClassified?.value ||
+            publicProviderDiagnosticTextV110({
+              provider: 'tiktok',
+              code: diagnosticCode,
+            })!
+        );
+        throw attachProviderDiagnosticMetaV110(uploadErr, {
+          code: diagnosticCode,
+          stage: 'chunk_upload',
+          providerErrorCode,
+          publishId,
+        });
+      } finally {
+        body.destroy();
+      }
 
       if (
         upload.status !== 200 &&
@@ -774,12 +919,23 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       ) {
         const text = await upload.text().catch(() => '{}');
         const handleError = this.handleErrors(text);
-        throw new BadBody(
+        const uploadErr = new BadBody(
           'tiktok-error-upload',
           text,
           Buffer.from(text),
-          handleError?.value || 'Failed to upload the video to TikTok'
+          handleError?.value ||
+            publicProviderDiagnosticTextV110({
+              provider: 'tiktok',
+              code: 'upload_failed',
+            })!
         );
+        throw attachProviderDiagnosticMetaV110(uploadErr, {
+          code: 'upload_failed',
+          stage: 'chunk_upload',
+          providerErrorCode:
+            this.extractTikTokErrorCode(text) || `http_${upload.status}`,
+          publishId,
+        });
       }
       await upload.body?.cancel();
     }
@@ -891,27 +1047,79 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       } else videoSize = videoSource!.size;
     }
 
-    const {
-      data: { publish_id, upload_url },
-    } = await (
-      await this.fetch(
-        `https://open.tiktokapis.com/v2/post/publish${this.postingMethod(
-          method,
-          isPhoto
-        )}`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json; charset=UTF-8',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            post_info: postInfo.post_info,
-            ...this.buildTikokSourceInfoBody(firstPost, videoSize, integration?.organizationId),
-          }),
-        }
-      )
-    ).json();
+    let initResponse: any;
+    try {
+      initResponse = await (
+        await this.fetch(
+          `https://open.tiktokapis.com/v2/post/publish${this.postingMethod(
+            method,
+            isPhoto
+          )}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json; charset=UTF-8',
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({
+              post_info: postInfo.post_info,
+              ...this.buildTikokSourceInfoBody(
+                firstPost,
+                videoSize,
+                integration?.organizationId
+              ),
+            }),
+          }
+        )
+      ).json();
+    } catch (error) {
+      if (error instanceof Error) {
+        const existingMeta = (
+          error as Error & {
+            diagnosticMeta?: {
+              code?: 'upload_failed' | 'provider_rejected';
+              providerErrorCode?: string;
+            };
+          }
+        ).diagnosticMeta;
+        attachProviderDiagnosticMetaV110(error, {
+          ...(existingMeta?.code ? {} : { code: 'upload_failed' }),
+          stage: 'init',
+          ...(existingMeta?.providerErrorCode
+            ? {}
+            : error.name === 'TimeoutError'
+            ? { providerErrorCode: 'init_timeout' }
+            : {}),
+        });
+      }
+      throw error;
+    }
+
+    const initErrorCode = initResponse?.error?.code;
+    const hasInitError =
+      typeof initErrorCode === 'string' &&
+      initErrorCode.trim().length > 0 &&
+      initErrorCode.trim().toLowerCase() !== 'ok';
+    const { publish_id, upload_url } = initResponse?.data ?? {};
+    if (hasInitError || !publish_id) {
+      const handleError = this.handleErrors(JSON.stringify(initResponse ?? {}));
+      const initErr = new BadBody(
+        'titok-error-upload',
+        JSON.stringify(initResponse ?? {}),
+        Buffer.from(JSON.stringify(initResponse ?? {})),
+        handleError?.value ||
+          publicProviderDiagnosticTextV110({
+            provider: 'tiktok',
+            code: 'provider_rejected',
+          })!
+      );
+      throw attachProviderDiagnosticMetaV110(initErr, {
+        code: 'provider_rejected',
+        stage: 'init',
+        providerErrorCode:
+          this.extractTikTokErrorCode(initResponse) || 'missing_publish_id',
+      });
+    }
 
     // Videos: stream the bytes to the upload_url returned by the init call.
     if (!isPhoto && upload_url && videoSize) {
@@ -919,7 +1127,8 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
         upload_url,
         videoSource!.path,
         videoSize,
-        'video/mp4'
+        'video/mp4',
+        publish_id
       );
     }
 

@@ -7,6 +7,7 @@ import {
   SocialProvider,
 } from '@contentfactory/nestjs-libraries/integrations/social/social.integrations.interface';
 import { TemporalService } from 'nestjs-temporal-core';
+import { UploadFactory } from '@contentfactory/nestjs-libraries/upload/upload.factory';
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -16,32 +17,63 @@ export class RefreshIntegrationService {
     private _integrationService: IntegrationService,
     private _temporalService: TemporalService
   ) {}
-  async refresh(integration: Integration, cause = ''): Promise<false | AuthTokenDetails> {
+  async refresh(
+    integration: Integration,
+    cause = '',
+    options?: { silent?: boolean }
+  ): Promise<false | AuthTokenDetails> {
     const socialProvider = this._integrationManager.getSocialIntegration(
       integration.providerIdentifier
     );
 
-    const refresh = await this.refreshProcess(integration, socialProvider, cause);
+    const refresh = await this.refreshProcess(
+      integration,
+      socialProvider,
+      cause,
+      options
+    );
 
     if (!refresh) {
       return false as const;
+    }
+
+    let picture = integration.picture!;
+    if (
+      refresh.picture &&
+      !refresh.picture.startsWith('/') &&
+      refresh.picture !== integration.picture
+    ) {
+      try {
+        const uploaded = await UploadFactory.createStorage().uploadSimple(
+          refresh.picture
+        );
+        if (uploaded) {
+          picture = uploaded;
+        }
+      } catch {
+        // Keep existing stored picture rather than persisting a raw/expiring CDN URL.
+      }
     }
 
     await this._integrationService.createOrUpdateIntegration(
       undefined,
       !!socialProvider.oneTimeToken,
       integration.organizationId,
-      integration.name,
-      integration.picture!,
+      refresh.name || integration.name,
+      picture,
       'social',
       integration.internalId,
       integration.providerIdentifier,
       refresh.accessToken,
       refresh.refreshToken,
-      refresh.expiresIn
+      refresh.expiresIn,
+      refresh.username || integration.profile || undefined
     );
 
-    return refresh;
+    return {
+      ...refresh,
+      ...(picture ? { picture } : {}),
+    };
   }
 
   public async setBetweenSteps(integration: Integration, cause = '') {
@@ -71,13 +103,18 @@ export class RefreshIntegrationService {
   private async refreshProcess(
     integration: Integration,
     socialProvider: SocialProvider,
-    cause = ''
+    cause = '',
+    options?: { silent?: boolean }
   ): Promise<AuthTokenDetails | false> {
     const refresh: false | AuthTokenDetails = await socialProvider
       .refreshToken(integration.refreshToken)
       .catch((err) => false);
 
     if (!refresh || !refresh.accessToken) {
+      if (options?.silent) {
+        return false;
+      }
+
       await this._integrationService.refreshNeeded(
         integration.organizationId,
         integration.id
@@ -101,6 +138,36 @@ export class RefreshIntegrationService {
       !socialProvider.reConnect ||
       integration.rootInternalId === integration.internalId
     ) {
+      if (
+        integration.providerIdentifier === 'youtube' &&
+        typeof (socialProvider as SocialProvider & {
+          fetchPageInformation?: (
+            accessToken: string,
+            data: { id: string }
+          ) => Promise<{ name?: string; picture?: string; username?: string }>;
+        }).fetchPageInformation === 'function'
+      ) {
+        const channelMeta = await (
+          socialProvider as SocialProvider & {
+            fetchPageInformation: (
+              accessToken: string,
+              data: { id: string }
+            ) => Promise<{ name?: string; picture?: string; username?: string }>;
+          }
+        )
+          .fetchPageInformation(refresh.accessToken, {
+            id: integration.internalId,
+          })
+          .catch(() => null);
+        if (channelMeta) {
+          return {
+            ...refresh,
+            ...(channelMeta.name ? { name: channelMeta.name } : {}),
+            ...(channelMeta.picture ? { picture: channelMeta.picture } : {}),
+            ...(channelMeta.username ? { username: channelMeta.username } : {}),
+          };
+        }
+      }
       return refresh;
     }
 

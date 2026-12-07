@@ -13,6 +13,31 @@ import { UnsatisfiableLocalMediaRange } from '@contentfactory/helpers/utils/medi
 type Bound = Awaited<ReturnType<McpMediaUploadServiceV1['claim']>>;
 type UploadRequest = Request & { mcpUpload?: Bound };
 
+const firstHeaderValue = (value: string | string[] | undefined): string =>
+  (Array.isArray(value) ? value[0] : value || '').trim();
+
+/**
+ * Extract the upload ticket proof from dedicated headers (`cf-upload-ticket` /
+ * `x-cf-upload-ticket`) or the CORS-safelisted `Accept` parameter
+ * (`Accept: application/json; cf-upload-ticket=<proof>`).
+ */
+export function extractUploadTicketFromHeaders(
+  headers: Record<string, string | string[] | undefined>
+): string | undefined {
+  const direct =
+    firstHeaderValue(headers['cf-upload-ticket']) ||
+    firstHeaderValue(headers['x-cf-upload-ticket']);
+  if (direct) return direct;
+
+  const accept = firstHeaderValue(headers['accept']);
+  if (!accept) return undefined;
+  const match = /(?:^|;)\s*cf-upload-ticket=(?:"([^"]*)"|([^;,]*))(?:\s*(?:;|,|$))/i.exec(
+    accept
+  );
+  const fromAccept = (match?.[1] || match?.[2] || '').trim();
+  return fromAccept || undefined;
+}
+
 @Injectable()
 export class McpMediaTicketInterceptorV1 implements NestInterceptor {
   constructor(private readonly uploads: McpMediaUploadServiceV1) {}
@@ -21,11 +46,11 @@ export class McpMediaTicketInterceptorV1 implements NestInterceptor {
     const res = context.switchToHttp().getResponse<Response>();
     req.setTimeout?.(610_000);
     res.setTimeout?.(610_000);
-    // Accept is CORS-safelisted. No token in a URL, cookie, referrer or model
-    // result; a sandbox can upload without preflight or ambient credentials.
+    // Accept is CORS-safelisted; dedicated cf-upload-ticket / X-CF-Upload-Ticket
+    // headers are also supported for non-browser CLI/MCP upload clients.
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'private, no-store');
-    const ticket = /(?:^|;)\s*cf-upload-ticket=([A-Za-z0-9_-]{43})(?:\s*;|\s*$)/.exec(req.headers.accept || '')?.[1];
+    const ticket = extractUploadTicketFromHeaders(req.headers);
     const bound = await this.uploads.claim(ticket);
     req.mcpUpload = bound;
     let directory: string;

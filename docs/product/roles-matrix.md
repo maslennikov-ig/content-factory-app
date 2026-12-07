@@ -152,7 +152,7 @@ if (!packageOptions) {
 | `/content-intelligence/text-quality/slop-check` | EDITOR | 1 | редактор |
 | `/content-intelligence/voice` | EDITOR | 21 | редактор |
 | `/copilot` | AI; AI, EDITOR | 2 | редактор — исследование; остаток кредитов картинок и видео для медиатеки (`GET /copilot/credits`, политика с `kcxz.8`); двери старого экрана агента сняты (`kcxz.8`), помощник окна поста `POST /copilot/chat` — с `kcxz.28` (окно открывает чат агента кнопкой «Спросить агента») |
-| `/integrations` | ADMIN | 11 | **администратор** — удаление и все настройки канала |
+| `/integrations` | ADMIN | 12 | **администратор** — удаление, обновление профиля и все настройки канала |
 | `/integrations/disable` | ADMIN | 1 | **администратор** |
 | `/integrations/enable` | ADMIN | 1 | **администратор** |
 | `/integrations/provider/:id/connect` | CHANNEL | 1 | любой участник |

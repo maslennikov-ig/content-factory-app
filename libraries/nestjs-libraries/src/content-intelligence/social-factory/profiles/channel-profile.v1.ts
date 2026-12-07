@@ -2,6 +2,7 @@ import { readDraftDestinationV1 } from '../draft-destination.v1';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { BrandProfileContentV1 } from '../../brand-profile/brand-profile.types';
+import { avatarReader } from '../../intake/avatar-audience';
 import type { ChannelEditorialProfileV1, EditorialFactV1, SourceAdmissionV1, SocialFactoryStoreV1, SocialPlatformV1 } from '../contracts/social-factory.v1';
 import { resourceRef, sourceRef } from '../social-factory.repository';
 
@@ -38,17 +39,37 @@ const question = (id: string, message: string) => ({ id, question: message, requ
 const unique = (values: string[]) => [...new Set(values.map(x => x.trim()).filter(Boolean))];
 const fallback = (explicit: string[], base: string[]) => explicit.length ? explicit : base;
 
+function formatCompanyAudience(item: { name?: string; need?: string }): string | null {
+  if (!avatarReader(item)) return null;
+  const name = typeof item.name === 'string' ? item.name.replace(/\s+/gu, ' ').trim() : '';
+  const need = typeof item.need === 'string' ? item.need.replace(/\s+/gu, ' ').trim() : '';
+  if (name && need && need.startsWith(name.replace(/…$/u, ''))) return need;
+  if (name && need) return `${name}: ${need}`;
+  return name || need || null;
+}
+
 /** Missing inputs are visible questions; a company profile remains useful on day one. */
-export function resolveChannelProfileV1(channel: { id: string; platform: SocialPlatformV1; contentLanguage: string }, stored: ChannelEditorialProfileV1 | null, company: BrandProfileContentV1 | null) {
+export function resolveChannelProfileV1(channel: { id: string; platform: SocialPlatformV1; contentLanguage: string; hasStoredWritingProfile?: boolean; defaultBrandProfileId?: string }, stored: ChannelEditorialProfileV1 | null, company: BrandProfileContentV1 | null) {
   const base = company?.project;
+  const companyAudience = (base?.audiences || [])
+    .map(formatCompanyAudience)
+    .filter((value): value is string => Boolean(value))
+    .join('; ');
+  const defaultLanguage =
+    channel.hasStoredWritingProfile === false &&
+    channel.contentLanguage === 'en' &&
+    company?.voice?.defaultLanguage
+      ? company.voice.defaultLanguage
+      : channel.contentLanguage || company?.voice?.defaultLanguage || 'en';
+  const brandProfileId = stored?.brandProfileId || channel.defaultBrandProfileId;
   const profile: ChannelEditorialProfileV1 = {
     version: 1, channelId: channel.id, platform: channel.platform,
-    ...(stored?.brandProfileId ? { brandProfileId: stored.brandProfileId } : {}),
-    audience: stored?.audience || base?.audiences.map(a => a.name + (a.need ? `: ${a.need}` : '')).join('; ') || '',
+    ...(brandProfileId ? { brandProfileId } : {}),
+    audience: stored?.audience || companyAudience || '',
     promise: stored?.promise || base?.positioning || base?.oneLineDescription || '',
     goals: fallback(stored?.goals || [], base?.contentGoals || []),
     expertise: stored?.expertise || [], pillars: stored?.pillars || [],
-    languages: fallback(stored?.languages || [], [channel.contentLanguage || company?.voice.defaultLanguage || 'en']),
+    languages: fallback(stored?.languages || [], [defaultLanguage]),
     geography: stored?.geography || [],
     exclusions: unique([...(company?.guardrails.prohibitedTopics || []), ...(company?.guardrails.prohibitedClaims || []), ...(stored?.exclusions || [])]),
     ...(stored?.facts ? { facts: stored.facts } : {}), ...(stored?.fieldEvidence ? { fieldEvidence: stored.fieldEvidence } : {}),
@@ -176,6 +197,12 @@ export class ChannelProfileServiceV1 {
         evidence: derived.evidence, fieldEvidence: Object.fromEntries(Object.entries(derived.fieldEvidence || {}).filter(([key]) => adopted.has(key as typeof keys[number]))), facts: [...(stored.facts || []), ...derivedFacts], openQuestions: [...stored.openQuestions, ...derived.openQuestions],
       };
     }
-    return { ...resolveChannelProfileV1({ id: channel.id, platform: platformFor(channel.providerIdentifier)!, contentLanguage: channel.contentLanguage }, effective, brand?.version.content || null), revision: row?.revision || 0, brandVersionDigest: digest,...('destination' in channel?{destination:channel.destination}:{}) };
+    const hasStoredWritingProfile = Boolean(
+      channel.writingProfile &&
+        typeof channel.writingProfile === 'object' &&
+        !Array.isArray(channel.writingProfile) &&
+        Object.keys(channel.writingProfile as Record<string, unknown>).length > 0
+    );
+    return { ...resolveChannelProfileV1({ id: channel.id, platform: platformFor(channel.providerIdentifier)!, contentLanguage: channel.contentLanguage, hasStoredWritingProfile, ...(brand?.profile.id ? { defaultBrandProfileId: brand.profile.id } : {}) }, effective, brand?.version.content || null), revision: row?.revision || 0, brandVersionDigest: digest,...('destination' in channel?{destination:channel.destination}:{}) };
   }
 }

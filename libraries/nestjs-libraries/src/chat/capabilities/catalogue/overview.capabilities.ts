@@ -24,6 +24,7 @@ import {
   computeTokenStatusV1,
   type ChannelCapabilitiesV1,
 } from './channel-capabilities.v1';
+import { resolveChannelPublicProfileV1 } from '@contentfactory/nestjs-libraries/integrations/social/channel-public-profile.v1';
 
 /**
  * Overview and channels, read side (spec §5.2). Both doors carry no policy on
@@ -209,6 +210,8 @@ type ChannelRow = {
   id: string;
   name: string;
   platform: string;
+  handle: string | null;
+  profileUrl: string | null;
   disabled: boolean;
   refreshNeeded: boolean;
   posts: number;
@@ -231,7 +234,9 @@ export const channelsList = defineCapability({
     const [rows, tokenStatuses] = await Promise.all([
       integrationService.getIntegrationsForChannelList(ctx.organizationId),
       typeof integrationService.getChannelTokenStatuses === 'function'
-        ? integrationService.getChannelTokenStatuses(ctx.organizationId).catch(() => ({}))
+        ? integrationService
+            .getChannelTokenStatuses(ctx.organizationId)
+            .catch(() => ({} as Record<string, ReturnType<typeof computeTokenStatusV1>>))
         : Promise.resolve({} as Record<string, ReturnType<typeof computeTokenStatusV1>>),
     ]);
     return {
@@ -240,10 +245,17 @@ export const channelsList = defineCapability({
           refreshNeeded: row.refreshNeeded,
           disabled: row.disabled,
         });
+        const publicProfile = resolveChannelPublicProfileV1({
+          providerIdentifier: row.providerIdentifier,
+          profile: (row as { profile?: string | null }).profile,
+          internalId: (row as { internalId?: string | null }).internalId,
+        });
         return {
           id: row.id,
           name: row.name,
           platform: row.providerIdentifier,
+          handle: publicProfile.handle,
+          profileUrl: publicProfile.profileUrl,
           disabled: !!row.disabled,
           refreshNeeded: !!row.refreshNeeded,
           posts: row._count?.posts ?? 0,

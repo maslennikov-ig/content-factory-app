@@ -390,6 +390,53 @@ export class IntegrationRepository {
     });
   }
 
+  async getDefaultBrandProfileId(org: string): Promise<string | null> {
+    const defaults = await this.resolveNewChannelWorkspaceDefaults(org);
+    return defaults.brandProfileId ?? null;
+  }
+
+  private async resolveNewChannelWorkspaceDefaults(
+    org: string
+  ): Promise<{ contentLanguage?: string; brandProfileId?: string }> {
+    try {
+      const model = (
+        this._integration.model as unknown as {
+          projectBrandProfile?: {
+            findFirst(args: unknown): Promise<{
+              id: string;
+              activeVersion?: { content?: unknown } | null;
+            } | null>;
+          };
+        }
+      ).projectBrandProfile;
+      if (!model?.findFirst) return {};
+      const profile = await model.findFirst({
+        where: { organizationId: org, deletedAt: null },
+        orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          activeVersion: { select: { content: true } },
+        },
+      });
+      if (!profile) return {};
+      const rawLang = (
+        profile.activeVersion?.content as
+          | { voice?: { defaultLanguage?: unknown } }
+          | undefined
+      )?.voice?.defaultLanguage;
+      const contentLanguage =
+        typeof rawLang === 'string' && /^[a-z]{2}(?:-[a-z]{2})?$/i.test(rawLang.trim())
+          ? rawLang.trim().toLowerCase()
+          : undefined;
+      return {
+        brandProfileId: profile.id,
+        ...(contentLanguage ? { contentLanguage } : {}),
+      };
+    } catch {
+      return {};
+    }
+  }
+
   async createOrUpdateIntegration(
     additionalSettings:
       | {
@@ -420,6 +467,9 @@ export class IntegrationRepository {
     const postTimes = {
       postingTimes: JSON.stringify(defaultPostingTimes(timezone)),
     };
+    const workspaceDefaults = !refresh
+      ? await this.resolveNewChannelWorkspaceDefaults(org)
+      : {};
     const upsert = await this._integration.model.integration.upsert({
       where: {
         organizationId_internalId: {
@@ -448,6 +498,9 @@ export class IntegrationRepository {
         organizationId: org,
         refreshNeeded: false,
         rootInternalId: internalId,
+        ...(workspaceDefaults.contentLanguage
+          ? { contentLanguage: workspaceDefaults.contentLanguage }
+          : {}),
         ...(customInstanceDetails ? { customInstanceDetails } : {}),
         additionalSettings: additionalSettings
           ? JSON.stringify(additionalSettings)
@@ -464,8 +517,9 @@ export class IntegrationRepository {
               inBetweenSteps: isBetweenSteps,
             }
           : {}),
+        ...(name ? { name } : {}),
         ...(picture ? { picture } : {}),
-        profile: username,
+        ...(username ? { profile: username } : {}),
         providerIdentifier: provider,
         token,
         // Missing reconnect credentials do not revoke an existing grant.
@@ -1027,6 +1081,30 @@ export class IntegrationRepository {
         value: p,
       })),
     });
+  }
+
+  async updateChannelProfileMetadata(
+    org: string,
+    id: string,
+    metadata: { name?: string; picture?: string; profile?: string }
+  ) {
+    const data: Prisma.IntegrationUpdateManyMutationInput = {
+      ...(metadata.name ? { name: metadata.name } : {}),
+      ...(metadata.picture ? { picture: metadata.picture } : {}),
+      ...(metadata.profile ? { profile: metadata.profile } : {}),
+    };
+    if (Object.keys(data).length === 0) {
+      return this.getIntegrationById(org, id);
+    }
+    await this._integration.model.integration.updateMany({
+      where: {
+        id,
+        organizationId: org,
+        deletedAt: null,
+      },
+      data,
+    });
+    return this.getIntegrationById(org, id);
   }
 
   async getPostingTimes(orgId: string, integrationsId?: string) {

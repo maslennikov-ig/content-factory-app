@@ -26,6 +26,7 @@ import {
   computeTokenStatusV1,
   type ChannelCapabilitiesV1,
 } from './channel-capabilities.v1';
+import { resolveChannelPublicProfileV1 } from '@contentfactory/nestjs-libraries/integrations/social/channel-public-profile.v1';
 
 /**
  * Channels from the chat (spec §5.2 «Каналы», `content-factory-next-kcxz.19`).
@@ -53,7 +54,9 @@ type ServiceContext = Pick<CapabilityRunContext, 'organizationId' | 'service'>;
 
 type ListRow = {
   id: string;
+  internalId?: string | null;
   name: string;
+  profile?: string | null;
   providerIdentifier: string;
   disabled?: boolean;
   refreshNeeded?: boolean;
@@ -152,6 +155,8 @@ type ChannelRead = {
   channelId: string;
   name: string;
   platform: string;
+  handle: string | null;
+  profileUrl: string | null;
   state: 'active' | 'disabled' | 'refresh' | 'incomplete';
   posts: number;
   planMode: string | null;
@@ -210,14 +215,16 @@ const readChannel = async (
   ctx: CapabilityRunContext,
   id: string
 ): Promise<ChannelRead> => {
-  const row = await channelRow(ctx, id);
   const integrations = ctx.service(IntegrationService);
+  const row = await channelRow(ctx, id);
   const [profile, plan, posts, tokenStatuses] = await Promise.all([
     integrations.getWritingProfile(ctx.organizationId, id).catch(() => null),
     integrations.getPlanMode(ctx.organizationId, id).catch(() => null),
     channelPostIds(ctx, id),
     typeof integrations.getChannelTokenStatuses === 'function'
-      ? integrations.getChannelTokenStatuses(ctx.organizationId).catch(() => ({}))
+      ? integrations
+          .getChannelTokenStatuses(ctx.organizationId)
+          .catch(() => ({} as Record<string, ReturnType<typeof computeTokenStatusV1>>))
       : Promise.resolve({} as Record<string, ReturnType<typeof computeTokenStatusV1>>),
   ]);
   const now = new Date();
@@ -227,10 +234,17 @@ const readChannel = async (
     refreshNeeded: row.refreshNeeded,
     disabled: row.disabled,
   });
+  const publicProfile = resolveChannelPublicProfileV1({
+    providerIdentifier: row.providerIdentifier,
+    profile: row.profile,
+    internalId: row.internalId,
+  });
   return {
     channelId: row.id,
     name: row.name,
     platform: row.providerIdentifier,
+    handle: publicProfile.handle,
+    profileUrl: publicProfile.profileUrl,
     state: stateOf(row),
     posts: posts.length,
     planMode: plan?.planMode ?? null,

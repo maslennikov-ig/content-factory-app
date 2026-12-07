@@ -150,12 +150,36 @@ function ChannelDetail({
 }) {
   const t = channelsCopy[locale];
   const user = useUser();
+  const fetch = useFetch();
   const params = useSearchParams();
   const canManage = isOrganizationAdmin(user?.role);
   const canWrite = isOrganizationEditor(user?.role);
   const [tab, setTab] = useState('profile');
+  const [refreshingProfile, setRefreshingProfile] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const mobile = useMediaQuery('(max-width: 719px)');
-  const publicUrl = publicChannelUrl(row.publicUrl);
+  const publicUrl = publicChannelUrl(row.profileUrl || row.publicUrl);
+  const handle = row.handle?.trim() || null;
+  const refreshProfile = async () => {
+    if (refreshingProfile) return;
+    setRefreshingProfile(true);
+    setRefreshError(null);
+    try {
+      const response = await fetch(
+        `/integrations/${encodeURIComponent(row.id)}/refresh-profile`,
+        { method: 'POST' }
+      );
+      if (response.ok) {
+        reload();
+      } else {
+        setRefreshError(t.refreshProfileFailed);
+      }
+    } catch {
+      setRefreshError(t.refreshProfileFailed);
+    } finally {
+      setRefreshingProfile(false);
+    }
+  };
   const section = (value: string, children: ReactNode) =>
     mobile ? (
       <TabPanel value={value} hidden={tab !== value}>
@@ -179,7 +203,7 @@ function ChannelDetail({
             </div>
           )}
           <header className="flex flex-wrap items-center gap-4">
-            <ChannelAvatar row={row} />
+            <ChannelAvatar key={row.picture || row.id} row={row} />
             <div className="min-w-0 flex-1">
               <h1 className="break-words cf-heading-lg text-cf-ink">
                 {row.name}
@@ -188,6 +212,9 @@ function ChannelDetail({
                 <Status>
                   {row.identifier} · {row.contentLanguage ?? '—'}
                 </Status>
+                {handle && (
+                  <span className="cf-caption text-cf-ink-muted">{handle}</span>
+                )}
                 <ChannelStatus row={row} locale={locale} />
               </div>
             </div>
@@ -206,9 +233,24 @@ function ChannelDetail({
                   {t.publicLink}
                 </ButtonLink>
               )}
+              {canManage && !row.inBetweenSteps && (
+                <Button
+                  type="button"
+                  variant="quiet"
+                  disabled={refreshingProfile}
+                  onClick={refreshProfile}
+                >
+                  {refreshingProfile ? t.refreshingProfile : t.refreshProfile}
+                </Button>
+              )}
               {menu}
             </div>
           </header>
+          {refreshError && (
+            <p className="cf-body-sm text-cf-danger" role="alert">
+              {refreshError}
+            </p>
+          )}
           {(row.refreshNeeded || row.inBetweenSteps) && (
             <div
               className="flex flex-wrap items-center gap-3 rounded-[8px] border border-cf-warning bg-cf-warning-soft p-4"

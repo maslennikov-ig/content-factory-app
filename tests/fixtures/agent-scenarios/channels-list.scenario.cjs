@@ -25,6 +25,8 @@ module.exports = {
         id: 'c1',
         name: 'Канал про работу',
         platform: 'telegram',
+        handle: null,
+        profileUrl: null,
         disabled: false,
         refreshNeeded: false,
         posts: 2,

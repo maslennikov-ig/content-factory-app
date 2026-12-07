@@ -97,7 +97,7 @@ export const mediaPreparePhotoV1 = defineCapability({
 export const mediaPrepareUploadV1 = defineCapability({
   id: 'media.prepare_upload', group: 'media', entrances: ['mcp'],
   label: { ru: 'Подготовить загрузку медиа', en: 'Prepare a media upload' },
-  description: 'Prepare any local image, video, audio, or subtitle file (.vtt/.srt) for direct streaming multipart upload without opening a file picker. Pass kind ("image"|"video"|"audio"|"subtitle") and file metadata (basename, size, mimeType, sha256, uploadProofSha256). Send file as multipart field file to uploadUrl with Accept: application/json; cf-upload-ticket=<proof>. Check media_upload_status for ready, mediaId, measured ffprobe/image facts, and platform compatibility warnings.',
+  description: 'Prepare any local image, video, audio, or subtitle file (.vtt/.srt) for direct streaming multipart upload without opening a file picker. Pass kind ("image"|"video"|"audio"|"subtitle") and file metadata (basename, size, mimeType, sha256, uploadProofSha256 — SHA-256 hex digest of a locally generated 32-byte random unpadded base64url proof, 43 chars). Keep the raw proof local (tickets expire after 120 seconds). Send file as multipart field file to uploadUrl with Accept: application/json; cf-upload-ticket=<proof> (or dedicated header cf-upload-ticket: <proof> / X-CF-Upload-Ticket: <proof>). Check media_upload_status for ready, mediaId, measured ffprobe/image facts, and platform compatibility warnings.',
   input: z.object({
     kind: z.enum(['image', 'video', 'audio', 'subtitle']),
     file: localUploadFile,

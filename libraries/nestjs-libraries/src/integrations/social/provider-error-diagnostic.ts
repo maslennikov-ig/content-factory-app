@@ -10,6 +10,13 @@ type DiagnosticProvider =
   | 'youtube'
   | 'tiktok'
   | 'threads';
+export type DiagnosticStageV110 =
+  | 'init'
+  | 'chunk_upload'
+  | 'status_poll'
+  | 'status_poll_timeout'
+  | 'receipt_confirm';
+
 export type PublicProviderDiagnosticV110 = {
   provider: DiagnosticProvider;
   code:
@@ -17,8 +24,76 @@ export type PublicProviderDiagnosticV110 = {
     | 'permissions'
     | 'rate_limit'
     | 'content'
-    | 'private_account_required';
+    | 'private_account_required'
+    | 'upload_failed'
+    | 'status_poll_timeout'
+    | 'provider_rejected';
+  stage?: DiagnosticStageV110;
+  providerErrorCode?: string;
+  publishId?: string;
 };
+
+const VALID_DIAGNOSTIC_STAGES = new Set<DiagnosticStageV110>([
+  'init',
+  'chunk_upload',
+  'status_poll',
+  'status_poll_timeout',
+  'receipt_confirm',
+]);
+
+export function sanitizeDiagnosticTokenV110(
+  value: unknown,
+  maxLength = 80
+): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength) return undefined;
+  return /^[a-zA-Z0-9_.:~-]+$/.test(trimmed) ? trimmed : undefined;
+}
+
+export function sanitizeDiagnosticStageV110(
+  value: unknown
+): DiagnosticStageV110 | undefined {
+  return typeof value === 'string' &&
+    VALID_DIAGNOSTIC_STAGES.has(value as DiagnosticStageV110)
+    ? (value as DiagnosticStageV110)
+    : undefined;
+}
+
+export function attachProviderDiagnosticMetaV110<T extends Error>(
+  error: T,
+  meta: Partial<
+    Pick<
+      PublicProviderDiagnosticV110,
+      'code' | 'stage' | 'providerErrorCode' | 'publishId'
+    >
+  >
+): T {
+  const existing = (
+    error as Error & {
+      diagnosticMeta?: Partial<
+        Pick<
+          PublicProviderDiagnosticV110,
+          'code' | 'stage' | 'providerErrorCode' | 'publishId'
+        >
+      >;
+    }
+  ).diagnosticMeta;
+  (
+    error as Error & {
+      diagnosticMeta?: Partial<
+        Pick<
+          PublicProviderDiagnosticV110,
+          'code' | 'stage' | 'providerErrorCode' | 'publishId'
+        >
+      >;
+    }
+  ).diagnosticMeta = {
+    ...existing,
+    ...meta,
+  };
+  return error;
+}
 
 const providerNames = {
   telegram: 'Telegram',
@@ -39,6 +114,12 @@ const diagnosticMessages = {
     'проверьте текст, формат и размер медиа, обложку и настройки публикации. Исправьте содержимое перед повторной попыткой.',
   private_account_required:
     'приложение в тестовом режиме может публиковать напрямую только в приватный аккаунт. Переведите аккаунт в приватный режим в настройках TikTok или используйте загрузку в черновики (UPLOAD).',
+  upload_failed:
+    'не удалось загрузить медиафайл на площадку. Проверьте фактическое состояние публикации на площадке.',
+  status_poll_timeout:
+    'площадка не подтвердила завершение обработки видео в отведённое время. Проверьте фактическое состояние публикации или черновиков на площадке.',
+  provider_rejected:
+    'площадка отклонила публикацию при обработке. Проверьте фактическое состояние публикации и детали ошибки.',
 };
 
 /** Only these static categories may cross into the durable publication journal. */
@@ -105,21 +186,54 @@ export function publicPendingProviderReasonFromTextV110(
   return undefined;
 }
 
-/** Never classify arbitrary exception text again: accept only an exact static message. */
+/** Never classify arbitrary exception text again: accept only an exact static message
+ * or strictly validated static metadata attached by the provider. */
 export function publicProviderDiagnosticV110(
   identifier: string,
   error: unknown
 ): PublicProviderDiagnosticV110 | undefined {
   const provider = diagnosticProvider(identifier);
   if (!provider || !(error instanceof Error)) return undefined;
+  let matchedCode: PublicProviderDiagnosticV110['code'] | undefined;
   for (const code of Object.keys(
     diagnosticMessages
   ) as PublicProviderDiagnosticV110['code'][]) {
     const diagnostic = { provider, code };
-    if (error.message === publicProviderDiagnosticTextV110(diagnostic))
-      return diagnostic;
+    if (error.message === publicProviderDiagnosticTextV110(diagnostic)) {
+      matchedCode = code;
+      break;
+    }
   }
-  return undefined;
+  const meta = (
+    error as Error & {
+      diagnosticMeta?: Partial<
+        Pick<
+          PublicProviderDiagnosticV110,
+          'code' | 'stage' | 'providerErrorCode' | 'publishId'
+        >
+      >;
+    }
+  ).diagnosticMeta;
+  const metaCode =
+    meta?.code &&
+    Object.prototype.hasOwnProperty.call(diagnosticMessages, meta.code)
+      ? meta.code
+      : undefined;
+  const code = matchedCode ?? metaCode;
+  if (!code) return undefined;
+  const stage = sanitizeDiagnosticStageV110(meta?.stage);
+  const providerErrorCode = sanitizeDiagnosticTokenV110(
+    meta?.providerErrorCode,
+    80
+  );
+  const publishId = sanitizeDiagnosticTokenV110(meta?.publishId, 128);
+  return {
+    provider,
+    code,
+    ...(stage ? { stage } : {}),
+    ...(providerErrorCode ? { providerErrorCode } : {}),
+    ...(publishId ? { publishId } : {}),
+  };
 }
 
 /** Public failure messages are deliberately static: SDK errors can contain tokens,

@@ -32,6 +32,8 @@ export function buildBackendCorsOptions(
       // Review credentials stay in headers and a scoped HttpOnly media cookie.
       'x-preview-grant',
       'x-preview-review',
+      'cf-upload-ticket',
+      'x-cf-upload-ticket',
     ],
     exposedHeaders: [
       'reload',

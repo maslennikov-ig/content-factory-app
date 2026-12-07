@@ -124,15 +124,47 @@ export class McpMediaUploadServiceV1 {
   }
   /** Consume before parsing any binary; one session can accept exactly one file. */
   async claim(ticket: string | undefined): Promise<Ticket> {
-    if (!ticket || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new ForbiddenException();
-    const raw = await ioRedis.getdel(key('ticket', ticket));
-    if (!raw) throw new ForbiddenException();
+    const normalized = typeof ticket === 'string' ? ticket.trim() : '';
+    if (!normalized) {
+      throw new ForbiddenException({
+        code: 'UPLOAD_TICKET_MISSING',
+        message:
+          'Upload ticket is missing. Send it in the cf-upload-ticket header (or X-CF-Upload-Ticket) or in Accept: application/json; cf-upload-ticket=<proof>.',
+      });
+    }
+    if (!/^[A-Za-z0-9_-]{43}$/.test(normalized)) {
+      throw new ForbiddenException({
+        code: 'UPLOAD_TICKET_INVALID_FORMAT',
+        message:
+          'Upload ticket format is invalid. Expected the raw 43-character unpadded base64url proof (32 random bytes) whose SHA-256 hex digest was passed as uploadProofSha256.',
+      });
+    }
+    const raw = await ioRedis.getdel(key('ticket', normalized));
+    if (!raw) {
+      throw new ForbiddenException({
+        code: 'UPLOAD_TICKET_EXPIRED_OR_INVALID',
+        message:
+          'Upload ticket is expired, unknown, or already used. Prepare a new upload session (tickets expire after 120 seconds) and verify the raw proof matches uploadProofSha256.',
+      });
+    }
     const bound: Ticket = JSON.parse(raw);
     await this.active(bound.session, true);
     const session = await this.session(bound.session, bound.session.sessionId);
-    if (session.state !== 'waiting') throw new ForbiddenException();
+    if (session.state !== 'waiting') {
+      throw new ForbiddenException({
+        code: 'UPLOAD_SESSION_NOT_WAITING',
+        message:
+          'Upload session is no longer waiting for a file. Prepare a new upload session.',
+      });
+    }
     const remaining = Math.max(1, Math.ceil((Date.parse(session.expiresAt) - Date.now()) / 1000));
-    if (await ioRedis.set(key('claimed', session.sessionId), '1', 'EX', remaining, 'NX') !== 'OK') throw new ForbiddenException();
+    if (await ioRedis.set(key('claimed', session.sessionId), '1', 'EX', remaining, 'NX') !== 'OK') {
+      throw new ForbiddenException({
+        code: 'UPLOAD_SESSION_ALREADY_CLAIMED',
+        message:
+          'Upload session has already been claimed by another upload request.',
+      });
+    }
     bound.session = { ...session, state: 'uploading' };
     await this.save(bound.session);
     return bound;

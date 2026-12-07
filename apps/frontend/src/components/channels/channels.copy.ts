@@ -70,6 +70,9 @@ export const channelsCopy = {
     missingDescription: 'Возможно, канал удалён или недоступен в этом пространстве.',
     pieces: 'Черновики для канала',
     publicLink: 'Открыть на площадке ↗',
+    refreshProfile: 'Обновить профиль',
+    refreshingProfile: 'Обновляем…',
+    refreshProfileFailed: 'Не удалось обновить профиль. Попробуйте позже.',
     reconnect: 'Переподключить',
     continue: 'Завершить подключение',
     refreshWarning:
@@ -164,6 +167,9 @@ export const channelsCopy = {
       'The channel may have been deleted or is unavailable in this workspace.',
     pieces: 'Pieces for channel',
     publicLink: 'Open on platform ↗',
+    refreshProfile: 'Refresh profile',
+    refreshingProfile: 'Refreshing…',
+    refreshProfileFailed: 'Could not refresh profile. Try again later.',
     reconnect: 'Reconnect',
     continue: 'Complete connection',
     refreshWarning:

@@ -619,8 +619,22 @@ function mapStatusReceipt(post: {
 }) {
   const settings = parseJsonSafe<{ _cfMcpMeta?: McpPostMetaV1 }>(post.settings);
   const meta = settings?._cfMcpMeta;
-  const journal = post.publicationJournal as { attempts?: Array<{ status?: string }> } | null | undefined;
+  const journal = post.publicationJournal as {
+    attempts?: Array<{
+      status?: string;
+      diagnosticV110?: {
+        provider?: string;
+        code?: string;
+        stage?: string;
+        providerErrorCode?: string;
+        publishId?: string;
+      };
+    }>;
+  } | null | undefined;
   const hasPendingAttempt = Array.isArray(journal?.attempts) && journal!.attempts!.some((a) => a?.status === 'pending');
+  const latestDiagnostic = Array.isArray(journal?.attempts)
+    ? [...journal!.attempts!].reverse().find((a) => a?.diagnosticV110)?.diagnosticV110
+    : undefined;
 
   let state: 'DRAFT' | 'RESERVED' | 'SCHEDULED' | 'UPLOADING' | 'PROCESSING' | 'PUBLISHED' | 'FAILED';
   if (post.state === 'PUBLISHED') {
@@ -660,6 +674,20 @@ function mapStatusReceipt(post: {
     providerPostId: post.state === 'PUBLISHED' ? post.releaseId ?? null : null,
     publishedUrl: post.state === 'PUBLISHED' ? post.releaseURL ?? null : null,
     ...(post.state === 'ERROR' && post.error ? { error: post.error } : {}),
+    ...(post.state === 'ERROR' && latestDiagnostic?.code
+      ? {
+          diagnostic: {
+            code: latestDiagnostic.code,
+            ...(latestDiagnostic.stage ? { stage: latestDiagnostic.stage } : {}),
+            ...(latestDiagnostic.providerErrorCode
+              ? { providerErrorCode: latestDiagnostic.providerErrorCode }
+              : {}),
+            ...(latestDiagnostic.publishId
+              ? { publishId: latestDiagnostic.publishId }
+              : {}),
+          },
+        }
+      : {}),
     firstCommentState,
     firstCommentId,
     firstCommentError,

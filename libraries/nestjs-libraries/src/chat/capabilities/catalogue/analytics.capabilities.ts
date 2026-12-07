@@ -108,7 +108,7 @@ export const analyticsChannel = defineCapability({
   group: 'analytics',
   label: { ru: 'Аналитика канала', en: 'Channel analytics' },
   description:
-    'Read a channel’s audience analytics, as the analytics page shows them: each metric the platform reports, with the latest observed value for audience stocks, a sum for daily flows or a mean when the provider marks the series as an average. Empty or unavailable measurements have value=null. Average is not a unit: only a confirmed percentage metric carries a percent suffix. changePercent is optional and compares the first and last stored observations when a nonzero baseline exists; it does not compare against the previous period. The period is 7 days unless the person named a longer one; a platform that does not answer that long gets the longest it answers (Telegram answers 7) — `days` says which. Telegram audience analytics provides only the subscriber count and our stored daily snapshots; it provides no views, forwards, reactions or discussion comments through this capability. Refused for a platform without analytics (`ANALYTICS_NOT_AVAILABLE`) or a channel switched off, waiting to be reconnected or not fully connected (`ANALYTICS_CHANNEL_OFF`). Never refreshes the channel’s access: when it has expired the answer is `ANALYTICS_CHANNEL_NEEDS_RECONNECT` (the person reconnects the channel or opens «Аналитика»), and a platform that failed to answer is `ANALYTICS_UNAVAILABLE` — neither means the channel had no activity. Asks the platform; free.',
+    'Read a channel’s audience analytics, as the analytics page shows them: each metric the platform reports, with the latest observed value for audience stocks, a sum for daily flows or a mean when the provider marks the series as an average. Empty or unavailable measurements have value=null. Average is not a unit: only a confirmed percentage metric carries a percent suffix. changePercent is optional and compares the first and last stored observations when a nonzero baseline exists; it does not compare against the previous period. The period is 7 days unless the person named a longer one; a platform that does not answer that long gets the longest it answers (Telegram answers 7) — `days` says which. Telegram audience analytics provides only the subscriber count and our stored daily snapshots; it provides no views, forwards, reactions or discussion comments through this capability. Refused for a platform without analytics (`ANALYTICS_NOT_AVAILABLE`) or a channel switched off, waiting to be reconnected or not fully connected (`ANALYTICS_CHANNEL_OFF`). Automatically refreshes expired short-lived OAuth access tokens when the channel has a valid refresh token (matching pre-publish behavior); returns `ANALYTICS_CHANNEL_NEEDS_RECONNECT` only when refresh fails or no refresh token is available, and `ANALYTICS_UNAVAILABLE` when the platform fails to answer — neither means the channel had no activity. Asks the platform; free.',
   input: z.object({
     channelId,
     days: z
@@ -138,16 +138,16 @@ export const analyticsChannel = defineCapability({
       );
     }
     const days = periodFor(platform, input.days);
-    // The door's step, without refreshing (review W4-24 F3, owner decision):
-    // a read from the chat or MCP never rotates the channel's token, marks it
-    // for reconnection or notifies anyone. An expired token is
-    // `ANALYTICS_CHANNEL_NEEDS_RECONNECT`, a failed platform call
-    // `ANALYTICS_UNAVAILABLE` — both the service's own refusals. The
-    // organisation is the caller's; only its id is read.
+    // Refresh expired short-lived OAuth access tokens when the channel has a
+    // valid refresh token (matching pre-publish parity). Channels without a
+    // refresh token or with a revoked/failed refresh still refuse with
+    // `ANALYTICS_CHANNEL_NEEDS_RECONNECT`, and failed platform calls refuse
+    // with `ANALYTICS_UNAVAILABLE` (strictRefusal: true).
     const metrics = (await ctx
       .service(IntegrationService)
       .checkAnalytics({ id: ctx.organizationId } as Organization, row.id, String(days), false, {
-        mayRefresh: false,
+        mayRefresh: true,
+        strictRefusal: true,
       })) as unknown as
       | PlatformMetric[]
       | null;

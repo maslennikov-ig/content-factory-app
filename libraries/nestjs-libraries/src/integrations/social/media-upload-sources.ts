@@ -11,6 +11,57 @@ import {
   spoolMediaSource,
 } from '@contentfactory/helpers/utils/media.source';
 import { getSsrfSafeDispatcher } from '@contentfactory/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { sanitizeDiagnosticTokenV110 } from './provider-error-diagnostic';
+
+async function readBoundedErrorSummary(
+  response: Response
+): Promise<{ providerErrorCode?: string }> {
+  const MAX_BYTES = 4096;
+  let text = '';
+  try {
+    if (response.body?.getReader) {
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let bytes = 0;
+      try {
+        while (bytes < MAX_BYTES) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          const slice = chunk.value.subarray(0, MAX_BYTES - bytes);
+          chunks.push(slice);
+          bytes += slice.byteLength;
+        }
+        text = Buffer.concat(chunks).toString('utf8');
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+    } else {
+      text = (await response.text()).slice(0, MAX_BYTES);
+    }
+  } catch {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(text) as {
+      data?: { fail_reason?: unknown };
+      error?: { code?: unknown };
+    };
+    const failReason = parsed?.data?.fail_reason;
+    const errorCode = parsed?.error?.code;
+    const candidate =
+      typeof failReason === 'string' && failReason.trim()
+        ? failReason
+        : typeof errorCode === 'string' &&
+          errorCode.trim() &&
+          errorCode.trim().toLowerCase() !== 'ok'
+        ? errorCode
+        : undefined;
+    const providerErrorCode = sanitizeDiagnosticTokenV110(candidate, 80);
+    return providerErrorCode ? { providerErrorCode } : {};
+  } catch {
+    return {};
+  }
+}
 
 /** Signed upload endpoints may return 204/206. Never retry an uncertain write. */
 export async function mediaUploadFetch(
@@ -26,8 +77,16 @@ export async function mediaUploadFetch(
     dispatcher: getSsrfSafeDispatcher(),
   } as RequestInit);
   if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    throw new Error('MEDIA_UPLOAD_NOT_CONFIRMED');
+    const { providerErrorCode } = await readBoundedErrorSummary(response);
+    const error = new Error('MEDIA_UPLOAD_NOT_CONFIRMED') as Error & {
+      httpStatus?: number;
+      providerErrorCode?: string;
+    };
+    error.httpStatus = response.status;
+    if (providerErrorCode) {
+      error.providerErrorCode = providerErrorCode;
+    }
+    throw error;
   }
   return response;
 }

@@ -4,6 +4,35 @@ import { ApplicationFailure } from '@temporalio/activity';
 import { readOrFetch } from '@contentfactory/helpers/utils/read.or.fetch';
 import { getSsrfSafeDispatcher } from '@contentfactory/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import sharp from 'sharp';
+import {
+  attachProviderDiagnosticMetaV110,
+  sanitizeDiagnosticTokenV110,
+} from './social/provider-error-diagnostic';
+
+function extractSafeProviderErrorCode(
+  json: string,
+  status: number
+): string | undefined {
+  try {
+    const parsed = JSON.parse(json) as {
+      data?: { fail_reason?: unknown };
+      error?: { code?: unknown };
+    };
+    const failReason = parsed?.data?.fail_reason;
+    const errorCode = parsed?.error?.code;
+    const candidate =
+      typeof failReason === 'string' && failReason.trim()
+        ? failReason
+        : typeof errorCode === 'string' &&
+          errorCode.trim() &&
+          errorCode.trim().toLowerCase() !== 'ok'
+        ? errorCode
+        : undefined;
+    const sanitized = sanitizeDiagnosticTokenV110(candidate, 80);
+    if (sanitized) return sanitized;
+  } catch {}
+  return status > 0 ? sanitizeDiagnosticTokenV110(`http_${status}`, 80) : undefined;
+}
 
 export type ValidityMedia = {
   path: string;
@@ -198,10 +227,22 @@ export abstract class SocialAbstract {
         // @ts-ignore - undici-only option, not in the lib.dom RequestInit type
         dispatcher: (options as any).dispatcher ?? getSsrfSafeDispatcher(),
       });
-    } catch {
-      throw new BadBody(identifier, '{}', '{}', safeRead
-        ? 'Не удалось получить ответ площадки. Повторите чтение позже.'
-        : 'Результат запроса не подтверждён. Проверьте площадку перед повторной отправкой.');
+    } catch (err) {
+      const timeout = err instanceof Error && err.name === 'TimeoutError';
+      throw attachProviderDiagnosticMetaV110(
+        new BadBody(
+          identifier,
+          '{}',
+          '{}',
+          safeRead
+            ? 'Не удалось получить ответ площадки. Повторите чтение позже.'
+            : 'Результат запроса не подтверждён. Проверьте площадку перед повторной отправкой.'
+        ),
+        {
+          code: 'upload_failed',
+          providerErrorCode: timeout ? 'http_timeout' : 'network_error',
+        }
+      );
     }
 
     if (request.status === 200 || request.status === 201) {
@@ -233,15 +274,37 @@ export abstract class SocialAbstract {
     if (totalRetries > 2) {
       // Include the platform's actual response body so the failure is
       // diagnosable, instead of an empty '{}'.
-      throw new BadBody(identifier, json, options.body || '{}', message);
+      const providerErrorCode = extractSafeProviderErrorCode(
+        json,
+        request.status
+      );
+      throw attachProviderDiagnosticMetaV110(
+        new BadBody(identifier, json, options.body || '{}', message),
+        providerErrorCode ? { providerErrorCode } : {}
+      );
     }
 
     const handleError = this.handleErrors(json || '{}', request.status);
+    const providerErrorCode = extractSafeProviderErrorCode(
+      json,
+      request.status
+    );
 
     // A 5xx or transport failure after a write is not evidence of rejection.
     // Repeating inside the provider would bypass the durable publication claim.
     if (!safeRead && request.status >= 500) {
-      throw new BadBody(identifier, '{}', '{}', 'Результат запроса не подтверждён. Проверьте площадку перед повторной отправкой.');
+      throw attachProviderDiagnosticMetaV110(
+        new BadBody(
+          identifier,
+          '{}',
+          '{}',
+          'Результат запроса не подтверждён. Проверьте площадку перед повторной отправкой.'
+        ),
+        {
+          code: 'upload_failed',
+          providerErrorCode: `http_${request.status}`,
+        }
+      );
     }
 
     if (
@@ -277,19 +340,25 @@ export abstract class SocialAbstract {
         (handleError?.type === 'refresh-token' || !handleError)) ||
       handleError?.type === 'refresh-token'
     ) {
-      throw new RefreshToken(
-        identifier,
-        json,
-        options.body!,
-        handleError?.value
+      throw attachProviderDiagnosticMetaV110(
+        new RefreshToken(
+          identifier,
+          json,
+          options.body!,
+          handleError?.value
+        ),
+        providerErrorCode ? { providerErrorCode } : {}
       );
     }
 
-    throw new BadBody(
-      identifier,
-      json,
-      options.body!,
-      handleError?.value || 'Unknown Error'
+    throw attachProviderDiagnosticMetaV110(
+      new BadBody(
+        identifier,
+        json,
+        options.body!,
+        handleError?.value || 'Unknown Error'
+      ),
+      providerErrorCode ? { providerErrorCode } : {}
     );
   }
 

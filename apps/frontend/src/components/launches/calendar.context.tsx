@@ -128,6 +128,8 @@ export interface Integrations {
   writingProfile?: ChannelWritingProfileV1;
   postsSummary?: { total: number; lastPostAt: string | null };
   publicUrl?: string;
+  profileUrl?: string | null;
+  handle?: string | null;
   name: string;
   originalName?: string;
   displayName?: string | null;

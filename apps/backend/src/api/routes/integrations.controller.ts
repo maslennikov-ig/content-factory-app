@@ -1,4 +1,5 @@
 import { withIntegrationDisplayName } from '@contentfactory/helpers/utils/integration-name';
+import { resolveChannelPublicProfileV1 } from '@contentfactory/nestjs-libraries/integrations/social/channel-public-profile.v1';
 import { IntegrationDisplayNameDto, CustomerNameDto } from '@contentfactory/nestjs-libraries/dtos/integrations/integration.display.name.dto';
 import {
   Body,
@@ -157,6 +158,11 @@ export class IntegrationsController {
               p.providerIdentifier,
               p.contentLanguage
             );
+          const publicProfile = resolveChannelPublicProfileV1({
+            providerIdentifier: p.providerIdentifier,
+            profile: p.profile,
+            internalId: p.internalId,
+          });
           return {
             ...withIntegrationDisplayName({ name: p.name, displayName: p.displayName }),
             id: p.id,
@@ -173,6 +179,9 @@ export class IntegrationsController {
               ? { customFields: await findIntegration.customFields() }
               : {}),
             display: p.profile,
+            handle: publicProfile.handle,
+            profileUrl: publicProfile.profileUrl,
+            ...(publicProfile.profileUrl ? { publicUrl: publicProfile.profileUrl } : {}),
             type: p.type,
             time: JSON.parse(p.postingTimes),
             changeProfilePicture: !!findIntegration?.changeProfilePicture,
@@ -191,6 +200,15 @@ export class IntegrationsController {
         })
       ),
     };
+  }
+
+  @Post('/:id/refresh-profile')
+  @CheckPolicies([AuthorizationActions.Update, Sections.ADMIN])
+  async refreshChannelProfile(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._integrationService.refreshChannelProfile(org.id, id);
   }
 
   @Post('/:id/settings')
