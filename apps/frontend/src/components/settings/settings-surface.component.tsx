@@ -8,8 +8,13 @@ import {
   TabPanel,
   Tabs,
 } from '@contentfactory/react/choice/tabs';
+import { Select } from '@contentfactory/react/form/select';
+import { useVariables } from '@contentfactory/react/helpers/variable.context';
 import { useT } from '@contentfactory/react/translation/get.transation.service.client';
-import { SuperadminMark } from '@contentfactory/frontend/components/ui/superadmin-mark';
+import {
+  SuperadminMark,
+  superadminOnlyLabel,
+} from '@contentfactory/frontend/components/ui/superadmin-mark';
 
 export type SettingsSurfaceTab = Readonly<{
   value: string;
@@ -32,8 +37,10 @@ export function SettingsSurface({
   children: ReactNode;
 }) {
   const t = useT();
+  const { language } = useVariables();
   const primaryTabs = tabs.filter((tab) => !tab.superadminOnly);
   const superadminTabs = tabs.filter((tab) => tab.superadminOnly);
+  const activeTab = tabs.find((tab) => tab.value === value);
   const renderTab = (tab: SettingsSurfaceTab) => (
     <Tab
       key={tab.value}
@@ -58,12 +65,46 @@ export function SettingsSurface({
       >
         <nav
           aria-label={t('settings', 'Settings')}
-          className="flex w-full shrink-0 flex-col border-b border-cf-border bg-cf-surface p-[16px] md:w-[240px] md:border-b-0 md:border-e"
+          className="flex w-full shrink-0 flex-col border-b border-cf-border bg-cf-surface px-[16px] py-[12px] md:w-[240px] md:border-b-0 md:border-e md:p-[16px]"
         >
+          <div
+            data-settings-mobile-nav="true"
+            className="flex items-center gap-[8px] md:hidden"
+          >
+            <Select
+              standalone
+              aria-label={t('settings_sections', 'Settings sections')}
+              value={value}
+              onChange={(event) => onChange(event.target.value)}
+              className="min-w-0 flex-1"
+            >
+              {!activeTab ? (
+                <option value={value} disabled>
+                  {value}
+                </option>
+              ) : null}
+              {primaryTabs.map((tab) => (
+                <option key={tab.value} value={tab.value}>
+                  {tab.label}
+                </option>
+              ))}
+              {superadminTabs.length > 0 ? (
+                <optgroup label={superadminOnlyLabel(language)}>
+                  {superadminTabs.map((tab) => (
+                    <option key={tab.value} value={tab.value}>
+                      {tab.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+            </Select>
+            {activeTab?.superadminOnly ? <SuperadminMark /> : null}
+          </div>
+
           <TabList
             orientation="vertical"
             aria-label={t('settings_sections', 'Settings sections')}
-            className="flex flex-1 flex-col gap-[4px]"
+            className="hidden flex-1 flex-col gap-[4px] md:flex"
           >
             {primaryTabs.map(renderTab)}
             {superadminTabs.length > 0 && (
@@ -76,13 +117,20 @@ export function SettingsSurface({
               </>
             )}
           </TabList>
-          {navigationFooter}
+          {navigationFooter ? (
+            <div className="hidden md:block">{navigationFooter}</div>
+          ) : null}
         </nav>
         <TabPanel
           value={value}
           className="flex min-w-0 flex-1 flex-col gap-[16px] overflow-auto bg-cf-canvas cf-page-pad"
         >
           {children}
+          {navigationFooter ? (
+            <div className="border-t border-cf-border pt-[8px] md:hidden">
+              {navigationFooter}
+            </div>
+          ) : null}
         </TabPanel>
       </div>
     </Tabs>

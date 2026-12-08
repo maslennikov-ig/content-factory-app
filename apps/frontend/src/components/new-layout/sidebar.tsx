@@ -192,7 +192,11 @@ export const Sidebar: FC<{
         <div
           className={clsx(
             'cf-brand h-[64px] flex items-center shrink-0',
-            isCollapsed ? 'justify-center px-0' : 'px-[16px]'
+            isCollapsed
+              ? 'justify-center px-0'
+              : isDrawer
+              ? 'justify-between gap-[8px] px-[16px]'
+              : 'px-[16px]'
           )}
         >
           <Link
@@ -202,44 +206,76 @@ export const Sidebar: FC<{
           >
             <Wordmark size="sm" markOnly={isCollapsed} />
           </Link>
+          {isDrawer && (
+            <Button
+              type="button"
+              iconOnly
+              density="dense"
+              variant="navigation"
+              aria-label={t('close_navigation', 'Close navigation')}
+              title={t('close_navigation', 'Close navigation')}
+              onClick={onCloseMobile}
+              className="shrink-0"
+            >
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              >
+                <path d="M3 3l10 10M13 3L3 13" />
+              </svg>
+            </Button>
+          )}
         </div>
 
         <nav
           aria-label={t('primary_navigation', 'Primary navigation')}
           className="flex-1 min-h-0 overflow-y-auto px-[12px] pb-[12px] flex flex-col gap-[20px]"
         >
-          {groups.map((group) => (
-            <Group
-              key={group.expandable ? `${group.label}:${pathname}` : group.label}
-              label={group.label}
-              collapsed={isCollapsed}
-              expandable={group.expandable}
-              defaultOpen={group.items.some(({ path }) => {
-                const route = path.split('?')[0];
-                return pathname === route || pathname.startsWith(`${route}/`);
-              })}
-            >
-              {group.items.map((item) => (
-                item.path === '/agents' ? <AssistantMenuItem
-                  key={item.path}
-                  label={item.name}
-                  icon={item.icon}
-                  collapsed={isCollapsed}
-                  onNavigate={isDrawer ? onCloseMobile : undefined}
-                /> : <MenuItem
-                  key={item.name}
-                  path={item.path}
-                  label={item.name}
-                  icon={item.icon}
-                  step={item.step}
-                  superadminOnly={item.superadminOnly}
-                  onClick={item.onClick}
-                  collapsed={isCollapsed}
-                  onNavigate={isDrawer ? onCloseMobile : undefined}
-                />
-              ))}
-            </Group>
-          ))}
+          {groups.map((group) => {
+            const hasCurrentRoute = group.items.some(({ path }) => {
+              const route = path.split('?')[0];
+              return pathname === route || pathname.startsWith(`${route}/`);
+            });
+            return (
+              <Group
+                key={
+                  group.expandable && hasCurrentRoute
+                    ? `${group.label}:${pathname}`
+                    : group.label
+                }
+                label={group.label}
+                collapsed={isCollapsed}
+                expandable={group.expandable}
+                defaultOpen={true}
+              >
+                {group.items.map((item) => (
+                  item.path === '/agents' ? <AssistantMenuItem
+                    key={item.path}
+                    label={item.name}
+                    icon={item.icon}
+                    collapsed={isCollapsed}
+                    onNavigate={isDrawer ? onCloseMobile : undefined}
+                  /> : <MenuItem
+                    key={item.name}
+                    path={item.path}
+                    label={item.name}
+                    icon={item.icon}
+                    step={item.step}
+                    superadminOnly={item.superadminOnly}
+                    onClick={item.onClick}
+                    collapsed={isCollapsed}
+                    onNavigate={isDrawer ? onCloseMobile : undefined}
+                  />
+                ))}
+              </Group>
+            );
+          })}
         </nav>
 
         <div
@@ -408,22 +444,21 @@ export const Sidebar: FC<{
       </div>
 
       {mobileOpen && (
-        <div className="md:hidden fixed inset-0 z-[900] flex">
+        <div
+          data-mobile-nav-backdrop="true"
+          onClick={onCloseMobile}
+          style={{ background: 'var(--cf-backdrop)' }}
+          className="md:hidden fixed inset-0 z-[900] flex"
+        >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('primary_navigation', 'Primary navigation')}
+            onClick={(event) => event.stopPropagation()}
+            className="h-full"
           >
             {content(true)}
           </div>
-          <Button
-            variant="quiet"
-            aria-label={t('close_navigation', 'Close navigation')}
-            onClick={onCloseMobile}
-            layout="content"
-            className="flex-1 px-0 rounded-none"
-            style={{ background: 'var(--cf-backdrop)' }}
-          />
         </div>
       )}
     </>

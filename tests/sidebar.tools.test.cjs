@@ -15,7 +15,14 @@ const mocks = {
   'react-use-cookie': { __esModule: true, default: () => [collapsed, () => {}] },
   '@contentfactory/frontend/components/layout/user.context': { useUser: () => ({ name: 'Local', email: 'local@example.invalid' }) },
   '@contentfactory/react/helpers/variable.context': { useVariables: () => ({ language: 'ru', billingEnabled: false }) },
-  '@contentfactory/react/translation/get.transation.service.client': { useT: () => (key, fallback) => key === 'assistant_sections' ? 'Инструменты' : fallback },
+  '@contentfactory/react/translation/get.transation.service.client': {
+    useT: () => (key, fallback) =>
+      key === 'assistant_sections'
+        ? 'Инструменты'
+        : key === 'close_navigation'
+        ? 'Закрыть навигацию'
+        : fallback,
+  },
   '@contentfactory/frontend/components/layout/top.menu': {
     filterMenu: (items) => items,
     useMenuItem: () => ({ assistantMenu: [], workMenu, secondaryMenu: [], adminMenu: [] }),
@@ -28,44 +35,80 @@ const { Sidebar } = loadWithMocks('apps/frontend/src/components/new-layout/sideb
 const draw = (props = {}) => render(h(Sidebar, { mobileOpen: false, onCloseMobile: () => {}, ...props }));
 beforeEach(() => {
   pathname = '/agents/current'; collapsed = 'open';
-  workMenu = [{ name: 'Контент', path: '/content', icon: null }, { name: 'Каналы', path: '/channels', icon: null }];
+  workMenu = [
+    { name: 'Контент', path: '/content', icon: null },
+    { name: 'Каналы', path: '/channels', icon: null },
+    { name: 'Результаты', path: '/analytics', icon: null },
+  ];
 });
 afterEach(cleanup);
 
-test('chat starts with work links hidden behind one named disclosure; reopening keeps their destinations', () => {
-  const view = draw();
-  const toggle = view.getByRole('button', { name: 'Инструменты' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(view.queryByRole('link', { name: 'Контент' })).toBeNull();
-  const region = document.getElementById(toggle.getAttribute('aria-controls'));
-  expect(region.hidden).toBe(true);
-  fireEvent.click(toggle);
-  expect(view.getByRole('link', { name: 'Контент' }).getAttribute('href')).toBe('/content');
-  expect(view.getByRole('link', { name: 'Каналы' }).getAttribute('href')).toBe('/channels');
-  fireEvent.click(toggle);
-  expect(region.hidden).toBe(true);
-});
-
-test.each(['/content', '/content/pieces/item', '/channels'])('an active work route %s reveals the current location and can still collapse', (route) => {
-  pathname = route;
+test('chat starts with primary work links (including Results/analytics) visible by default and still collapsible across chat switches', () => {
   const view = draw();
   const toggle = view.getByRole('button', { name: 'Инструменты' });
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  expect(view.getByRole('link', { name: route.startsWith('/content') ? 'Контент' : 'Каналы' }).getAttribute('aria-current')).toBe('page');
+  expect(view.getByRole('link', { name: 'Контент' }).getAttribute('href')).toBe('/content');
+  expect(view.getByRole('link', { name: 'Каналы' }).getAttribute('href')).toBe('/channels');
+  expect(view.getByRole('link', { name: 'Результаты' }).getAttribute('href')).toBe('/analytics');
+
+  const region = document.getElementById(toggle.getAttribute('aria-controls'));
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  pathname = '/agents/current';
+  expect(region.hidden).toBe(true);
+
+  // Switching between chat threads preserves the user's manual collapse choice.
+  pathname = '/agents/another-thread';
   view.rerender(h(Sidebar, { mobileOpen: false, onCloseMobile: () => {} }));
   expect(view.getByRole('button', { name: 'Инструменты' }).getAttribute('aria-expanded')).toBe('false');
 });
 
-test('the phone drawer has its own disclosure and links keep closing the drawer', () => {
+test.each([
+  ['/content', 'Контент'],
+  ['/content/pieces/item', 'Контент'],
+  ['/channels', 'Каналы'],
+  ['/analytics', 'Результаты'],
+])('navigating to an active work route %s reopens the group and marks aria-current', (route, label) => {
+  const view = draw();
+  fireEvent.click(view.getByRole('button', { name: 'Инструменты' }));
+  expect(view.getByRole('button', { name: 'Инструменты' }).getAttribute('aria-expanded')).toBe('false');
+
+  pathname = route;
+  view.rerender(h(Sidebar, { mobileOpen: false, onCloseMobile: () => {} }));
+  const toggle = view.getByRole('button', { name: 'Инструменты' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(view.getByRole('link', { name: label }).getAttribute('aria-current')).toBe('page');
+});
+
+test('the phone drawer exposes visible work links, an explicit close button, full backdrop click dismissal, and Escape dismissal', () => {
   const onCloseMobile = jest.fn();
   const view = draw({ mobileOpen: true, onCloseMobile });
-  const drawer = within(view.getByRole('dialog'));
-  fireEvent.click(drawer.getByRole('button', { name: 'Инструменты' }));
-  fireEvent.click(drawer.getByRole('link', { name: 'Каналы' }));
+  const dialog = view.getByRole('dialog');
+  const drawer = within(dialog);
+
+  // Analytics / Results is immediately discoverable without opening an accordion first.
+  expect(drawer.getByRole('link', { name: 'Результаты' }).getAttribute('href')).toBe('/analytics');
+
+  // Clicking inside the dialog body itself does not dismiss the drawer.
+  fireEvent.click(dialog);
+  expect(onCloseMobile).toHaveBeenCalledTimes(0);
+
+  // Explicit close button in the drawer header closes the drawer.
+  fireEvent.click(drawer.getByRole('button', { name: 'Закрыть навигацию' }));
   expect(onCloseMobile).toHaveBeenCalledTimes(1);
+
+  // Clicking outside on the full-viewport backdrop closes the drawer.
+  const backdrop = document.querySelector('[data-mobile-nav-backdrop="true"]');
+  expect(backdrop).not.toBeNull();
+  fireEvent.click(backdrop);
+  expect(onCloseMobile).toHaveBeenCalledTimes(2);
+
+  // Escape key closes the drawer.
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(onCloseMobile).toHaveBeenCalledTimes(3);
+
+  // Selecting a navigation link closes the drawer.
+  fireEvent.click(drawer.getByRole('link', { name: 'Результаты' }));
+  expect(onCloseMobile).toHaveBeenCalledTimes(4);
 });
 
 test('the icon rail retains direct named work links without an unusable disclosure', () => {

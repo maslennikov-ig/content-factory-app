@@ -292,7 +292,7 @@ export function AgentThreadList({ threadId, language, words, onOpen, sidebar = f
       {words.failed}<Button type="button" variant={quiet} density="dense" onClick={() => void threads.mutate()}>{words.retry}</Button>
     </div> : null}
     {!list.length && !threads.isLoading && !threads.error ? <p className="cf-body-sm">{words.empty}</p> : null}
-    <ul className={`flex min-w-0 flex-col gap-[4px] overflow-y-auto ${sidebar ? 'max-h-[40dvh]' : 'max-h-[min(50dvh,360px)]'}`}>
+    <ul className={`flex min-w-0 flex-col gap-[4px] overflow-y-auto ${sidebar ? 'max-h-[24dvh]' : 'max-h-[min(50dvh,360px)]'}`}>
       {list.map((thread) => <li key={thread.id} className="min-w-0">
         <ButtonLink prefetch={false} href={`/agents/${encodeURIComponent(thread.id)}`} variant={thread.id === threadId ? sidebar ? 'navigation-current' : 'secondary' : quiet} density="dense" aria-current={thread.id === threadId ? 'page' : undefined}
           title={thread.title ?? words.untitled}

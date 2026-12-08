@@ -36,7 +36,50 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `82ebc28fcddb`
+## Current release `356533fac0b8`
+
+The production container started on 8 December 2026 at 15:32:38 UTC. It serves
+public commit `356533fac0b8b341a2f6ade4ec6a0a4430e6f9bc` from private
+`da2f940019ee31ed1a8eb93aacd2345bc91f5546` (PRs `#1319`, `#1320`, `#1321`,
+and `#1322`), under registry digest
+`sha256:b7fe09a4239ea9f509540bf527f48835b8d1c7bf3edf3a2829e63e008ec76292`.
+This release fixes Google OAuth sign-in and Settings account-linking through the
+single registered `/integrations/social/youtube` callback (updating `proxy.ts`
+to match browser-bound `oauth_state` cookies instead of legacy `state=login`,
+isolating `login` vs `link` state purposes via `GET /auth/google/state` and
+`identity-link-return.ts`, and preserving in-place `Register` retry) alongside
+Results dashboard Kutt SSRF/SetNull FK hardening and `ResultsInspector` shared
+`Button` cleanup.
+
+The hosted Build passed on attempt 1 across 16,976 Jest tests in 966 suites
+(29 skipped suites, 331 skipped tests), 374 Node tests (`# fail 0`), Python
+checks, Docker proofs, and the +400-day calendar run. CodeQL passed on the same
+commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48084734482)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48084734666).
+
+Before container switch, a verified custom-format PostgreSQL backup was recorded
+at `/var/backups/content-factory-next/postgres/20261208T153202Z-pre-356533fac0b8-product-only`
+(`3,798,936` bytes, `896` readable TOC entries, `SHA256SUMS` verified), and a
+guarded single-transaction update (`validate-prisma-migration-sql.cjs`, 5
+statements, SQL SHA-256
+`61cb3b1f7125ed0f1a1d177f2425d2cc525ebb05eb24d1a8299326d770c20fe8`) updated the
+`ON DELETE SET NULL` foreign keys on `AnalyticsTrackedPost` and
+`AnalyticsTrackedLink` and added `AnalyticsTrackedPost_organizationId_postId_key`.
+`check-postgres-role-isolation.sh` passed and `schema-preflight.sh` returned
+`sqlLines: 0` both before and after switching. All three PM2 processes
+(`backend`, `orchestrator`, `frontend`) are online with zero restarts, worker
+readiness returned `{"status":"ok"}`, `/api/`, `/auth/login`,
+`/api/public/source`, `/api/public/source/version` (`356533fac0b8`), and live
+Google OAuth sign-in and Settings link callbacks passed verification, and the
+served AGPL source archive matched SHA-256
+`fb8705c9a7b04815cf95e662a9e8b62399771c80faa1a125bbecebd4a4d0ef96`
+(`16,899,375` bytes). `retain-host-artifacts.sh` removed `c2fa92edbce6` and kept
+`82ebc28fcddb`
+(`sha256:afdc510c8abc61b8b385e1130dfc7a3c240dae35d51976209c60285fa62d49fb`)
+as the rollback target.
+
+## Previous release `82ebc28fcddb`
 
 The production container started on 8 December 2026 at 13:13:51 UTC. It serves
 public commit `82ebc28fcddbeeb9667b23466153e7165580a457` from private
