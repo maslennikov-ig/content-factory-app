@@ -94,6 +94,9 @@ export const CONDUCTOR_SUBAGENT_CAPABILITY_IDS: Readonly<
     'texts.related',
     'analytics.production',
     'analytics.channel',
+    'analytics.overview',
+    'analytics.posts',
+    'analytics.insights',
   ],
   writing: [
     'workspace.snapshot',

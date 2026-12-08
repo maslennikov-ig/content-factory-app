@@ -5,10 +5,12 @@ import {
   HttpException,
   Inject,
   Logger,
+  Optional,
   Param,
   Post,
   UseFilters,
 } from '@nestjs/common';
+import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
 import { ioRedis } from '@contentfactory/nestjs-libraries/redis/redis.service';
 import { ConnectIntegrationDto } from '@contentfactory/nestjs-libraries/dtos/integrations/connect.integration.dto';
 import { IntegrationManager } from '@contentfactory/nestjs-libraries/integrations/integration.manager';
@@ -48,7 +50,9 @@ export class NoAuthIntegrationsController {
     private _organizationService: OrganizationService,
     private _productEventsService: ProductEventsService,
     @Inject(PUBLIC_GROWTH_SERVICE)
-    private _publicGrowthService: PublicGrowthRecorder
+    private _publicGrowthService: PublicGrowthRecorder,
+    @Optional()
+    private _resultsSyncService?: ResultsSyncService
   ) {}
 
   private readonly _logger = new Logger(NoAuthIntegrationsController.name);
@@ -75,6 +79,9 @@ export class NoAuthIntegrationsController {
     organizationId: string,
     integrationId: string
   ) {
+    this._resultsSyncService
+      ?.triggerInitialChannelBackfill(organizationId, integrationId)
+      .catch((): undefined => undefined);
     try {
       // Reading Redis belongs inside the guard too: in `saveProviderPage` this
       // runs after the channel is already saved, so an unreachable Redis would

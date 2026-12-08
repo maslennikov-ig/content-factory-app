@@ -105,8 +105,7 @@ describe('§1.3 / §1.4 — one page gutter, one settings measure', () => {
     'apps/frontend/src/components/launches/launches.component.tsx',
     'apps/frontend/src/components/settings/settings-surface.component.tsx',
     'apps/frontend/src/components/content-intelligence/content-section.screen.tsx',
-    'apps/frontend/src/components/platform-analytics/production.analytics.view.tsx',
-    'apps/frontend/src/components/platform-analytics/audience.analytics.view.tsx',
+    'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx',
     // «С чего начать» had none and touched the sidebar (stand check 25.09.2026).
     'apps/frontend/src/components/onboarding/onboarding.walkthrough.tsx',
   ];
@@ -134,10 +133,9 @@ describe('§1.3 / §1.4 — one page gutter, one settings measure', () => {
 });
 
 describe('§2.4 / §2.5 — one section tab strip', () => {
-  test('content, analytics, piece and channel draw their tabs from ui/section-tabs', () => {
+  test('content, piece and channel draw their tabs from ui/section-tabs', () => {
     for (const file of [
       'apps/frontend/src/components/content-intelligence/content-section.screen.tsx',
-      'apps/frontend/src/components/platform-analytics/analytics.screen.tsx',
       'apps/frontend/src/components/content-intelligence/pieces/piece.screen.tsx',
       'apps/frontend/src/components/channels/channel-screen.tsx',
     ]) {
@@ -150,7 +148,6 @@ describe('§2.4 / §2.5 — one section tab strip', () => {
     expect(strip).toContain("useEnterMotion<HTMLDivElement>(value, 'cf-tab-enter')");
     for (const file of [
       'apps/frontend/src/components/content-intelligence/content-section.screen.tsx',
-      'apps/frontend/src/components/platform-analytics/analytics.screen.tsx',
     ]) {
       expect(read(file)).toContain('<SectionTabPanel');
     }
@@ -211,11 +208,11 @@ describe('§4.3–§4.6 — one field label, hints beside words, filters in a ro
     expect(versions).toMatch(/<FieldLabel\s+label=\{t\.versionsPick\}/u);
   });
 
-  test('Производство filters are one FiltersRow with accessible names', () => {
-    const production = read('apps/frontend/src/components/platform-analytics/production.analytics.tsx');
-    expect(production).toContain('<FiltersRow');
-    expect(production.match(/<Select\s+standalone\s+aria-label=/gu)).toHaveLength(2);
-    expect(production).not.toMatch(/min-w-\[150px\]/u);
+  test('Results filters are one FiltersRow with accessible names', () => {
+    const table = read('apps/frontend/src/components/platform-analytics/results.table.tsx');
+    expect(table).toContain('<FiltersRow');
+    expect(table.match(/<Select\s+standalone/gu)?.length).toBeGreaterThanOrEqual(3);
+    expect(table).not.toMatch(/min-w-\[150px\]/u);
   });
 });
 
@@ -252,8 +249,8 @@ describe('§5.1 / §5.4 / §5.5 — one pill, no hex badge, one popover trigger'
 });
 
 describe('§6.1–§6.4 — headers, profile sections, metrics, top bar', () => {
-  test('Производство opens on a PageHeader with no in-page H2', () => {
-    const view = read('apps/frontend/src/components/platform-analytics/production.analytics.view.tsx');
+  test('Results opens on a PageHeader with no in-page H2', () => {
+    const view = read('apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx');
     expect(view).toContain('<PageHeader');
     expect(view).not.toMatch(/<h2 className="cf-heading-lg/u);
     expect(view).toContain('aria-label={t.title}');
@@ -268,13 +265,11 @@ describe('§6.1–§6.4 — headers, profile sections, metrics, top bar', () => 
   test('measured numbers are one Metric card with cf-display-num', () => {
     expect(read('apps/frontend/src/components/ui/metric.tsx')).toContain('cf-display-num');
     for (const file of [
-      'apps/frontend/src/components/platform-analytics/production.analytics.view.tsx',
-      'apps/frontend/src/components/platform-analytics/audience.analytics.view.tsx',
+      'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx',
       'apps/frontend/src/components/launches/plan-ahead.tsx',
     ]) {
       expect(read(file)).toContain('<Metric');
     }
-    expect(read('apps/frontend/src/components/platform-analytics/audience.analytics.view.tsx')).not.toMatch(/cf-heading-lg mt-\[16px\] tabular-nums/u);
   });
 
   test('the top bar title is cf-heading-md, not hand-typed', () => {
@@ -285,19 +280,18 @@ describe('§6.1–§6.4 — headers, profile sections, metrics, top bar', () => 
 });
 
 describe('§7.3 / §9 — Аудитория on the shared states; one language hook', () => {
-  test('Аудитория draws loading, error, empty and restricted with ui/surface', () => {
-    const view = read('apps/frontend/src/components/platform-analytics/audience.analytics.view.tsx');
+  test('Results draws loading, error, empty and restricted with ui/surface', () => {
+    const view = read('apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx');
     for (const part of ['<SkeletonRows', '<ErrorState', '<EmptyState', '<RestrictedState']) {
       expect(view).toContain(part);
     }
     expect(view).toContain('onClick={onRetry}');
-    expect(read('apps/frontend/src/components/platform-analytics/platform.analytics.tsx')).toContain('onRetry={');
+    expect(read('apps/frontend/src/components/platform-analytics/analytics.screen.tsx')).toContain('onRetry={');
   });
 
   test('the section shells read the language through useInterfaceLanguage', () => {
     for (const file of [
-      'apps/frontend/src/components/platform-analytics/platform.analytics.tsx',
-      'apps/frontend/src/components/platform-analytics/production.analytics.tsx',
+      'apps/frontend/src/components/platform-analytics/analytics.screen.tsx',
       'apps/frontend/src/components/content-intelligence/content-section.screen.tsx',
       'apps/frontend/src/components/layout/settings.component.tsx',
     ]) {

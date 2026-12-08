@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "total": 618,
+  "total": 603,
   "metric": {
     "sourceRoots": [
       "apps/frontend/src",
@@ -31,7 +31,7 @@
   },
   "sections": {
     "apps/frontend/src": {
-      "total": 592,
+      "total": 577,
       "allowances": {
         "apps/frontend/src/app/(app)/auth/login-required/page.tsx": {
           "text-4xl": 1
@@ -419,18 +419,6 @@
           "font-bold": 3,
           "font-normal": 1,
           "text-[11px]": 1
-        },
-        "apps/frontend/src/components/platform-analytics/render.analytics.tsx": {
-          "font-medium": 3,
-          "font-semibold": 2,
-          "leading-[42px]": 1,
-          "leading-[56px]": 1,
-          "text-[13px]": 1,
-          "text-[14px]": 1,
-          "text-[15px]": 2,
-          "text-[36px]": 1,
-          "text-[48px]": 1,
-          "tracking-tight": 2
         },
         "apps/frontend/src/components/plugs/plug.tsx": {
           "text-[12px]": 1,

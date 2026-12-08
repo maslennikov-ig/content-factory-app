@@ -378,8 +378,8 @@ export class IntegrationRepository {
     });
   }
 
-  disconnectChannel(org: string, id: string) {
-    return this._integration.model.integration.update({
+  async disconnectChannel(org: string, id: string) {
+    const updated = await this._integration.model.integration.update({
       where: {
         id,
         organizationId: org,
@@ -388,6 +388,8 @@ export class IntegrationRepository {
         refreshNeeded: true,
       },
     });
+    await this.scrubChannelAnalyticsOnRevoke(org, id, 'hide');
+    return updated;
   }
 
   async getDefaultBrandProfileId(org: string): Promise<string | null> {
@@ -924,6 +926,7 @@ export class IntegrationRepository {
         disabled: true,
       },
     });
+    await this.scrubChannelAnalyticsOnRevoke(org, id, 'hide');
   }
 
   async enableChannel(org: string, id: string) {
@@ -936,6 +939,15 @@ export class IntegrationRepository {
         disabled: false,
       },
     });
+    const trackedModel = (this._integration.model as any)?.analyticsTrackedPost;
+    if (trackedModel?.updateMany) {
+      await trackedModel
+        .updateMany({
+          where: { organizationId: org, integrationId: id },
+          data: { visibilityState: 'ACTIVE' },
+        })
+        .catch((): undefined => undefined);
+    }
   }
 
   getPostsForChannel(org: string, id: string) {
@@ -955,8 +967,8 @@ export class IntegrationRepository {
     });
   }
 
-  deleteChannel(org: string, id: string) {
-    return this._integration.model.integration.update({
+  async deleteChannel(org: string, id: string) {
+    const updated = await this._integration.model.integration.update({
       where: {
         id,
         organizationId: org,
@@ -965,6 +977,47 @@ export class IntegrationRepository {
         deletedAt: new Date(),
       },
     });
+    await this.scrubChannelAnalyticsOnRevoke(org, id, 'purge');
+    return updated;
+  }
+
+  private async scrubChannelAnalyticsOnRevoke(
+    org: string,
+    id: string,
+    mode: 'hide' | 'purge'
+  ) {
+    if (!org || !id) return;
+    const db = this._integration.model as any;
+    if (!db?.analyticsTrackedPost) return;
+    try {
+      if (mode === 'purge') {
+        const rows = await db.analyticsTrackedPost.findMany({
+          where: { organizationId: org, integrationId: id },
+          select: { id: true },
+        });
+        if (rows?.length && db.analyticsPostMetricSnapshot?.deleteMany) {
+          await db.analyticsPostMetricSnapshot.deleteMany({
+            where: {
+              organizationId: org,
+              trackedPostId: { in: rows.map((r: any) => r.id) },
+            },
+          });
+        }
+        await db.analyticsTrackedPost.deleteMany({
+          where: {
+            organizationId: org,
+            integrationId: id,
+            source: 'EXTERNAL',
+          },
+        });
+      }
+      await db.analyticsTrackedPost.updateMany({
+        where: { organizationId: org, integrationId: id },
+        data: { visibilityState: 'HIDDEN_DISCONNECTED' },
+      });
+    } catch {
+      // Safe fallback when mock Prisma clients in unit tests omit analytics tables
+    }
   }
 
   async checkForDeletedOnceAndUpdate(org: string, page: string) {

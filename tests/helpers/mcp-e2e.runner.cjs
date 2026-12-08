@@ -102,7 +102,41 @@ const telegramChannel = {
 };
 const publications = new Map();
 const publicationWrites = [];
+const releaseBindings = [];
 const fakes = [
+  {
+    provide: token('@contentfactory/nestjs-libraries/analytics-results/results-dashboard.service', 'ResultsDashboardService'),
+    useValue: {
+      getOverview: async (organizationId, query) => ({
+        period: { days: query?.days ?? 30, from: '2026-08-29T00:00:00.000Z', to: '2026-09-27T10:00:00.000Z' },
+        totals: {
+          viewsOrReach: organizationId === 'org-1' ? 12400 : 0,
+          engagements: 610,
+          linkClicks: 88,
+          followersTotal: 3400,
+          followersDelta: 45,
+          publishedPosts: 6,
+          aboveNormPosts: 2,
+          aboveNormShare: 0.333,
+        },
+        daily: [],
+        channels: [],
+        health: { requiresAttention: false, failedPostsCount: 0, failureReasons: [], reconnectChannels: [], disabledChannels: [] },
+      }),
+      getPosts: async () => ({ posts: [], facets: { platforms: [], formats: [], tags: [], channels: [] } }),
+      getReleases: async () => ({ releases: [], suggestions: [] }),
+      getInsights: async () => ({ formats: [], tags: [], evergreen: { minAgeDays: 60, maxAgeDays: 90, provenHits: [], highEngagementLowReach: [] } }),
+    },
+  },
+  {
+    provide: token('@contentfactory/nestjs-libraries/analytics-results/results-sync.service', 'ResultsSyncService'),
+    useValue: {
+      bindPublishedPostRelease: async (params) => {
+        releaseBindings.push(params);
+        return { releaseGroupId: `rel-${params.releaseKey || params.pieceId}` };
+      },
+    },
+  },
   {
     provide: token('@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service', 'IntegrationService'),
     useValue: {
@@ -497,10 +531,12 @@ class Assistant {
       format: 'caption',
       html: '<p>Universal draft caption</p>',
       mediaIds: [telegramCover.id],
+      releaseKey: 'launch-2026-q4-ep1',
     };
     const draft = await call('post_publish_ready', draftReq);
     const status = await call('post_publication_status', { requestId: draftReq.requestId });
-    return { draft, status };
+    const overview = await call('analytics_overview', { days: 30 });
+    return { draft, status, overview, releaseBindings: [...releaseBindings] };
   });
 
   await step('demotion', async () => {

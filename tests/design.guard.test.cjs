@@ -399,7 +399,6 @@ const HEX_ALLOWED = [
   'apps/frontend/src/components/new-launch/select.current.tsx',
   'apps/frontend/src/components/new-layout/billing.after.tsx',
   'apps/frontend/src/components/notifications/notification.component.tsx',
-  'apps/frontend/src/components/platform-analytics/render.analytics.tsx',
   'apps/frontend/src/components/third-parties/third-party.component.tsx',
   // Vendored icon sets, shipped with their own fixed colours.
   'apps/frontend/src/components/ui/check.icon.component.tsx',

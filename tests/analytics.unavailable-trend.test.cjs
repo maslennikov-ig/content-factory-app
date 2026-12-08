@@ -1,68 +1,66 @@
+'use strict';
+
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { loadTypeScriptModule } = require('./helpers/load-ts-module.cjs');
+const { loadTypeScriptModule } = require('./helpers/load-tsx.cjs');
 
-function renderTrend(percentageChange) {
-  const { RenderAnalytics } = loadTypeScriptModule(
-    'apps/frontend/src/components/platform-analytics/render.analytics.tsx',
-    {
-      react: {
-        ...React,
-        useState: () => [false, () => {}],
-        useMemo: (fn) => fn(),
-        useCallback: (fn) => fn,
-      },
-      swr: {
-        __esModule: true,
-        default: () => ({
-          data: [
-            {
-              label: 'Views',
-              percentageChange,
-              data: [{ total: 10, date: '2026-10-01' }],
-            },
-          ],
-        }),
-      },
-      '@contentfactory/helpers/utils/custom.fetch': {
-        useFetch: () => () => {},
-      },
-      '@contentfactory/frontend/components/analytics/chart-social': {
-        ChartSocial: () => null,
-      },
-      '@contentfactory/frontend/components/layout/loading': {
-        LoadingComponent: () => null,
-      },
-      '@contentfactory/react/translation/get.transation.service.client': {
-        useT: () => (_, fallback) => fallback,
-      },
-      '@contentfactory/react/form/button': { Button: () => null },
-      '@contentfactory/frontend/components/layout/user.context': {
-        useUser: () => ({ role: 'USER' }),
-      },
-      '@contentfactory/nestjs-libraries/user/organization.roles': {
-        isOrganizationAdmin: () => false,
-      },
-    }
-  );
+const {
+  formatMetricNumber,
+  formatPercentValue,
+  formatRatioMultiplier,
+  formatSignedDelta,
+} = loadTypeScriptModule(
+  'apps/frontend/src/components/platform-analytics/results.model.ts'
+);
+const { ResultsDashboardView } = loadTypeScriptModule(
+  'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx'
+);
+const { scene } = loadTypeScriptModule(
+  'apps/frontend/src/components/interface-review/analytics-billing/production-analytics.scene.tsx'
+);
+
+function renderResultsWithShare(aboveNormShare, followersDelta) {
   return renderToStaticMarkup(
-    React.createElement(RenderAnalytics, {
-      integration: { id: 'inert' },
-      date: 7,
+    React.createElement(ResultsDashboardView, {
+      state: 'default',
+      locale: 'en',
+      days: 30,
+      overview: {
+        ...scene.fixture.overview,
+        totals: {
+          ...scene.fixture.overview.totals,
+          aboveNormShare,
+          followersDelta,
+        },
+      },
+      posts: [],
+      releases: [],
+      insights: null,
     })
   );
 }
 
 test.each([null, undefined, NaN, Infinity])(
-  'unavailable trend %p does not render a numeric indicator',
+  'unavailable trend or ratio %p never renders NaN or a fake numeric percentage',
   (value) => {
-    const html = renderTrend(value);
-    expect(html).toContain('Views');
-    expect(html).not.toContain('%');
+    expect(formatMetricNumber(value, 'en')).toBe('—');
+    expect(formatPercentValue(value)).toBe('—');
+    expect(formatRatioMultiplier(value)).toBeNull();
+    expect(formatSignedDelta(value, 'en')).toBeNull();
+
+    const html = renderResultsWithShare(value, value);
+    expect(html).toContain('Views and reach');
+    expect(html).toContain('Above channel norm');
     expect(html).not.toContain('NaN');
+    expect(html).not.toContain('Infinity');
+    expect(html).not.toMatch(/\d+\.\d+%/);
   }
 );
 
-test('an observed finite trend is still displayed', () => {
-  expect(renderTrend(20)).toContain('20.0%');
+test('an observed finite share and delta are still displayed cleanly', () => {
+  expect(formatPercentValue(0.2)).toBe('20.0%');
+  expect(formatSignedDelta(20, 'en')).toBe('+20');
+  const html = renderResultsWithShare(0.2, 20);
+  expect(html).toContain('20.0%');
+  expect(html).toContain('(+20)');
 });

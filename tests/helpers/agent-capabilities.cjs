@@ -106,6 +106,10 @@ const SERVICE_MODULES = {
     'ElevenLabsService',
   '@contentfactory/nestjs-libraries/elevenlabs/elevenlabs-reel-narration.service':
     'ElevenLabsReelNarrationService',
+  '@contentfactory/nestjs-libraries/analytics-results/results-dashboard.service':
+    'ResultsDashboardService',
+  '@contentfactory/nestjs-libraries/analytics-results/results-sync.service':
+    'ResultsSyncService',
 };
 const services = Object.fromEntries(
   Object.entries(SERVICE_MODULES).map(([request, name]) => [
@@ -1370,6 +1374,166 @@ const factFixtures = () => {
       },
     },
     'analytics.channel': { input: { channelId: 'c1' }, services: { IntegrationService: integrations } },
+    'analytics.overview': {
+      input: { days: 30 },
+      services: {
+        ResultsDashboardService: {
+          getOverview: async (organizationId) => {
+            if (organizationId !== 'org-1') throw new Error('not found');
+            return {
+              period: { days: 30, from: '2026-08-29T00:00:00.000Z', to: '2026-09-27T10:00:00.000Z' },
+              totals: {
+                viewsOrReach: 48200,
+                engagements: 4067,
+                linkClicks: 354,
+                followersTotal: 14820,
+                followersDelta: 410,
+                publishedPosts: 12,
+                aboveNormPosts: 4,
+                aboveNormShare: 0.333,
+              },
+              daily: [
+                { date: '2026-09-20', views: 48200, interactions: 4067, clicks: 354, postsPublished: 2, byPlatform: { instagram: 48200 } },
+              ],
+              channels: [
+                {
+                  id: 'c1',
+                  name: INJECTION,
+                  platform: 'telegram',
+                  picture: null,
+                  status: 'connected',
+                  followers: 3620,
+                  followersDelta: 70,
+                  periodViewsOrReach: null,
+                  periodInteractions: 173,
+                  publishedCount: 2,
+                  baselineStatus: 'collecting',
+                  lastSyncedAt: '2026-09-27T08:00:00.000Z',
+                },
+              ],
+              health: {
+                requiresAttention: true,
+                failedPostsCount: 1,
+                failureReasons: [{ reason: INJECTION, count: 1 }],
+                reconnectChannels: [],
+                disabledChannels: [],
+              },
+            };
+          },
+        },
+      },
+    },
+    'analytics.posts': {
+      input: { mode: 'posts', days: 30, channelId: 'c1' },
+      services: {
+        IntegrationService: integrations,
+        ResultsDashboardService: {
+          getPosts: async (organizationId) => {
+            if (organizationId !== 'org-1') throw new Error('not found');
+            return {
+              posts: [
+                {
+                  id: 'tp-1',
+                  organizationId: 'org-1',
+                  integrationId: 'c1',
+                  channelName: INJECTION,
+                  platform: 'telegram',
+                  postId: 'post-1',
+                  externalPostId: '101',
+                  source: 'NATIVE',
+                  format: 'post',
+                  title: INJECTION,
+                  excerpt: INJECTION,
+                  externalUrl: 'https://t.me/c/101',
+                  publishedAt: '2026-09-20T07:00:00.000Z',
+                  tags: [INJECTION],
+                  contentPieceId: 'p1',
+                  releaseGroupId: 'rel-1',
+                  releaseTitle: INJECTION,
+                  lastRepublishedPieceId: null,
+                  lastRepublishedAt: null,
+                  primaryMetricKind: 'interactions',
+                  primaryMetricValue: 215,
+                  baselineStatus: 'collecting',
+                  baselineMedian: null,
+                  baselineIqr: null,
+                  baselineSampleSize: 2,
+                  ratioToMedian: null,
+                  verdict: 'collecting',
+                  metrics: {
+                    views: null,
+                    reach: null,
+                    likes: null,
+                    comments: 31,
+                    shares: null,
+                    saves: null,
+                    reactions: 142,
+                    clicks: null,
+                    watchTimeSeconds: null,
+                    avgViewDurationSeconds: null,
+                    avgViewPercentage: null,
+                    subscribersGained: null,
+                  },
+                  linkClicks: 42,
+                  saveRatePer1k: null,
+                  shareRatePer1k: null,
+                  engagementCount: 173,
+                  engagementRate: null,
+                  trajectory: { h24: 98, h72: 148, d7: 173, d30: null, latest: 215 },
+                },
+              ],
+              facets: {
+                platforms: ['telegram'],
+                formats: ['post'],
+                tags: [INJECTION],
+                channels: [{ id: 'c1', name: INJECTION, platform: 'telegram' }],
+              },
+            };
+          },
+          getReleases: async () => ({ releases: [], suggestions: [] }),
+        },
+      },
+    },
+    'analytics.insights': {
+      input: { days: 30, minAgeDays: 60, maxAgeDays: 90 },
+      services: {
+        ResultsDashboardService: {
+          getInsights: async (organizationId) => {
+            if (organizationId !== 'org-1') throw new Error('not found');
+            return {
+              formats: [
+                {
+                  format: 'short_video',
+                  postCount: 6,
+                  comparableCount: 6,
+                  medianPrimaryMetric: 8400,
+                  aboveNormCount: 2,
+                  aboveNormShare: 0.333,
+                  medianEngagementRate: 0.06,
+                },
+              ],
+              tags: [
+                {
+                  tag: INJECTION,
+                  postCount: 3,
+                  comparableCount: 3,
+                  medianPrimaryMetric: 12000,
+                  aboveNormCount: 2,
+                  aboveNormShare: 0.667,
+                  medianEngagementRate: 0.07,
+                },
+              ],
+              evergreen: {
+                minAgeDays: 60,
+                maxAgeDays: 90,
+                provenHits: [],
+                highEngagementLowReach: [],
+              },
+            };
+          },
+        },
+      },
+    },
   };
 };
 

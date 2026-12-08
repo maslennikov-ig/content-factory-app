@@ -50,11 +50,8 @@ const firstUse = loadTypeScriptModule(
 const manage = loadTypeScriptModule(
   'apps/frontend/src/components/interface-review/analytics-billing/billing-manage.scene.tsx'
 );
-const productionView = loadTypeScriptModule(
-  'apps/frontend/src/components/platform-analytics/production.analytics.view.tsx'
-);
-const audienceView = loadTypeScriptModule(
-  'apps/frontend/src/components/platform-analytics/audience.analytics.view.tsx'
+const resultsView = loadTypeScriptModule(
+  'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx'
 );
 const firstUseView = loadTypeScriptModule(
   'apps/frontend/src/components/billing/billing-first-use.view.tsx'
@@ -78,8 +75,8 @@ const renderScene = (module, state, locale = 'en') =>
 
 describe('analytics and billing fixture contract', () => {
   test.each([
-    ['production', 'selected', 'data-analytics-view="production"'],
-    ['audience', 'empty', 'Metrics are unavailable for this channel'],
+    ['production', 'selected', 'data-analytics-view="results"'],
+    ['audience', 'empty', 'Connect your first channel to see results'],
     ['billing-first-use', 'restricted', 'Another account with this email'],
     ['billing-manage', 'success', 'Coupon applied'],
   ])(
@@ -105,19 +102,26 @@ describe('analytics and billing fixture contract', () => {
 
   test('resolves failed and missing async payloads as errors instead of endless loading', () => {
     expect(
-      productionView.resolveProductionAnalyticsState({
+      resultsView.resolveResultsSurfaceState({
         isLoading: false,
         error: new Error('offline'),
-        data: undefined,
+        overview: null,
       })
     ).toBe('error');
     expect(
-      audienceView.resolveAudienceAnalyticsState({
+      resultsView.resolveResultsSurfaceState({
         isLoading: false,
-        error: new Error('provider unavailable'),
-        metrics: undefined,
+        error: undefined,
+        overview: null,
       })
     ).toBe('error');
+    expect(
+      resultsView.resolveResultsSurfaceState({
+        isLoading: false,
+        restricted: true,
+        overview: null,
+      })
+    ).toBe('restricted');
     expect(
       firstUseView.resolveBillingFirstUseState({
         isLoading: false,
@@ -143,48 +147,49 @@ describe('analytics and billing fixture contract', () => {
     expect(Object.isFrozen(audience.scene.fixture.channels)).toBe(true);
     expect(Object.isFrozen(firstUse.scene.fixture.plans[0])).toBe(true);
     expect(production.scene.fixture.exclusions).toEqual({
-      success: 'Read-only local computation has no success transition.',
+      success: 'Read-only results computation has no separate success banner state.',
       restricted:
-        'The endpoint has organization context but no surface-specific access gate.',
-      disabled: 'The read-only report has no action that can be disabled.',
+        'Workspace authorization refusal is covered by resolveResultsSurfaceState.',
+      disabled: 'Paused/disconnected channels are covered in analytics-billing/audience.',
     });
     expect(audience.scene.fixture.exclusions).toEqual({
-      success: 'Provider metrics are read-only and have no success transition.',
+      success: 'Results releases view is read-only and has no transient success state.',
       restricted:
-        'The endpoint has no surface-specific permission or billing gate.',
+        'Workspace authorization refusal is covered by resolveResultsSurfaceState.',
     });
     expect(firstUse.scene.fixture.exclusions.empty).toContain('static pricing');
     expect(manage.scene.fixture.exclusions.empty).toContain('FREE');
   });
 
-  test('renders production analytics states from the contract without provider claims', () => {
+  test('renders unified results posts scene states from the contract', () => {
     const selected = renderScene(production, 'selected');
     const empty = renderScene(production, 'empty');
     const error = renderScene(production, 'error', 'ru');
 
-    expect(selected).toContain('data-analytics-view="production"');
+    expect(selected).toContain('data-analytics-view="results"');
     expect(selected).toContain('30 days');
     expect(selected).toContain('Synthetic editorial channel');
-    expect(selected).toContain('12');
-    expect(empty).toContain('No publishing attempts');
+    expect(selected).toContain('48,200');
+    expect(selected).toContain('Queue failures: 2');
+    expect(empty).toContain('Connect your first channel to see results');
     expect(error).toContain('role="alert"');
-    // `97dq.73`: the shared error state; «Повторить безопасно» was dead text.
-    expect(error).toContain('Не удалось загрузить производственную аналитику.');
+    expect(error).toContain('Не удалось загрузить результаты');
     expect(error).not.toContain('Повторить безопасно');
-    expect(selected).not.toContain('followers');
   });
 
-  test('renders audience unavailable data without fake KPI values', () => {
+  test('renders unified results releases and disabled states without fake KPI values', () => {
     const selected = renderScene(audience, 'selected');
     const unavailable = renderScene(audience, 'empty');
     const disabled = renderScene(audience, 'disabled');
 
-    expect(selected).toContain('data-analytics-view="audience"');
-    expect(selected).toContain('Audience growth');
-    expect(selected).toContain('48');
-    expect(unavailable).toContain('Metrics are unavailable for this channel');
+    expect(selected).toContain('data-analytics-view="results"');
+    expect(selected).toContain('Multi-tenant editorial baselines');
+    expect(selected).toContain('6,400');
+    expect(unavailable).toContain('Connect your first channel to see results');
     expect(unavailable).not.toMatch(/>0<|0%|fake|estimated/i);
-    expect(disabled).toContain('Channel disabled');
+    expect(disabled).toContain(
+      'Connected channels are paused or need reconnection'
+    );
   });
 
   test('renders first-use billing chrome while keeping Stripe an external boundary', () => {

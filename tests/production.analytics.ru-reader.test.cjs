@@ -1,10 +1,10 @@
 'use strict';
 
 /**
- * `content-factory-next-fn33.141` — «Аналитика → Производство» under a
- * Russian interface printed «0 hours» and the ledger's English
- * «Publishing failed». The hours word follows the reader's language since
- * 97dq.73; the failure classifications are translated by the card now.
+ * Results dashboard localization guard (successor to `content-factory-next-fn33.141`):
+ * verifies that Russian interface readers see localized Russian KPI titles, verdicts,
+ * and health failure classifications with zero English leakage, while unknown provider
+ * messages are shown verbatim.
  */
 
 const fs = require('node:fs');
@@ -14,67 +14,90 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const { loadTypeScriptModule } = require('./helpers/load-tsx.cjs');
 
 const view = loadTypeScriptModule(
-  'apps/frontend/src/components/platform-analytics/production.analytics.view.tsx'
+  'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx'
+);
+const copyMod = loadTypeScriptModule(
+  'apps/frontend/src/components/platform-analytics/results.copy.ts'
+);
+const { scene } = loadTypeScriptModule(
+  'apps/frontend/src/components/interface-review/analytics-billing/production-analytics.scene.tsx'
 );
 
-const model = {
-  days: 30,
-  channelName: 'Все каналы',
-  summary: {
-    publishedVolume: 0,
-    failureCount: 3,
-    failureRate: 100,
-    averageLeadTimeHours: 0,
+const overviewWithFailures = {
+  ...scene.fixture.overview,
+  health: {
+    requiresAttention: true,
+    failedPostsCount: 3,
+    failureReasons: [
+      { reason: 'network_timeout', count: 1 },
+      { reason: 'auth_expired', count: 1 },
+      { reason: 'Rate limit exceeded', count: 1 },
+    ],
+    reconnectChannels: [],
+    disabledChannels: [],
   },
-  originMix: [],
-  failureReasons: [
-    { reason: 'Publishing failed', count: 1 },
-    { reason: 'Unknown Error', count: 1 },
-    { reason: 'Rate limit exceeded', count: 1 },
-  ],
 };
 
 const render = (locale) =>
   renderToStaticMarkup(
-    React.createElement(view.ProductionAnalyticsView, {
+    React.createElement(view.ResultsDashboardView, {
       state: 'default',
       locale,
-      model,
-      ahead: null,
+      days: 30,
+      overview: overviewWithFailures,
+      posts: scene.fixture.posts,
+      releases: scene.fixture.releases,
+      insights: scene.fixture.insights,
     })
   );
 
-describe('production analytics speaks the reader language', () => {
-  test('ru: hours and ledger classifications are Russian', () => {
+describe('results dashboard speaks the reader language', () => {
+  test('ru: KPIs, verdicts and failure classifications are Russian without English leaks', () => {
     const markup = render('ru');
-    expect(markup).toContain('0 ч');
-    expect(markup).not.toContain('hours');
-    expect(markup).toContain('Не удалось опубликовать');
-    expect(markup).toContain('Неизвестная ошибка');
-    expect(markup).not.toContain('Publishing failed');
-    // A provider's own words are shown as written.
+    expect(markup).toContain('Просмотры и охват');
+    expect(markup).toContain('Вовлечения');
+    expect(markup).toContain('Выше нормы канала');
+    expect(markup).toContain('Суперзалёт');
+    expect(markup).toContain('Сетевой таймаут площадки');
+    expect(markup).toContain('Истёк или отозван доступ к каналу');
+    expect(markup).not.toContain('Views and reach');
+    expect(markup).not.toContain('Platform network timeout');
+    // Unmapped provider-verbatim messages remain unchanged.
     expect(markup).toContain('Rate limit exceeded');
   });
 
-  test('en: the classifications read as English sentences', () => {
-    expect(view.productionFailureReasonLabel('Unknown Error', 'en')).toBe(
-      'Unknown error'
+  test('en: classifications and copy resolve to English sentences', () => {
+    const markup = render('en');
+    expect(markup).toContain('Views and reach');
+    expect(markup).toContain('Platform network timeout');
+    expect(markup).toContain('Channel authorization expired or revoked');
+    expect(copyMod.resultsCopyFor('en').health.failureReasonLabels.unknown_error).toBe(
+      'Unknown publishing error'
     );
-    expect(view.productionFailureReasonLabel('unknown', 'ru')).toBe(
-      'Неизвестная ошибка'
+    expect(copyMod.resultsCopyFor('ru').health.failureReasonLabels.unknown_error).toBe(
+      'Неизвестная ошибка публикации'
     );
   });
 
   test('the container hands the view the interface language', () => {
-    const source = fs.readFileSync(
+    const screenSource = fs.readFileSync(
       path.join(
         __dirname,
         '..',
-        'apps/frontend/src/components/platform-analytics/production.analytics.tsx'
+        'apps/frontend/src/components/platform-analytics/analytics.screen.tsx'
       ),
       'utf8'
     );
-    expect(source).toMatch(/locale=\{locale\}/u);
-    expect(source).toMatch(/language\.startsWith\('ru'\)/u);
+    const copySource = fs.readFileSync(
+      path.join(
+        __dirname,
+        '..',
+        'apps/frontend/src/components/platform-analytics/results.copy.ts'
+      ),
+      'utf8'
+    );
+    expect(screenSource).toMatch(/locale=\{language\}/u);
+    expect(screenSource).toContain('useInterfaceLanguage()');
+    expect(copySource).toMatch(/startsWith\('ru'\)/u);
   });
 });

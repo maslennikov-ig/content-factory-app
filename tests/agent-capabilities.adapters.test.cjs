@@ -392,6 +392,9 @@ describe('native Mastra tools', () => {
       'text_slop_check',
       'analytics_production',
       'analytics_channel',
+      'analytics_overview',
+      'analytics_posts',
+      'analytics_insights',
       'media_library',
       'media_generate',
       'media_keep',
@@ -976,6 +979,9 @@ describe('MCP tools from the same registry', () => {
       'text_slop_check',
       'analytics_production',
       'analytics_channel',
+      'analytics_overview',
+      'analytics_posts',
+      'analytics_insights',
       // The media library and a generated picture (kcxz.25): a paid run over
       // MCP is bounded by the allowance (or the own key) and the MCP
       // throttler — MCP admits with `countPaid: false`, so there is no
@@ -1024,6 +1030,9 @@ describe('MCP tools from the same registry', () => {
       'texts_related',
       'analytics_production',
       'analytics_channel',
+      'analytics_overview',
+      'analytics_posts',
+      'analytics_insights',
       // The media library is read by every member (kcxz.25).
       'media_library',
     ]);

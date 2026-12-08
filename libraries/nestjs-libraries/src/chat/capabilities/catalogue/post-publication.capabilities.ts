@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { PostsController } from '@contentfactory/backend/api/routes/posts.controller';
+import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
 import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 import { hasExtension } from '@contentfactory/helpers/utils/has.extension';
 import { stripHtmlValidation } from '@contentfactory/helpers/utils/strip.html.validation';
@@ -90,6 +91,15 @@ const postPublishInput = z.object({
   timeZone: namedTimeZoneInput,
   pieceId: z.string().min(1).max(128).optional(),
   campaignId: z.string().min(1).max(128).optional(),
+  releaseKey: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Za-z0-9._:-]+$/)
+    .optional()
+    .describe(
+      'Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group adaptations across YouTube, Instagram, TikTok, and Telegram into one unified Release on the Results dashboard.'
+    ),
   platformSettings: z.object({
     instagram: instagramSettingsSchema.optional(),
     youtube: youtubeSettingsSchema.optional(),
@@ -105,6 +115,7 @@ type McpPostMetaV1 = {
   manualFollowUps: string[];
   pieceId?: string;
   campaignId?: string;
+  releaseKey?: string;
 };
 
 const rootPostIdFor = (ctx: Pick<ApprovalDescribeContext, 'organizationId' | 'userId'>, reqId: string) =>
@@ -283,6 +294,7 @@ async function prepareUniversalPost(
       manualFollowUps,
       ...(input.pieceId ? { pieceId: input.pieceId } : {}),
       ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+      ...(input.releaseKey ? { releaseKey: input.releaseKey } : {}),
     };
     Object.assign(body.posts[0].settings, { _cfMcpMeta: meta });
     return {
@@ -567,6 +579,7 @@ async function prepareUniversalPost(
     manualFollowUps,
     ...(input.pieceId ? { pieceId: input.pieceId } : {}),
     ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+    ...(input.releaseKey ? { releaseKey: input.releaseKey } : {}),
   };
   Object.assign(body.posts[0].settings, { _cfMcpMeta: meta });
 
@@ -802,6 +815,25 @@ export const postPublishReady = defineCapability({
     const saved = await findPost(ctx, id);
     if (!saved) {
       throw codedFailure('POST_PUBLISH_UNKNOWN', 'Read post_publication_status before taking any further action.');
+    }
+    if (input.releaseKey || input.pieceId) {
+      let resultsSync: ResultsSyncService | undefined;
+      try {
+        resultsSync = ctx.service(ResultsSyncService);
+      } catch {
+        resultsSync = undefined;
+      }
+      if (resultsSync?.bindPublishedPostRelease) {
+        await resultsSync.bindPublishedPostRelease({
+          organizationId: ctx.organizationId,
+          postId: saved.id,
+          integrationId: saved.integrationId,
+          platform: prepared.channel.providerIdentifier,
+          format: input.format,
+          releaseKey: input.releaseKey ?? null,
+          pieceId: input.pieceId ?? null,
+        });
+      }
     }
     return mapStatusReceipt(saved);
   },

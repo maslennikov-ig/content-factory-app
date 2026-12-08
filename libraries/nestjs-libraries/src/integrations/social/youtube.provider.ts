@@ -579,6 +579,14 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       const acc = [] as any[];
       acc.push({
+        label: 'Views',
+        data: mappedData?.map((p: any) => ({
+          total: p.views,
+          date: p.day,
+        })),
+      });
+
+      acc.push({
         label: 'Estimated Minutes Watched',
         data: mappedData?.map((p: any) => ({
           total: p.estimatedMinutesWatched,

@@ -510,6 +510,10 @@ const ALLOWED = new Map([
     'libraries/nestjs-libraries/src/openai/ai.usage.service.ts aiUsageRecord.update in recordUsageColumns',
     'Adds the token and cost columns to that same ledger row, by the same id; only `finishAdmission` calls it, after the status write (review F16).',
   ],
+  [
+    `${LIBRARY}/analytics-results/tracked-links.repository.ts analyticsTrackedLink.findUnique in resolveAndIncrementRedirectClick`,
+    'Public short-link redirect (`GET /r/:code`, `honey-6q0pkh`): the random short code in the public URL is how the redirect resolves which workspace owns the link. It selects only `id`, `organizationId` and `targetUrl`, writes the aggregate daily click counter under `organizationId_id` / `organizationId_linkId_dayBucket`, and returns only the validated `http(s)` `targetUrl` (never any workspace or post metadata).',
+  ],
 ]);
 
 /**

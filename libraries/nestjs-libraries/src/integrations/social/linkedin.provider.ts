@@ -2,11 +2,14 @@ import { spoolMediaSource } from '@contentfactory/helpers/utils/media.source';
 import { open } from 'node:fs/promises';
 import { readUploadChunk } from './media-upload-chunks';
 import {
+  AnalyticsData,
   AuthTokenDetails,
   PostDetails,
   PostResponse,
   SocialProvider,
 } from '@contentfactory/nestjs-libraries/integrations/social/social.integrations.interface';
+import { normalizeAnalytics } from '@contentfactory/nestjs-libraries/integrations/social/analytics.data';
+import dayjs from 'dayjs';
 import { makeId } from '@contentfactory/nestjs-libraries/services/make.is';
 import sharp from 'sharp';
 import { lookup } from 'mime-types';
@@ -995,5 +998,60 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
 
   mentionFormat(idOrHandle: string, name: string) {
     return `@[${name.replace('@', '')}](urn:li:organization:${idOrHandle})`;
+  }
+
+  async postAnalytics(
+    _integrationId: string,
+    accessToken: string,
+    postId: string,
+    _date: number
+  ): Promise<AnalyticsData[]> {
+    const today = dayjs().format('YYYY-MM-DD');
+    try {
+      const response = await fetch(
+        `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(postId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'LinkedIn-Version': '202601',
+            'X-Restli-Protocol-Version': '2.0.0',
+          },
+        }
+      );
+      if (!response.ok) return [];
+      const socialActions: any = await response.json();
+      const result: AnalyticsData[] = [];
+      if (socialActions?.likesSummary?.totalLikes !== undefined) {
+        result.push({
+          label: 'Likes',
+          percentageChange: null,
+          data: [
+            {
+              total: String(socialActions.likesSummary.totalLikes),
+              date: today,
+            },
+          ],
+        });
+      }
+      if (
+        socialActions?.commentsSummary?.totalFirstLevelComments !== undefined
+      ) {
+        result.push({
+          label: 'Comments',
+          percentageChange: null,
+          data: [
+            {
+              total: String(
+                socialActions.commentsSummary.totalFirstLevelComments
+              ),
+              date: today,
+            },
+          ],
+        });
+      }
+      return normalizeAnalytics(result);
+    } catch {
+      return [];
+    }
   }
 }

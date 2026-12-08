@@ -52,6 +52,10 @@ const { OnboardingRepository } = loadTypeScriptModule(
   }
 );
 
+const resultsStats = loadTypeScriptModule(
+  'libraries/nestjs-libraries/src/analytics-results/results-statistics.ts'
+);
+
 /**
  * The service reads a channel's plan mode through this function
  * (`IntegrationService.getPlanMode`): `NULL` is «Бронь». The fake applies the
@@ -2789,6 +2793,223 @@ const createWorld = (overrides = {}) => {
           musicMediaId: input.includeAmbient === false ? null : 'media-ambient-1',
           voiceName: 'Denis',
         };
+      },
+    },
+    ResultsDashboardService: (() => {
+      const toStoredPost = (p) => {
+        const snapshotsByBucket = { ...(p.snapshotsByBucket ?? {}) };
+        for (const s of p.snapshots ?? []) {
+          snapshotsByBucket[s.ageBucket] = s.metrics;
+        }
+        if (!snapshotsByBucket.latest && p.metrics) {
+          snapshotsByBucket.latest = p.metrics;
+        }
+        return {
+          ...p,
+          publishedAt:
+            p.publishedAt instanceof Date ? p.publishedAt : new Date(p.publishedAt),
+          lastRepublishedAt: p.lastRepublishedAt
+            ? p.lastRepublishedAt instanceof Date
+              ? p.lastRepublishedAt
+              : new Date(p.lastRepublishedAt)
+            : null,
+          snapshotsByBucket,
+        };
+      };
+      const evaluateWindow = (organizationId, days = 30) => {
+        scoped('ResultsDashboardService', organizationId);
+        const now = new Date(NOW);
+        const from = new Date(now.getTime() - days * 24 * 60 * 60 * 1_000);
+        const allOrgPosts = (rows.resultsPosts ?? [])
+          .filter((p) => (p.organizationId ?? ORGANIZATION_ID) === organizationId)
+          .map(toStoredPost);
+        const { posts: evaluated, baselines } = resultsStats.evaluateOrganizationPosts(
+          allOrgPosts,
+          {
+            permittedYoutubeChannelIds: new Set(rows.youtubeGrantedChannels ?? []),
+          }
+        );
+        const inWindow = evaluated.filter((p) => {
+          const t = new Date(p.publishedAt).getTime();
+          return t >= from.getTime() && t <= now.getTime();
+        });
+        return { now, from, days, evaluated, inWindow, baselines };
+      };
+      return {
+        getOverview: async (organizationId, query = {}) => {
+          const { now, from, days, inWindow, baselines } = evaluateWindow(
+            organizationId,
+            query.days ?? 30
+          );
+          requests.push(['analytics.overview', { days }]);
+          const hasViews = inWindow.some(
+            (p) => p.metrics.views !== null || p.metrics.reach !== null
+          );
+          const viewsOrReach = hasViews
+            ? inWindow.reduce(
+                (acc, p) => acc + (p.metrics.views ?? p.metrics.reach ?? 0),
+                0
+              )
+            : null;
+          const hasEng = inWindow.some((p) => p.engagementCount !== null);
+          const engagements = hasEng
+            ? inWindow.reduce((acc, p) => acc + (p.engagementCount ?? 0), 0)
+            : null;
+          const linkClicks = inWindow.reduce((acc, p) => acc + p.linkClicks, 0);
+          const scored = inWindow.filter((p) => p.baselineStatus === 'ready');
+          const aboveNormPosts = scored.filter(
+            (p) => p.verdict === 'viral' || p.verdict === 'above_norm'
+          ).length;
+          const channels = rows.channels.map((ch) => {
+            const chPosts = inWindow.filter((p) => p.integrationId === ch.id);
+            const chViews = chPosts.some(
+              (p) => p.metrics.views !== null || p.metrics.reach !== null
+            )
+              ? chPosts.reduce(
+                  (acc, p) => acc + (p.metrics.views ?? p.metrics.reach ?? 0),
+                  0
+                )
+              : null;
+            const chInteractions = chPosts.some((p) => p.engagementCount !== null)
+              ? chPosts.reduce((acc, p) => acc + (p.engagementCount ?? 0), 0)
+              : null;
+            const bl = [...baselines.entries()].find(([k]) =>
+              k.startsWith(`${ch.id}::`)
+            )?.[1];
+            return {
+              id: ch.id,
+              name: ch.name,
+              platform: ch.providerIdentifier,
+              picture: null,
+              status: ch.disabled
+                ? 'disabled'
+                : ch.refreshNeeded
+                  ? 'needs_reconnect'
+                  : 'connected',
+              followers: ch.followers ?? null,
+              followersDelta: ch.followersDelta ?? null,
+              periodViewsOrReach: chViews,
+              periodInteractions: chInteractions,
+              publishedCount: chPosts.length,
+              baselineStatus: bl?.status ?? 'collecting',
+              lastSyncedAt: NOW,
+            };
+          });
+          const prod = await productionService().getProductionAnalytics(
+            organizationId,
+            days,
+            undefined,
+            now
+          );
+          const reconnectChannels = channels
+            .filter((c) => c.status === 'needs_reconnect')
+            .map(({ id, name, platform }) => ({ id, name, platform }));
+          const disabledChannels = channels
+            .filter((c) => c.status === 'disabled')
+            .map(({ id, name, platform }) => ({ id, name, platform }));
+          return {
+            period: { days, from: from.toISOString(), to: now.toISOString() },
+            totals: {
+              viewsOrReach,
+              engagements,
+              linkClicks,
+              followersTotal: channels.some((c) => c.followers !== null)
+                ? channels.reduce((s, c) => s + (c.followers ?? 0), 0)
+                : null,
+              followersDelta: channels.some((c) => c.followersDelta !== null)
+                ? channels.reduce((s, c) => s + (c.followersDelta ?? 0), 0)
+                : null,
+              publishedPosts: inWindow.length,
+              aboveNormPosts,
+              aboveNormShare: scored.length > 0 ? aboveNormPosts / scored.length : null,
+            },
+            daily: [],
+            channels,
+            health: {
+              requiresAttention:
+                prod.summary.failureCount > 0 ||
+                reconnectChannels.length > 0 ||
+                disabledChannels.length > 0,
+              failedPostsCount: prod.summary.failureCount,
+              failureReasons: prod.failureReasons,
+              reconnectChannels,
+              disabledChannels,
+            },
+          };
+        },
+        getPosts: async (organizationId, query = {}) => {
+          const { inWindow } = evaluateWindow(organizationId, query.days ?? 30);
+          requests.push(['analytics.posts', { ...query }]);
+          const filtered = inWindow.filter((p) => {
+            if (query.integrationId && p.integrationId !== query.integrationId) return false;
+            if (query.platform && p.platform !== query.platform) return false;
+            if (query.format && p.format !== query.format) return false;
+            if (query.tag && !p.tags.includes(query.tag)) return false;
+            if (query.verdict && p.verdict !== query.verdict) return false;
+            if (query.search) {
+              const needle = query.search.toLowerCase();
+              const hay = `${p.title ?? ''} ${p.excerpt ?? ''} ${p.tags.join(' ')}`.toLowerCase();
+              if (!hay.includes(needle)) return false;
+            }
+            return true;
+          });
+          return {
+            posts: filtered.slice(0, query.limit ?? 20),
+            facets: {
+              platforms: [...new Set(inWindow.map((p) => p.platform))],
+              formats: [...new Set(inWindow.map((p) => p.format))],
+              tags: [...new Set(inWindow.flatMap((p) => p.tags))],
+              channels: rows.channels.map((c) => ({
+                id: c.id,
+                name: c.name,
+                platform: c.providerIdentifier,
+              })),
+            },
+          };
+        },
+        getReleases: async (organizationId, query = {}) => {
+          const { inWindow } = evaluateWindow(organizationId, query.days ?? 30);
+          requests.push(['analytics.releases', { ...query }]);
+          const groups = (rows.releaseGroups ?? []).filter(
+            (g) => (g.organizationId ?? ORGANIZATION_ID) === organizationId
+          );
+          const releases = resultsStats.aggregateEvaluatedReleases(groups, inWindow);
+          const suggestions = resultsStats.suggestReleaseMergeCandidates(inWindow);
+          return { releases, suggestions };
+        },
+        getInsights: async (organizationId, query = {}) => {
+          const { now, evaluated, inWindow, baselines } = evaluateWindow(
+            organizationId,
+            query.days ?? 30
+          );
+          requests.push(['analytics.insights', { ...query }]);
+          const { formats, tags } = resultsStats.computeFormatsAndTagsInsights(inWindow);
+          const evergreen = resultsStats.selectEvergreenRepublishCandidates(
+            evaluated,
+            baselines,
+            {
+              now,
+              minAgeDays: query.minAgeDays ?? 60,
+              maxAgeDays: query.maxAgeDays ?? null,
+            }
+          );
+          return {
+            formats,
+            tags,
+            evergreen: {
+              minAgeDays: query.minAgeDays ?? 60,
+              maxAgeDays: query.maxAgeDays ?? null,
+              ...evergreen,
+            },
+          };
+        },
+      };
+    })(),
+    ResultsSyncService: {
+      bindPublishedPostRelease: async (params) => {
+        scoped('ResultsSyncService.bindPublishedPostRelease', params.organizationId);
+        writes.push(['results.release.bound', params.postId, params.releaseKey ?? params.pieceId]);
+        return { releaseGroupId: `rel-${params.releaseKey || params.pieceId}` };
       },
     },
   });

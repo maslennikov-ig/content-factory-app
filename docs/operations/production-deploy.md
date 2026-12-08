@@ -36,7 +36,46 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `2f383a95aab1`
+## Current release `c2fa92edbce6`
+
+The production container started on 8 December 2026 at 08:40:40 UTC. It serves
+public commit `c2fa92edbce6e7815a53defd9d2e4904049b89b1` from private
+`2324193338cef8c20afdc4655624ace3758886da` (PRs `#1311` and `#1313`), under
+registry digest
+`sha256:796ceae9c1112db3e7bdbf786e15497107f1965113bd3db0ca46abdacaee5d54`.
+This release delivers the multi-tenant ElevenLabs voice integration and `/settings`
+UI/UX redesign (`honey-ay03ui`): workspace-isolated BYO ElevenLabs API key, monthly
+character quota (`0` / empty = unlimited), and usage ledger; avatar voice
+selection, consent-gated Instant Voice Cloning, and pronunciation dictionaries;
+Scribe v2 + Audio Isolation STT transcription in assistant chat and four native
+voice capabilities (`voice.status`, `voice.pronunciation_set`,
+`voice.narrate_post`, `voice.narrate_reel`); voiced local Reels with server
+alignment evidence and 1-click post voicing with native Telegram `sendVoice` /
+`sendAudio`; and a decluttered `/settings` layout with section filters,
+collapsed routing/usage disclosures, 2-column search keys, `?` Hints, and
+legacy control cleanup.
+
+The hosted Build (attempt 2 after one `+400 days` Stop-checkpoint timing rerun)
+passed 16,937 Jest tests in 963 suites (29 skipped suites, 329 skipped tests),
+374 Node tests (`# fail 0`), Python checks, Docker proofs, and the +400-day
+calendar run. CodeQL passed on the same commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48009339329)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48009339468).
+
+The container and all three PM2 processes (`backend`, `orchestrator`, `frontend`)
+are online with zero restarts. Worker readiness returned `{"status":"ok"}`,
+`/api/`, `/auth/login`, `/api/public/source`, `/api/public/source/version`
+(`c2fa92edbce6`), and `/api/public/source/archive` returned HTTP 200, and
+read-only Prisma preflight (`schema-preflight.sh`) returned `sqlLines: 0` both
+before and after switching. The served AGPL source archive matched SHA-256
+`5c0fc86f35b761075cee5c74cef717ceb8bd5dfcec782160a8fffb4e1646dafc`
+(`16,773,981` bytes). `retain-host-artifacts.sh` removed `53bfc5577cf0` and kept
+`2f383a95aab1`
+(`sha256:6b3def507ec7c239f1f645109a6cad3b88ece97f2bc4cf21fced96bbdc4e1692`)
+as the rollback target. Live end-to-end verification of ElevenLabs on production
+requires entering a workspace ElevenLabs API key in `/settings`.
+
+## Previous release `2f383a95aab1`
 
 The production container started on 7 December 2026 at 10:50:23 UTC. It serves
 public commit `2f383a95aab1c5dcc720e34eca3fc2458fc4e441` from private

@@ -92,6 +92,7 @@ import { ContentTextQualityController } from '@contentfactory/backend/api/routes
 // `IntakeService`, и по той же причине (`content-factory-next-tu3k.9`).
 import { ContentPieceController } from '@contentfactory/backend/api/routes/content-piece.controller';
 import { PreviewReviewControllerV1 } from './routes/preview-review.v1.controller';
+import { ShortLinkRedirectController } from './routes/short-link-redirect.controller';
 import { PreviewReviewRateGuardV1 } from './routes/preview-review.v1.guard';
 import { PreviewReviewServiceV1 } from '@contentfactory/nestjs-libraries/preview-review/v1/preview-review.service';
 import { PreviewReviewRepositoryV1 } from '@contentfactory/nestjs-libraries/preview-review/v1/preview-review.repository';
@@ -143,6 +144,7 @@ const authenticatedController = [
     StripeController,
     AuthController,
     PublicController,
+    ShortLinkRedirectController,
     PreviewReviewControllerV1,
     PublicGrowthEventsController,
     // AGPL-3.0 section 13 owes the Corresponding Source to anyone who reaches

@@ -152,6 +152,9 @@ export const composeCopy = {
     toolbarUnderline: 'Подчёркнутый',
     toolbarHeading: 'Заголовок',
     toolbarBullets: 'Список',
+    shortenAndTrackLinks: 'Сократить и отслеживать клики',
+    shortenAndTrackLinksHint:
+      'Заменит внешние ссылки короткими адресами рабочей области и привяжет переходы к посту и выпуску в разделе «Результаты» без сбора IP и cookies.',
   },
   en: {
     assembledFrom: (count: number) =>
@@ -202,5 +205,8 @@ export const composeCopy = {
     toolbarUnderline: 'Underline',
     toolbarHeading: 'Heading',
     toolbarBullets: 'Bulleted list',
+    shortenAndTrackLinks: 'Shorten links and track clicks',
+    shortenAndTrackLinksHint:
+      'Replaces external URLs with workspace short links and attributes clicks to this post and release in Results without collecting IPs or cookies.',
   },
 } satisfies Record<ComposeLocale, Record<string, unknown>>;

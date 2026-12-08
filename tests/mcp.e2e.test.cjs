@@ -112,6 +112,9 @@ describe('the tools', () => {
     expect(run.toolNames).toContain('ideas_check');
     expect(run.toolNames).toContain('telegram_publish_ready');
     expect(run.toolNames).toContain('telegram_publication_status');
+    expect(run.toolNames).toContain('analytics_overview');
+    expect(run.toolNames).toContain('analytics_posts');
+    expect(run.toolNames).toContain('analytics_insights');
     expect(run.annotations.telegram_publish_ready).toMatchObject({ destructiveHint: true });
     for (const webOnly of ['piece_delete', 'channel_connect', 'plan_publish_now', 'ai_key_enter', 'ideas_topic_add', 'media_keep']) {
       expect(run.toolNames).not.toContain(webOnly);
@@ -149,10 +152,23 @@ describe('the tools', () => {
     }]);
   });
 
-  test('the SDK prepares a universal post draft and reads its status', () => {
+  test('the SDK prepares a universal post draft, binds its cross-platform releaseKey, and reads analytics_overview', () => {
     const run = noError('universalPostPublication');
     expect(run.draft).toMatchObject({ state: 'DRAFT', channelId: 'c1', manualFollowUps: [] });
     expect(run.status).toMatchObject({ state: 'DRAFT', postId: run.draft.postId, firstCommentState: 'NONE' });
+    expect(run.releaseBindings).toEqual([
+      expect.objectContaining({
+        organizationId: 'org-1',
+        postId: run.draft.postId,
+        integrationId: 'c1',
+        releaseKey: 'launch-2026-q4-ep1',
+      }),
+    ]);
+    expect(run.overview.untrustedData.value.totals).toMatchObject({
+      viewsOrReach: 12400,
+      linkClicks: 88,
+      aboveNormPosts: 2,
+    });
   });
 
   test('a paid call reaches the service as the OAuth person (X2)', () => {
@@ -229,6 +245,9 @@ describe('the tools', () => {
       'texts_related',
       'analytics_production',
       'analytics_channel',
+      'analytics_overview',
+      'analytics_posts',
+      'analytics_insights',
       'media_library',
     ]);
     expect(run.refused).toEqual({ isError: true, text: 'Unknown tool: ideas_check' });

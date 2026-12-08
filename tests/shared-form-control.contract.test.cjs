@@ -102,7 +102,7 @@ const migratedFiles = [
   'apps/frontend/src/components/new-layout/layout.component.tsx',
   'apps/frontend/src/components/new-layout/menu-item.tsx',
   'apps/frontend/src/components/new-layout/sidebar.tsx',
-  'apps/frontend/src/components/platform-analytics/render.analytics.tsx',
+  'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx',
   'apps/frontend/src/components/post-url-selector/post.url.selector.tsx',
   'apps/frontend/src/components/public-api/public.component.tsx',
   'apps/frontend/src/components/settings/ai-provider.component.tsx',

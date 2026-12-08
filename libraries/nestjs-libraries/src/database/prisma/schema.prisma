@@ -11,8 +11,14 @@ datasource db {
 model Organization {
   previewReviewGrantsV1      PreviewReviewGrantV1[]
   previewReviewThreadsV1     PreviewReviewThreadV1[]
-  socialFactoryRecords SocialFactoryRecord[]
-  videoProductionRevisions VideoProductionRevision[]
+  socialFactoryRecords       SocialFactoryRecord[]
+  videoProductionRevisions   VideoProductionRevision[]
+  analyticsReleaseGroups     AnalyticsReleaseGroup[]
+  analyticsTrackedPosts      AnalyticsTrackedPost[]
+  analyticsPostSnapshots     AnalyticsPostMetricSnapshot[]
+  analyticsTrackedLinks      AnalyticsTrackedLink[]
+  analyticsTrackedLinkDaily  AnalyticsTrackedLinkDailyClick[]
+  analyticsLinkSettings      AnalyticsWorkspaceLinkSettings?
   id                         String                       @id @default(uuid())
   name                       String
   description                String?
@@ -507,6 +513,7 @@ model Integration {
   plugs                 Plugs[]
   posts                 Post[]
   analyticsSnapshots    IntegrationAnalyticsSnapshot[]
+  analyticsTrackedPosts AnalyticsTrackedPost[]
 
   @@unique([organizationId, internalId])
   @@index([rootInternalId])
@@ -2644,4 +2651,158 @@ model VideoProductionRevision {
   @@unique([organizationId, productionId, revision])
   @@unique([organizationId, intentId])
   @@index([organizationId, productionId, createdAt])
+}
+
+/// Cross-platform release group («Выпуск») uniting adaptations of one topic across channels within an organization.
+model AnalyticsReleaseGroup {
+  id                     String                 @id @default(uuid())
+  organizationId         String
+  title                  String
+  releaseKey             String?
+  origin                 String                 @default("AUTO")
+  contentPieceId         String?
+  postGroup              String?
+  campaignId             String?
+  manualLocked           Boolean                @default(false)
+  lastRepublishedPieceId String?
+  lastRepublishedAt      DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  organization           Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  trackedPosts           AnalyticsTrackedPost[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, releaseKey])
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, contentPieceId])
+  @@index([organizationId, postGroup])
+  @@index([organizationId, campaignId])
+}
+
+/// Canonical tracked channel publication (native Content Factory post or external post imported from a connected channel).
+model AnalyticsTrackedPost {
+  id                     String                        @id @default(uuid())
+  organizationId         String
+  integrationId          String
+  postId                 String?
+  externalPostId         String
+  platform               String
+  format                 String                        @default("post")
+  source                 String                        @default("EXTERNAL")
+  title                  String?
+  excerpt                String?
+  externalUrl            String?
+  publishedAt            DateTime
+  releaseGroupId         String?
+  releaseDetached        Boolean                       @default(false)
+  customTags             String[]                      @default([])
+  visibilityState        String                        @default("ACTIVE")
+  lastSyncedAt           DateTime?
+  lastRepublishedPieceId String?
+  lastRepublishedAt      DateTime?
+  createdAt              DateTime                      @default(now())
+  updatedAt              DateTime                      @updatedAt
+  organization           Organization                  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration            Integration                   @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  releaseGroup           AnalyticsReleaseGroup?        @relation(fields: [organizationId, releaseGroupId], references: [organizationId, id], onDelete: SetNull)
+  snapshots              AnalyticsPostMetricSnapshot[]
+  trackedLinks           AnalyticsTrackedLink[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, integrationId, externalPostId])
+  @@index([organizationId, publishedAt])
+  @@index([organizationId, integrationId, publishedAt])
+  @@index([organizationId, platform, format, publishedAt])
+  @@index([organizationId, releaseGroupId])
+  @@index([organizationId, postId])
+}
+
+/// Time-bucketed post metric snapshot (24h | 72h | 7d | 30d | latest). Unknown or unsupported provider metrics remain null, never 0.
+model AnalyticsPostMetricSnapshot {
+  id                     String               @id @default(uuid())
+  organizationId         String
+  trackedPostId          String
+  ageBucket              String
+  views                  Int?
+  reach                  Int?
+  likes                  Int?
+  comments               Int?
+  shares                 Int?
+  saves                  Int?
+  reactions              Int?
+  clicks                 Int?
+  watchTimeSeconds       Float?
+  avgViewDurationSeconds Float?
+  avgViewPercentage      Float?
+  subscribersGained      Int?
+  observedAt             DateTime
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+  organization           Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  trackedPost            AnalyticsTrackedPost @relation(fields: [organizationId, trackedPostId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, trackedPostId, ageBucket])
+  @@index([organizationId, observedAt])
+  @@index([organizationId, ageBucket])
+}
+
+/// Multi-tenant short / UTM link with aggregated click count and zero PII.
+model AnalyticsTrackedLink {
+  id             String                           @id @default(uuid())
+  organizationId String
+  code           String                           @unique
+  targetUrl      String
+  shortUrl       String
+  provider       String                           @default("BUILTIN")
+  externalLinkId String?
+  integrationId  String?
+  postId         String?
+  trackedPostId  String?
+  releaseGroupId String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  utmContent     String?
+  totalClicks    Int                              @default(0)
+  lastClickedAt  DateTime?
+  createdAt      DateTime                         @default(now())
+  updatedAt      DateTime                         @updatedAt
+  organization   Organization                     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  trackedPost    AnalyticsTrackedPost?            @relation(fields: [organizationId, trackedPostId], references: [organizationId, id], onDelete: SetNull)
+  dailyClicks    AnalyticsTrackedLinkDailyClick[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, shortUrl])
+  @@index([organizationId, postId])
+  @@index([organizationId, trackedPostId])
+  @@index([organizationId, releaseGroupId])
+  @@index([organizationId, integrationId])
+}
+
+/// Privacy-safe daily click aggregate for AnalyticsTrackedLink (no IP, UA, cookies or visitor IDs).
+model AnalyticsTrackedLinkDailyClick {
+  id             String               @id @default(uuid())
+  organizationId String
+  linkId         String
+  dayBucket      DateTime
+  clicks         Int                  @default(0)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  link           AnalyticsTrackedLink @relation(fields: [organizationId, linkId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, linkId, dayBucket])
+  @@index([organizationId, dayBucket])
+}
+
+/// Workspace-isolated optional short-link provider configuration (e.g. self-hosted Kutt endpoint/domain/encrypted key).
+model AnalyticsWorkspaceLinkSettings {
+  organizationId      String       @id
+  provider            String       @default("BUILTIN")
+  kuttEndpoint        String?
+  kuttDomain          String?
+  encryptedKuttApiKey String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Organization } from '@prisma/client';
 import { AnalyticsController } from '@contentfactory/backend/api/routes/analytics.controller';
+import { ResultsDashboardService } from '@contentfactory/nestjs-libraries/analytics-results/results-dashboard.service';
 import { IntegrationService } from '@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service';
 import { PostsService } from '@contentfactory/nestjs-libraries/database/prisma/posts/posts.service';
 import {
@@ -162,6 +163,184 @@ export const analyticsChannel = defineCapability({
         ...(typeof metric.percentageChange === 'number' && Number.isFinite(metric.percentageChange) ? { changePercent: metric.percentageChange } : {}),
       })),
     };
+  },
+  summarize: (output) => ({ ...output }),
+});
+
+const periodDaysInput = z
+  .union([z.literal(7), z.literal(30), z.literal(90)])
+  .optional()
+  .describe('The period in days: 7, 30 or 90; defaults to 30 when omitted');
+
+export const analyticsOverview = defineCapability({
+  id: 'analytics.overview',
+  group: 'analytics',
+  label: { ru: 'Сводка результатов', en: 'Results overview' },
+  description:
+    'Read the unified «Результаты» (Results) dashboard overview for the caller’s workspace over `days` (7, 30 or 90; 30 by default): cross-platform KPI totals (`viewsOrReach`, `engagements`, zero-PII `linkClicks`, `followersTotal`, `followersDelta`, `publishedPosts`, `aboveNormPosts`, `aboveNormShare`), daily momentum points, connected channels with status and baseline readiness (`ready`, `collecting` when < 5 comparable posts, or `policy_restricted`), and conditional operational health (queue failures, channels needing reconnect or disabled). Unknown or unsupported metrics are strictly `null`, never `0`. Free.',
+  input: z.object({
+    days: periodDaysInput,
+  }),
+  risk: 'read',
+  door: door(AnalyticsController, 'getResultsOverview'),
+  untrusted: ['workspace-text', 'channel-post'],
+  run: async (ctx, input) => {
+    const days = input.days ?? 30;
+    return ctx
+      .service(ResultsDashboardService)
+      .getOverview(ctx.organizationId, { days });
+  },
+  summarize: (output) => ({ ...output }),
+});
+
+export const analyticsPosts = defineCapability({
+  id: 'analytics.posts',
+  group: 'analytics',
+  label: {
+    ru: 'Результаты публикаций и выпусков',
+    en: 'Publications and releases results',
+  },
+  description:
+    'Read ranked publications (`mode: "posts"`, default) or cross-platform grouped topic releases (`mode: "releases"`) from «Результаты» for the caller’s workspace. Each publication includes its per-channel+format median baseline, hit verdict (`viral` ≥ 5×, `above_norm` ≥ 2×, `norm` 0.6×–2×, `below_norm` < 0.6×, `collecting` when < 5 comparable posts, or `policy_restricted`), `24h / 72h / 7d / 30d / latest` growth trajectory, depth metrics (`saveRatePer1k`, `shareRatePer1k`, `engagementRate`) and link clicks. Filter by `channelId`, `platform`, `format`, `tag`, `verdict`, `search`, `days` (7, 30 or 90) and `limit` (1..50, default 20). Unknown metrics stay `null`, never `0`. Free.',
+  input: z.object({
+    mode: z
+      .enum(['posts', 'releases'])
+      .optional()
+      .describe(
+        'Whether to list individual channel publications ("posts", default) or cross-platform grouped releases ("releases")'
+      ),
+    days: periodDaysInput,
+    channelId: channelId
+      .optional()
+      .describe('Filter to one workspace channel id when named'),
+    platform: z
+      .string()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe(
+        'Filter by platform identifier (e.g. telegram, instagram, youtube, tiktok, threads, vk, linkedin-page, linkedin)'
+      ),
+    format: z
+      .enum([
+        'short_video',
+        'long_video',
+        'post',
+        'carousel',
+        'thread',
+        'story',
+      ])
+      .optional()
+      .describe('Filter by normalized format'),
+    tag: z
+      .string()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe('Filter by workspace custom tag'),
+    verdict: z
+      .enum([
+        'viral',
+        'above_norm',
+        'norm',
+        'below_norm',
+        'collecting',
+        'policy_restricted',
+      ])
+      .optional()
+      .describe('Filter by channel-norm verdict'),
+    search: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Search by publication title, excerpt or tag'),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(50)
+      .optional()
+      .describe('Maximum rows returned (1..50, default 20)'),
+  }),
+  risk: 'read',
+  door: door(AnalyticsController, 'getResultsPosts'),
+  untrusted: ['workspace-text', 'channel-post'],
+  run: async (ctx, input) => {
+    if (input.channelId) {
+      await channelRow(ctx, input.channelId);
+    }
+    const mode = input.mode ?? 'posts';
+    const days = input.days ?? 30;
+    const limit = input.limit ?? 20;
+    const query = {
+      days,
+      ...(input.channelId ? { integrationId: input.channelId } : {}),
+      ...(input.platform ? { platform: input.platform } : {}),
+      ...(input.format ? { format: input.format } : {}),
+      ...(input.tag ? { tag: input.tag } : {}),
+      ...(input.verdict ? { verdict: input.verdict } : {}),
+      ...(input.search ? { search: input.search } : {}),
+      limit,
+    };
+    const dashboard = ctx.service(ResultsDashboardService);
+    if (mode === 'releases') {
+      const result = await dashboard.getReleases(ctx.organizationId, query);
+      return {
+        mode: 'releases' as const,
+        days,
+        releases: result.releases.slice(0, limit),
+        suggestions: result.suggestions,
+      };
+    }
+    const result = await dashboard.getPosts(ctx.organizationId, query);
+    return {
+      mode: 'posts' as const,
+      days,
+      posts: result.posts,
+      facets: result.facets,
+    };
+  },
+  summarize: (output) => ({ ...output }),
+});
+
+export const analyticsInsights = defineCapability({
+  id: 'analytics.insights',
+  group: 'analytics',
+  label: {
+    ru: 'Форматы, теги и кандидаты на повтор',
+    en: 'Formats, tags, and evergreen candidates',
+  },
+  description:
+    'Read «Результаты» performance insights for the caller’s workspace: breakdown by normalized platform formats (`short_video`, `long_video`, `post`, `carousel`, `thread`, `story`), breakdown by the workspace’s own custom tags (zero hardcoded rubrics), and the two-bucket Evergreen republish queue (`minAgeDays` default 60, optional `maxAgeDays` e.g. 90): `provenHits` (≥ 2× channel norm) and `highEngagementLowReach` (< 1× median reach with top-25% Save/Share/ER), excluding items republished in the last 45 days. Free.',
+  input: z.object({
+    days: periodDaysInput,
+    minAgeDays: z
+      .number()
+      .int()
+      .min(14)
+      .max(365)
+      .optional()
+      .describe('Minimum post age in days for evergreen candidates (default 60)'),
+    maxAgeDays: z
+      .number()
+      .int()
+      .min(14)
+      .max(730)
+      .optional()
+      .describe(
+        'Optional maximum post age in days for evergreen candidates (e.g. 90 for the 60–90 day window)'
+      ),
+  }),
+  risk: 'read',
+  door: door(AnalyticsController, 'getResultsInsights'),
+  untrusted: ['workspace-text', 'channel-post'],
+  run: async (ctx, input) => {
+    return ctx.service(ResultsDashboardService).getInsights(ctx.organizationId, {
+      days: input.days ?? 30,
+      minAgeDays: input.minAgeDays ?? 60,
+      ...(input.maxAgeDays !== undefined ? { maxAgeDays: input.maxAgeDays } : {}),
+    });
   },
   summarize: (output) => ({ ...output }),
 });

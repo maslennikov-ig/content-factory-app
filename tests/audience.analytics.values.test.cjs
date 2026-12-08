@@ -148,25 +148,29 @@ test('stock and unit cases are tied to actual Telegram, TikTok and YouTube provi
   );
 });
 
-test('the current audience view renders the latest count and an explicit missing value', () => {
-  const { AudienceAnalyticsView } = loadView(
-    'apps/frontend/src/components/platform-analytics/audience.analytics.view.tsx'
+test('the current results view renders the latest follower count and an explicit missing value for private Telegram views', () => {
+  const { ResultsDashboardView } = loadView(
+    'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx'
+  );
+  const { scene } = loadView(
+    'apps/frontend/src/components/interface-review/analytics-billing/production-analytics.scene.tsx'
   );
   const html = renderToStaticMarkup(
-    React.createElement(AudienceAnalyticsView, {
+    React.createElement(ResultsDashboardView, {
       state: 'default',
       locale: 'en',
-      selectedChannelId: 'inert',
-      channels: [{ id: 'inert', name: 'Channel', identifier: 'telegram' }],
-      metrics: [
-        { label: 'Subscribers', data: points([100, 120]) },
-        { label: 'Followers', data: [] },
-      ],
+      days: 30,
+      overview: scene.fixture.overview,
+      posts: scene.fixture.posts,
+      releases: scene.fixture.releases,
+      insights: scene.fixture.insights,
     })
   );
-  expect(html).toContain('>120</p>');
-  expect(html).not.toContain('>220</p>');
-  expect(html).toContain('>—</p>');
+  expect(html).toContain('Followers: 11,200 (+340)');
+  expect(html).toContain('Followers: 3,620 (+70)');
+  expect(html).toContain('Audience: 14,820 (+410)');
+  expect(html).toContain('Private community Telegram');
+  expect(html).toContain('>—<');
 });
 
 function renderLegacy(file, exportName, metrics) {
@@ -230,10 +234,6 @@ function renderLegacy(file, exportName, metrics) {
 }
 
 test.each([
-  [
-    'apps/frontend/src/components/platform-analytics/render.analytics.tsx',
-    'RenderAnalytics',
-  ],
   ['apps/frontend/src/components/launches/statistics.tsx', 'StatisticsModal'],
 ])(
   'existing %s totals use shared stock and unit semantics',

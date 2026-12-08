@@ -109,6 +109,9 @@ describe('what the model is offered', () => {
         'texts_related',
         'analytics_production',
         'analytics_channel',
+        'analytics_overview',
+        'analytics_posts',
+        'analytics_insights',
         // The media library is read by every member (kcxz.25).
         'media_library',
         'piece_list',

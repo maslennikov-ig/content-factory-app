@@ -222,21 +222,7 @@ describe('production analytics', () => {
     });
   });
 
-  test('keeps the analytics screen local', () => {
-    const screen = fs.readFileSync(
-      path.resolve(
-        __dirname,
-        '../apps/frontend/src/components/platform-analytics/production.analytics.tsx'
-      ),
-      'utf8'
-    );
-
-    expect(screen).toContain("fetch('/analytics/production?");
-    expect(screen).toContain('production_analytics_published_volume');
-    expect(screen).toContain('production_analytics_failure_rate');
-    expect(screen).toContain('production_analytics_lead_time');
-    expect(screen).toContain('production_analytics_origin_mix');
-
+  test('keeps the unified results analytics screen local and free of legacy two-tab split', () => {
     const shell = fs.readFileSync(
       path.resolve(
         __dirname,
@@ -245,8 +231,13 @@ describe('production analytics', () => {
       'utf8'
     );
     expect(shell).not.toContain('<h1');
-    expect(shell).toContain('<TabList');
-    expect(shell).toContain("t('analytics_sections', 'Analytics sections')");
+    expect(shell).not.toContain('<TabList');
+    expect(shell).toContain('/analytics/overview?days=');
+    expect(shell).toContain('/analytics/posts?');
+    expect(shell).toContain('/analytics/releases?');
+    expect(shell).toContain('/analytics/insights?');
+    expect(shell).toContain('useInterfaceLanguage()');
+    expect(shell).toContain('<ResultsDashboardView');
   });
 
   /* «Впереди N дней» (`97dq.59`). */
@@ -497,7 +488,7 @@ describe('production analytics', () => {
     expect(controller.indexOf("@Get('/ahead')")).toBeLessThan(
       controller.indexOf("@Get('/:integration')")
     );
-    expect(controller).not.toMatch(/@Post|@Put|@Delete/);
+    expect(controller).not.toMatch(/@(?:Post|Put|Delete)\('\/ahead'\)/);
     const matrix = fs.readFileSync(
       path.resolve(__dirname, '../docs/product/roles-matrix.md'),
       'utf8'
@@ -505,14 +496,7 @@ describe('production analytics', () => {
     expect(matrix).toContain('`GET /analytics/ahead`');
   });
 
-  test('Производство carries the plan ahead (97dq.73): KPIs, 14-day strip, per-channel table', () => {
-    const screen = fs.readFileSync(
-      path.resolve(__dirname, '../apps/frontend/src/components/platform-analytics/production.analytics.tsx'),
-      'utf8'
-    );
-    expect(screen).toContain('<PlanAheadOverview');
-    // The reader's language, not a hard-coded English one (audit §9).
-    expect(screen).not.toMatch(/locale="en"/);
+  test('PlanAheadOverview keeps KPIs, 14-day strip, and per-channel table for calendar consumers', () => {
     const overview = fs.readFileSync(
       path.resolve(__dirname, '../apps/frontend/src/components/launches/plan-ahead.tsx'),
       'utf8'

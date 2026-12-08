@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import mime from 'mime';
 import { z } from 'zod';
 import { PostsController } from '@contentfactory/backend/api/routes/posts.controller';
+import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
 import { stripHtmlValidation } from '@contentfactory/helpers/utils/strip.html.validation';
 import { IntegrationService } from '@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service';
 import { MediaService } from '@contentfactory/nestjs-libraries/database/prisma/media/media.service';
@@ -36,6 +37,19 @@ const publicationInput = z.object({
     .describe('Up to ten distinct workspace media IDs. For explicit rich layout reference each ID once by its 1-based slot. Without slots, photos are appended at the end. Omit for text-only rich posts.'),
   format: z.enum(['caption', 'rich']).optional()
     .describe('caption uses a photo or album and a 1024-character caption. rich preserves native formatting and inline media layout. Default: caption.'),
+  pieceId: z
+    .string()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe('Optional workspace ContentPiece ID to link this Telegram publication into a unified Release.'),
+  releaseKey: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Za-z0-9._:-]+$/)
+    .optional()
+    .describe('Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group posts across YouTube, Instagram, TikTok, and Telegram into one unified Release on the Results dashboard.'),
 });
 type PublicationInput = z.infer<typeof publicationInput>;
 
@@ -127,6 +141,15 @@ export async function prepareTelegramReadyPost(ctx: ApprovalDescribeContext, inp
       },
     });
   }
+  if (input.releaseKey || input.pieceId) {
+    Object.assign(body.posts[0].settings, {
+      _cfMcpMeta: {
+        format: input.format ?? 'caption',
+        ...(input.pieceId ? { pieceId: input.pieceId } : {}),
+        ...(input.releaseKey ? { releaseKey: input.releaseKey } : {}),
+      },
+    });
+  }
   return { channel, photos, content, caption, body, richLayout };
 }
 
@@ -161,6 +184,8 @@ export const telegramPublishReady = defineCapability({
       format: input.format ?? 'caption',
       photos: photos.map(({ id, path }) => ({ id, path })),
       content: richLayout?.html ?? content,
+      ...(input.pieceId ? { pieceId: input.pieceId } : {}),
+      ...(input.releaseKey ? { releaseKey: input.releaseKey } : {}),
     };
   },
   run: async (ctx, input) => {
@@ -186,6 +211,25 @@ export const telegramPublishReady = defineCapability({
     }
     const saved = await findPost(ctx, id);
     if (!saved) throw codedFailure('TELEGRAM_PUBLICATION_UNKNOWN', 'Read publication status before taking any further action.');
+    if (input.releaseKey || input.pieceId) {
+      let resultsSync: ResultsSyncService | undefined;
+      try {
+        resultsSync = ctx.service(ResultsSyncService);
+      } catch {
+        resultsSync = undefined;
+      }
+      if (resultsSync?.bindPublishedPostRelease) {
+        await resultsSync.bindPublishedPostRelease({
+          organizationId: ctx.organizationId,
+          postId: saved.id,
+          integrationId: saved.integrationId,
+          platform: 'telegram',
+          format: input.format ?? 'caption',
+          releaseKey: input.releaseKey ?? null,
+          pieceId: input.pieceId ?? null,
+        });
+      }
+    }
     return receipt(saved);
   },
   summarize: output => output,

@@ -64,7 +64,13 @@ import { useHasScroll } from '@contentfactory/frontend/components/ui/is.scroll.h
 import { useShortlinkPreference } from '@contentfactory/frontend/components/settings/shortlink-preference.component';
 import dayjs from 'dayjs';
 import { Button } from '@contentfactory/react/form/button';
+import { Toggle } from '@contentfactory/react/form/toggle';
+import { Hint } from '@contentfactory/react/layout/hint';
 import { composeCopy } from '@contentfactory/frontend/components/new-launch/compose.copy';
+import {
+  hasTrackableExternalLinks,
+  resolveInitialComposerShortLink,
+} from '@contentfactory/frontend/components/new-launch/compose-link-tracking';
 import { useUser } from '@contentfactory/frontend/components/layout/user.context';
 import { isOrganizationEditor } from '@contentfactory/nestjs-libraries/user/organization.roles';
 import { PlatformBadge } from '@contentfactory/react/platform/platform.badge';
@@ -96,6 +102,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   const toaster = useToaster();
   const modal = useModals();
   const { data: shortlinkPreferenceData } = useShortlinkPreference();
+  const [shortLinkOverride, setShortLinkOverride] = useState<boolean | null>(
+    null
+  );
 
   const { addEditSets, mutate, customClose, dummy, extension } = props;
 
@@ -246,6 +255,30 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           ?.integrationValue ?? state.global;
       return editorPlainText(boxes.map((box) => box.content).join(' '));
     })
+  );
+  const hasExternalLinksInComposer = useLaunchStore(
+    useShallow((state) => {
+      const nonStrippingChannels = state.internal.filter(
+        (item) => !(item.integration as { stripLinks?: boolean })?.stripLinks
+      );
+      const texts: string[] = [
+        ...state.global.map((box) => box.content),
+        ...nonStrippingChannels.flatMap((item) =>
+          item.integrationValue.map((box) => box.content)
+        ),
+      ];
+      if (
+        state.selectedIntegrations.length > 0 &&
+        nonStrippingChannels.length === 0
+      ) {
+        return false;
+      }
+      return hasTrackableExternalLinks(texts);
+    })
+  );
+  const shortLinkEnabled = resolveInitialComposerShortLink(
+    shortlinkPreferenceData?.shortlink,
+    shortLinkOverride
   );
   const relatedPlatform =
     integrations.find((one) => one.id === current)?.identifier ?? null;
@@ -616,43 +649,10 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         }
       }
 
-      const shortlinkPreference = shortlinkPreferenceData?.shortlink || 'ASK';
-
-      let shortLink = false;
-
-      if (!dummy && shortlinkPreference !== 'NO') {
-        const shortLinkUrl = await (
-          await fetch('/posts/should-shortlink', {
-            method: 'POST',
-            body: JSON.stringify({
-              messages: allValues
-                // platforms that remove links won't keep shortlinks either
-                .filter(
-                  (p: any) => !integrationById(p.id)?.integration?.stripLinks
-                )
-                .flatMap((p: any) => p.values.flatMap((a: any) => a.content)),
-            }),
-          })
-        ).json();
-
-        if (shortLinkUrl.ask) {
-          if (shortlinkPreference === 'YES') {
-            // Automatically shortlink without asking
-            shortLink = true;
-          } else {
-            // ASK: Show the dialog
-            shortLink = await deleteDialog(
-              t(
-                'shortlink_urls_question',
-                'Do you want to shortlink the URLs? it will let you get statistics over clicks'
-              ),
-              t('yes_shortlink_it', 'Yes, shortlink it!'),
-              undefined,
-              t('no_original_urls', 'No, original URLs')
-            );
-          }
-        }
-      }
+      const shortLink =
+        !dummy && !addEditSets && hasExternalLinksInComposer
+          ? shortLinkEnabled
+          : false;
 
       const data = {
         type,
@@ -726,7 +726,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       date,
       addEditSets,
       dummy,
-      shortlinkPreferenceData,
+      addEditSets,
+      hasExternalLinksInComposer,
+      shortLinkEnabled,
       researchSources,
       contentIntelligenceProvenance,
       contentIntelligenceLoadState,
@@ -862,6 +864,24 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                       text={editorText}
                       platform={relatedPlatform}
                     />
+                    {!dummy && !addEditSets && hasExternalLinksInComposer && (
+                      <div
+                        data-testid="composer-shorten-track-links"
+                        className="flex items-center gap-[8px] pt-[4px]"
+                      >
+                        <Toggle
+                          checked={shortLinkEnabled}
+                          onChange={setShortLinkOverride}
+                          disabled={!canWritePosts}
+                          label={composeCopy[voiceLocale].shortenAndTrackLinks}
+                        />
+                        <Hint
+                          label={composeCopy[voiceLocale].shortenAndTrackLinks}
+                        >
+                          {composeCopy[voiceLocale].shortenAndTrackLinksHint}
+                        </Hint>
+                      </div>
+                    )}
                     <div
                       id="social-empty"
                       className={clsx(

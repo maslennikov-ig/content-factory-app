@@ -101,6 +101,9 @@ import { pieceRead } from './catalogue/material-read.capabilities';
 import { researchSearch } from './catalogue/research.capabilities';
 import {
   analyticsChannel,
+  analyticsInsights,
+  analyticsOverview,
+  analyticsPosts,
   analyticsProduction,
 } from './catalogue/analytics.capabilities';
 import {
@@ -245,6 +248,9 @@ export const CAPABILITY_CATALOGUE: readonly CapabilityDeclaration[] = [
   textSlopCheck as CapabilityDeclaration,
   analyticsProduction as CapabilityDeclaration,
   analyticsChannel as CapabilityDeclaration,
+  analyticsOverview as CapabilityDeclaration,
+  analyticsPosts as CapabilityDeclaration,
+  analyticsInsights as CapabilityDeclaration,
   mediaLibrary as CapabilityDeclaration,
   mediaGenerate as CapabilityDeclaration,
   mediaKeep as CapabilityDeclaration,

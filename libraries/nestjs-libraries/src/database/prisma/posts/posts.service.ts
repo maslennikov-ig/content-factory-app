@@ -321,7 +321,8 @@ export class PostsService {
     const getPost = await this.getPostsRecursively(id, true, orgId, true);
     const content = getPost.map((p) => p.content);
     const shortLinksTracking = await this._shortLinkService.getStatistics(
-      content
+      content,
+      orgId
     );
     const providerIdentifier = getPost[0]?.integration?.providerIdentifier;
     // A provider that is no longer registered — a retired network, a stored
@@ -1101,7 +1102,8 @@ export class PostsService {
           ? messages
           : await this._shortLinkService.convertTextToShortLinks(
               orgId,
-              messages
+              messages,
+              { integrationId: post.integration.id }
             );
 
       post.value = (post.value || []).map((p, i) => ({
@@ -1155,6 +1157,14 @@ export class PostsService {
        * порядок намеренно.
        */
       this.recordVoiceEdit(orgId, posts[0].id, post.value).catch(() => {});
+
+      await Promise.resolve(
+        this._shortLinkService?.bindTrackedLinksInPostTexts?.(orgId, {
+          postId: posts[0].id,
+          integrationId: post.integration.id,
+          texts: (post.value || []).map((item) => item.content),
+        })
+      ).catch(() => {});
 
       postList.push({
         postId: posts[0].id,

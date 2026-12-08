@@ -20,6 +20,7 @@ export const AUDIENCE_ANALYTICS_PLATFORMS = [
   'pinterest',
   'telegram',
   'threads',
+  'vk',
   'x',
 ] as const;
 
@@ -29,6 +30,7 @@ const NINETY_DAYS = [
   'linkedin-page',
   'pinterest',
   'youtube',
+  'vk',
   'x',
   'gmb',
 ];

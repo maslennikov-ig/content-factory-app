@@ -243,6 +243,12 @@
         "key:PublicationKeyV106"
       ],
       "PostActivityV110.searchForMissingThreeHoursPostsV111": []
+    },
+    "apps/orchestrator/src/activities/post.metrics.sync.activity.v1.ts": {
+      "PostMetricsSyncActivityV1.syncDuePostMetricsV1": [],
+      "PostMetricsSyncActivityV1.backfillChannelPostsV1": [
+        "input:{ organizationId: string; integrationId: string; }"
+      ]
     }
   },
   "workflows": {
@@ -407,6 +413,12 @@
     },
     "apps/orchestrator/src/workflows/missing.post.workflow.v111.ts": {
       "missingPostWorkflowV111": []
+    },
+    "apps/orchestrator/src/workflows/post.metrics.sync.workflow.v1.ts": {
+      "postMetricsScheduledSyncWorkflowV1": [],
+      "channelInitialBackfillWorkflowV1": [
+        "input:{ organizationId: string; integrationId: string; }"
+      ]
     }
   }
 }

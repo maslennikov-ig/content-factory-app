@@ -1,10 +1,12 @@
 import { providerErrorDiagnostic } from './provider-error-diagnostic';
 import {
+  AnalyticsData,
   AuthTokenDetails,
   PostDetails,
   PostResponse,
   SocialProvider,
 } from '@contentfactory/nestjs-libraries/integrations/social/social.integrations.interface';
+import { normalizeAnalytics } from '@contentfactory/nestjs-libraries/integrations/social/analytics.data';
 import { makeId } from '@contentfactory/nestjs-libraries/services/make.is';
 import dayjs from 'dayjs';
 import { BadBody, RefreshToken, SocialAbstract } from '@contentfactory/nestjs-libraries/integrations/social.abstract';
@@ -308,5 +310,184 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
         status: 'completed',
       },
     ];
+  }
+
+  async analyticsSnapshot(id: string, accessToken: string) {
+    const ownerId = String(id).trim();
+    const isGroup = ownerId.startsWith('-');
+    const url = isGroup
+      ? `https://api.vk.ru/method/groups.getById?group_id=${encodeURIComponent(
+          ownerId.slice(1)
+        )}&fields=members_count&v=5.251&access_token=${encodeURIComponent(accessToken)}`
+      : `https://api.vk.ru/method/users.get?user_ids=${encodeURIComponent(
+          ownerId
+        )}&fields=followers_count&v=5.251&access_token=${encodeURIComponent(accessToken)}`;
+    const all = await (await fetch(url)).json();
+    this.checkApiError(all);
+    const count = isGroup
+      ? Number(all?.response?.groups?.[0]?.members_count ?? all?.response?.[0]?.members_count)
+      : Number(all?.response?.[0]?.followers_count);
+    if (!Number.isFinite(count) || count < 0) return [];
+    return [{ metric: 'Followers', value: Math.round(count) }];
+  }
+
+  async analytics(
+    id: string,
+    accessToken: string,
+    date: number
+  ): Promise<AnalyticsData[]> {
+    const today = dayjs().format('YYYY-MM-DD');
+    const sinceSec = dayjs().subtract(date, 'day').unix();
+    try {
+      const result: AnalyticsData[] = [];
+      const snap = await this.analyticsSnapshot(id, accessToken).catch(() => []);
+      if (snap.length > 0) {
+        result.push({
+          label: 'Followers',
+          percentageChange: null,
+          data: [{ total: String(snap[0].value), date: today }],
+        });
+      }
+
+      const wallRes = await (
+        await fetch(
+          `https://api.vk.ru/method/wall.get?owner_id=${encodeURIComponent(
+            id
+          )}&count=40&v=5.251&access_token=${encodeURIComponent(accessToken)}`
+        )
+      ).json();
+      if (!wallRes?.error && Array.isArray(wallRes?.response?.items)) {
+        const byDay = new Map<
+          string,
+          { views: number; hasViews: boolean; likes: number; comments: number; shares: number }
+        >();
+        for (const item of wallRes.response.items) {
+          const ts = Number(item?.date);
+          if (!Number.isFinite(ts) || ts < sinceSec) continue;
+          const dayStr = dayjs.unix(ts).format('YYYY-MM-DD');
+          const cur = byDay.get(dayStr) ?? {
+            views: 0,
+            hasViews: false,
+            likes: 0,
+            comments: 0,
+            shares: 0,
+          };
+          const vCount = Number(item?.views?.count);
+          if (Number.isFinite(vCount) && vCount >= 0) {
+            cur.views += vCount;
+            cur.hasViews = true;
+          }
+          cur.likes += Number(item?.likes?.count) || 0;
+          cur.comments += Number(item?.comments?.count) || 0;
+          cur.shares += Number(item?.reposts?.count) || 0;
+          byDay.set(dayStr, cur);
+        }
+
+        const days = [...byDay.keys()].sort();
+        if (days.some((d) => byDay.get(d)?.hasViews)) {
+          result.push({
+            label: 'Views',
+            percentageChange: null,
+            data: days
+              .filter((d) => byDay.get(d)?.hasViews)
+              .map((d) => ({ total: String(byDay.get(d)!.views), date: d })),
+          });
+        }
+        if (days.length > 0) {
+          result.push(
+            {
+              label: 'Likes',
+              percentageChange: null,
+              data: days.map((d) => ({ total: String(byDay.get(d)!.likes), date: d })),
+            },
+            {
+              label: 'Comments',
+              percentageChange: null,
+              data: days.map((d) => ({ total: String(byDay.get(d)!.comments), date: d })),
+            },
+            {
+              label: 'Shares',
+              percentageChange: null,
+              data: days.map((d) => ({ total: String(byDay.get(d)!.shares), date: d })),
+            }
+          );
+        }
+      }
+
+      return normalizeAnalytics(result);
+    } catch {
+      return [];
+    }
+  }
+
+  async postAnalytics(
+    integrationId: string,
+    accessToken: string,
+    postId: string,
+    _fromDate: number
+  ): Promise<AnalyticsData[]> {
+    const today = dayjs().format('YYYY-MM-DD');
+    try {
+      const qualified = postId.includes('_') ? postId : `${integrationId}_${postId}`;
+      const all = await (
+        await fetch(
+          `https://api.vk.ru/method/wall.getById?posts=${encodeURIComponent(
+            qualified
+          )}&v=5.251&access_token=${encodeURIComponent(accessToken)}`
+        )
+      ).json();
+      if (all?.error) return [];
+      const item = Array.isArray(all?.response?.items)
+        ? all.response.items[0]
+        : Array.isArray(all?.response)
+          ? all.response[0]
+          : null;
+      if (!item) return [];
+
+      const result: AnalyticsData[] = [];
+      const wallViews = item?.views?.count;
+      const videoViews = item?.attachments?.find((a: any) => a?.type === 'video')?.video?.views;
+      const bestViews =
+        typeof wallViews === 'number' && typeof videoViews === 'number'
+          ? Math.max(wallViews, videoViews)
+          : typeof wallViews === 'number'
+            ? wallViews
+            : typeof videoViews === 'number'
+              ? videoViews
+              : undefined;
+
+      if (bestViews !== undefined) {
+        result.push({
+          label: 'Views',
+          percentageChange: null,
+          data: [{ total: String(bestViews), date: today }],
+        });
+      }
+      if (item?.likes?.count !== undefined) {
+        result.push({
+          label: 'Likes',
+          percentageChange: null,
+          data: [{ total: String(item.likes.count), date: today }],
+        });
+      }
+      if (item?.comments?.count !== undefined) {
+        result.push({
+          label: 'Comments',
+          percentageChange: null,
+          data: [{ total: String(item.comments.count), date: today }],
+        });
+      }
+      if (item?.reposts?.count !== undefined) {
+        result.push({
+          label: 'Shares',
+          percentageChange: null,
+          data: [{ total: String(item.reposts.count), date: today }],
+        });
+      }
+
+      return normalizeAnalytics(result);
+    } catch {
+      return [];
+    }
   }
 }
