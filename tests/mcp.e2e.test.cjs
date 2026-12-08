@@ -205,6 +205,7 @@ describe('the tools', () => {
       'video_access_v2',
       'video_jobs_v2',
       'video_status_v2',
+      'voice_status',
       'workspace_snapshot',
       'channels_list',
       'piece_list',

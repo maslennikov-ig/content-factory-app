@@ -118,6 +118,7 @@ describe('what the model is offered', () => {
         'plan_calendar',
         'plan_ready',
         'skill_read',
+        'voice_status',
         'workspace_snapshot',
       ].sort()
     );

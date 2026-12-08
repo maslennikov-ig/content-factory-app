@@ -680,6 +680,7 @@ describe('actual Nest wiring and public routes', () => {
         './routes/video-access.controller': { VideoAccessController: class VideoAccessController {} },
         './routes/video-heygen-controls.controller.v2': { VideoHeygenControlsControllerV2: class VideoHeygenControlsControllerV2 {} },
         './routes/video-heygen-style-voice.controller.v1': { VideoHeygenStyleVoiceControllerV1: class VideoHeygenStyleVoiceControllerV1 {} },
+        './routes/elevenlabs.controller': { ElevenLabsController: class ElevenLabsController {} },
       },
       {
         sources,

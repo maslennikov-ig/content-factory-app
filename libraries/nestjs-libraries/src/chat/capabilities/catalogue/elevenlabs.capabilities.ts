@@ -22,7 +22,7 @@ export const voiceStatus = defineCapability({
 
 export const voicePronunciationSet = defineCapability({
   id: 'voice.pronunciation_set',
-  group: 'avatar',
+  group: 'media',
   label: { ru: 'Ударения и произношение', en: 'Set pronunciation rules' },
   description:
     'Save word-to-pronunciation aliases (such as brand names, acronyms, or Russian stress hints) on an avatar ElevenLabs voice so future voiceovers pronounce them consistently.',

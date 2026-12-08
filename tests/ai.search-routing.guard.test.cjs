@@ -343,7 +343,7 @@ describe('экран не выбирает движок и не трогает �
   test('поля движков рисуются только на своём ключе, и OpenRouter не обещан как fallback', () => {
     // Any indentation: the section became two rows on 23.09.2026 (97dq.51)
     // and the block moved one level in without changing what it says.
-    expect(screen).toMatch(/\{ownKeys &&\s+KEYED_SEARCH_PROVIDERS\.map/);
+    expect(screen).toMatch(/\{ownKeys &&\s*\(\s*<div[^>]*>\s*\{KEYED_SEARCH_PROVIDERS\.map/);
     expect(screen).toContain('words.search.returnToSystem(');
     expect(screen).toContain('words.search.returnToSystemHint');
     expect(screen).toContain('words.search.systemKeys');

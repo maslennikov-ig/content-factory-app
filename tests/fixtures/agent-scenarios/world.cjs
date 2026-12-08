@@ -2739,6 +2739,58 @@ const createWorld = (overrides = {}) => {
         return rows.allowance ? { ...rows.allowance } : { mode: 'workspace_key' };
       },
     },
+    ElevenLabsService: {
+      getWorkspaceStatus: async (organizationId) => {
+        scoped('ElevenLabsService.getWorkspaceStatus', organizationId);
+        return {
+          configured: true,
+          enabled: true,
+          canUseInstantVoiceCloning: true,
+          monthlyCharLimit: 100000,
+          usedCharsThisMonth: 1200,
+          remainingCharsThisMonth: 98800,
+          tier: 'creator',
+        };
+      },
+      updatePronunciationRules: async (organizationId, avatarId, rules) => {
+        scoped('ElevenLabsService.updatePronunciationRules', organizationId);
+        writes.push(['elevenlabs.pronunciation', avatarId, rules.length]);
+        return {
+          avatarId,
+          voiceId: 'voice-1',
+          voiceName: 'Denis',
+          pronunciationRules: rules,
+        };
+      },
+      synthesizePostAudio: async (organizationId, input) => {
+        scoped('ElevenLabsService.synthesizePostAudio', organizationId);
+        writes.push(['elevenlabs.narrate_post', input.avatarId ?? 'a1', input.purpose ?? 'auto']);
+        return {
+          mediaId: 'media-voice-1',
+          url: '/uploads/voice-1.opus',
+          mimeType: 'audio/ogg',
+          formatKind: 'telegram_voice',
+          durationSeconds: 4.5,
+          voiceName: 'Denis',
+        };
+      },
+    },
+    ElevenLabsReelNarrationService: {
+      narrateLocalReel: async (organizationId, userId, input) => {
+        scoped('ElevenLabsReelNarrationService.narrateLocalReel', organizationId);
+        writes.push(['elevenlabs.narrate_reel', input.operationId, userId]);
+        return {
+          composition: {
+            mediaId: 'media-reel-1',
+            url: '/uploads/reel-voiced.mp4',
+            durationSeconds: 8.2,
+          },
+          narrationMediaId: 'media-narration-1',
+          musicMediaId: input.includeAmbient === false ? null : 'media-ambient-1',
+          voiceName: 'Denis',
+        };
+      },
+    },
   });
 
   return {

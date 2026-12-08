@@ -332,7 +332,9 @@ describe('settings navigation follows the role matrix', () => {
     expect(globalSettings).toMatch(
       /isAdmin &&\s+!isHiddenSettingsRow\('shortlink_preference'\) &&\s+\(\s*<ShortlinkPreferenceComponent \/>/
     );
-    expect(globalSettings).toMatch(/isAdmin && <AiProviderComponent \/>/);
+    expect(globalSettings).toMatch(
+      /showAiOrMedia && isAdmin &&\s*\(\s*<AiProviderComponent sectionFilter=\{aiFilter\} \/>/
+    );
   });
 
   /**
