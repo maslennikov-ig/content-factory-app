@@ -38,7 +38,7 @@ import { SocialFactoryMeasurementService } from './measurement/measurement.servi
 import { SocialFactoryLearningService } from './learning/learning.service';
 import { EditorialDecisionService } from './autonomy/editorial-decision.service';
 import { Global, Module } from '@nestjs/common';
-import {CampaignLocalCompositionServiceV2} from './editorial/local-composition.service.v2';
+import {CampaignLocalCompositionServiceV2,CAMPAIGN_ALIGNMENT_EVIDENCE_STORE_V2} from './editorial/local-composition.service.v2';
 import {CAMPAIGN_LOCAL_COMPOSITION_SERVICE_V2} from './local-composition.operation.v2';
 import {LocalCompositionExecutionV2,LocalCompositionRecoveryV2} from './local-composition-execution.v2';
 import {LOCAL_COMPOSITION_EXECUTION_V2} from '../../videos/production/local-composition-execution.port.v2';
@@ -53,7 +53,7 @@ import { SocialFactoryService } from './social-factory.service';
 @Global()
 @Module({
   imports:[AgentModule,VideoModule],
-  providers:[CampaignLocalCompositionServiceV2,{provide:CAMPAIGN_LOCAL_COMPOSITION_SERVICE_V2,useExisting:CampaignLocalCompositionServiceV2},LocalCompositionExecutionV2,LocalCompositionRecoveryV2,{provide:LOCAL_COMPOSITION_EXECUTION_V2,useExisting:LocalCompositionExecutionV2},NativeClipPreproductionServiceV1,NativeClipProductionServiceV1,NativeClipVisionReviewServiceV1,{provide:NATIVE_CLIP_PRODUCTION_PORT_V1,useExisting:NativeClipProductionServiceV1},CampaignLocalReelServiceV1,SourceArtifactRepositoryV1,SourceArtifactServiceV1,DraftDestinationServiceV1,SocialFactoryMaterialEditService,
+  providers:[CampaignLocalCompositionServiceV2,{provide:CAMPAIGN_LOCAL_COMPOSITION_SERVICE_V2,useExisting:CampaignLocalCompositionServiceV2},{provide:CAMPAIGN_ALIGNMENT_EVIDENCE_STORE_V2,useExisting:SocialFactoryRepository},LocalCompositionExecutionV2,LocalCompositionRecoveryV2,{provide:LOCAL_COMPOSITION_EXECUTION_V2,useExisting:LocalCompositionExecutionV2},NativeClipPreproductionServiceV1,NativeClipProductionServiceV1,NativeClipVisionReviewServiceV1,{provide:NATIVE_CLIP_PRODUCTION_PORT_V1,useExisting:NativeClipProductionServiceV1},CampaignLocalReelServiceV1,SourceArtifactRepositoryV1,SourceArtifactServiceV1,DraftDestinationServiceV1,SocialFactoryMaterialEditService,
     ShortLinkService,SocialFactoryAttributionService,SocialFactoryHelixaExchangeService,SocialFactoryOptionalAnalyticsService,
     {provide:SOCIAL_FACTORY_OPTIONAL_ANALYTICS,inject:[ContentSourceRegistryRepository],useFactory:(sources:ContentSourceRegistryRepository)=>[new LicensedAnalyticsExportAdapter(sources)]},
     {provide:SOCIAL_FACTORY_OPTIONAL_ANALYTICS_AUTHORITY,inject:[EditorialSourceAuthorityV1],useFactory:(authority:EditorialSourceAuthorityV1)=>({read:async(org:string,channelId:string,sourceIds:string[])=>{const result=await authority.read(org,channelId,sourceIds,'licensed_registry_export_v1');return {...result,documents:result.documents.flatMap(document=>document.evidence.map(evidence=>({...document,evidence})))}}})},

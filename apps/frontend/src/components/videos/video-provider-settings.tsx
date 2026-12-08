@@ -51,7 +51,7 @@ export function VideoProviderSettings({inHub = false, providerFilter, apiSources
     } catch (error) { setFailed(true); throw error; }
     finally { setPending(null); }
   };
-  if (!inHub) return <SettingsSection layout="row" title={words.settings} caption={hubWords.hubNote}><a href="/third-party" className={buttonClassName({variant: 'secondary'})}>{hubWords.manage}</a></SettingsSection>;
+  if (!inHub) return <SettingsSection layout="row" title={words.settings} hintLabel={words.settings} hint={hubWords.hubNote}><a href="/third-party" className={`${buttonClassName({variant: 'secondary'})} self-start`}>{hubWords.manage}</a></SettingsSection>;
   if (!canEdit) return <p role="status" className="cf-body-sm text-cf-ink-muted">{hubWords.admin}</p>;
   return <SettingsSection layout="row" title={words.settings} caption={words.budgetNote}>
     {!settings.data ? settings.error ? <ErrorState title={words.failed} action={<Button variant="secondary" onClick={() => settings.mutate()}>{words.refresh}</Button>} /> : <SkeletonRows rows={3} label={words.loading} /> : <>

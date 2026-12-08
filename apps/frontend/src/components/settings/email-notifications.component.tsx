@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
 import useSWR from 'swr';
-import { Slider } from '@contentfactory/react/form/slider';
+import { Toggle } from '@contentfactory/react/form/toggle';
+import { Hint } from '@contentfactory/react/layout/hint';
 import { useToaster } from '@contentfactory/react/toaster/toaster';
 import { useT } from '@contentfactory/react/translation/get.transation.service.client';
 import { Progress } from '../ui/progress';
@@ -110,68 +111,61 @@ const EmailNotificationsComponent = () => {
     );
   }
 
+  const sectionTitle = t('email_notifications', 'Email Notifications');
+  const successLabel = t('success_emails', 'Success Emails');
+  const failureLabel = t('failure_emails', 'Failure Emails');
+  const streakLabel = t('streak_emails', 'Streak Reminder Emails');
+
   return (
     <SettingsSection
       layout="row"
-      title={t('email_notifications', 'Email Notifications')}
-      caption={words.email}
+      title={sectionTitle}
+      hintLabel={words.hintFor(sectionTitle)}
+      hint={words.email}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex flex-col">
-          <div className="cf-label-md text-cf-ink">
-            {t('success_emails', 'Success Emails')}
-          </div>
-          <div className="cf-body-sm text-cf-ink-muted">
+      <div className="flex flex-col gap-[12px]">
+        <div className="flex flex-wrap items-center gap-[8px]">
+          <Toggle
+            checked={localSettings.sendSuccessEmails}
+            label={successLabel}
+            onChange={(checked) => updateSetting('sendSuccessEmails', checked)}
+          />
+          <Hint label={words.hintFor(successLabel)}>
             {t(
               'success_emails_description',
               'Receive email notifications when posts are published successfully'
             )}
-          </div>
+          </Hint>
         </div>
-        <Slider
-          value={localSettings.sendSuccessEmails ? 'on' : 'off'}
-          onChange={handleSuccessEmailsChange}
-          fill={true}
-        />
-      </div>
-      <div className="flex items-center justify-between">
-        <div className="flex flex-col">
-          <div className="cf-label-md text-cf-ink">
-            {t('failure_emails', 'Failure Emails')}
-          </div>
-          <div className="cf-body-sm text-cf-ink-muted">
+        <div className="flex flex-wrap items-center gap-[8px]">
+          <Toggle
+            checked={localSettings.sendFailureEmails}
+            label={failureLabel}
+            onChange={(checked) => updateSetting('sendFailureEmails', checked)}
+          />
+          <Hint label={words.hintFor(failureLabel)}>
             {t(
               'failure_emails_description',
               'Receive email notifications when posts fail to publish'
             )}
-          </div>
+          </Hint>
         </div>
-        <Slider
-          value={localSettings.sendFailureEmails ? 'on' : 'off'}
-          onChange={handleFailureEmailsChange}
-          fill={true}
-        />
-      </div>
-      {!isHiddenSettingsRow('streak_emails') && (
-        <div className="flex items-center justify-between">
-          <div className="flex flex-col">
-            <div className="cf-label-md text-cf-ink">
-              {t('streak_emails', 'Streak Reminder Emails')}
-            </div>
-            <div className="cf-body-sm text-cf-ink-muted">
+        {!isHiddenSettingsRow('streak_emails') && (
+          <div className="flex flex-wrap items-center gap-[8px]">
+            <Toggle
+              checked={localSettings.sendStreakEmails}
+              label={streakLabel}
+              onChange={(checked) => updateSetting('sendStreakEmails', checked)}
+            />
+            <Hint label={words.hintFor(streakLabel)}>
               {t(
                 'streak_emails_description',
                 'Receive email reminders when your posting streak is about to end'
               )}
-            </div>
+            </Hint>
           </div>
-          <Slider
-            value={localSettings.sendStreakEmails ? 'on' : 'off'}
-            onChange={handleStreakEmailsChange}
-            fill={true}
-          />
-        </div>
-      )}
+        )}
+      </div>
     </SettingsSection>
   );
 };

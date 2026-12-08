@@ -11,6 +11,7 @@ import { AgentModule } from '@contentfactory/nestjs-libraries/agent/agent.module
 import { ThirdPartyModule } from '@contentfactory/nestjs-libraries/3rdparties/thirdparty.module';
 import { VideoModule } from '@contentfactory/nestjs-libraries/videos/video.module';
 import { ChatModule } from '@contentfactory/nestjs-libraries/chat/chat.module';
+import { ElevenLabsModule } from '@contentfactory/nestjs-libraries/elevenlabs/elevenlabs.module';
 import { getTemporalModule } from '@contentfactory/nestjs-libraries/temporal/temporal.module';
 import { TemporalRegisterMissingSearchAttributesModule } from '@contentfactory/nestjs-libraries/temporal/temporal.register';
 import { InfiniteWorkflowRegisterModule } from '@contentfactory/nestjs-libraries/temporal/infinite.workflow.register';
@@ -30,6 +31,7 @@ import { VoiceRetentionModule } from '@contentfactory/backend/services/content-i
     AgentModule,
     ThirdPartyModule,
     VideoModule,
+    ElevenLabsModule,
     ChatModule,
     getTemporalModule(false),
     NewsletterDeliveryRetryModuleV1,

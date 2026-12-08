@@ -1,6 +1,7 @@
 'use client';
 
 import React, { ReactNode } from 'react';
+import { Hint } from '@contentfactory/react/layout/hint';
 import { Panel } from '@contentfactory/frontend/components/ui/surface';
 import {
   SuperadminMark,
@@ -54,6 +55,8 @@ const SectionTitle = ({
 export const SettingsSection = ({
   title,
   caption,
+  hint,
+  hintLabel,
   layout = 'card',
   children,
 }: {
@@ -65,16 +68,28 @@ export const SettingsSection = ({
   title?: ReactNode;
   /** One line under the name, in the row layout only. */
   caption?: ReactNode;
+  /** Help text inside a `?` Hint beside the row title. */
+  hint?: ReactNode;
+  hintLabel?: string;
   layout?: 'card' | 'row';
   children: ReactNode;
 }) =>
   layout === 'row' ? (
     <section
       data-settings-row="true"
-      className="grid gap-[12px] border-b border-cf-border py-[24px] last:border-b-0 md:grid-cols-[260px_minmax(0,1fr)] md:gap-[32px]"
+      className="grid gap-[12px] border-b border-cf-border py-[20px] last:border-b-0 md:grid-cols-[220px_minmax(0,1fr)] md:gap-[24px]"
     >
       <div className="flex min-w-0 flex-col gap-[4px]">
-        {title ? <SectionTitle as="h3">{title}</SectionTitle> : null}
+        {title ? (
+          <div className="flex min-w-0 items-center gap-[4px]">
+            <SectionTitle as="h3">{title}</SectionTitle>
+            {hint && hintLabel ? (
+              <Hint label={hintLabel} className="shrink-0">
+                {hint}
+              </Hint>
+            ) : null}
+          </div>
+        ) : null}
         {caption ? (
           <p className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
             {caption}

@@ -9,6 +9,7 @@ import { useT } from '@contentfactory/react/translation/get.transation.service.c
 import { useUser } from '@contentfactory/frontend/components/layout/user.context';
 import { isOrganizationAdmin } from '@contentfactory/nestjs-libraries/user/organization.roles';
 import { Progress } from '../ui/progress';
+import { LabelledField } from '../ui/field-label';
 import { SettingsSection } from '@contentfactory/frontend/components/settings/settings-section';
 import { settingsWordsFor } from '@contentfactory/frontend/components/settings/settings.copy';
 import { useVariables } from '@contentfactory/react/helpers/variable.context';
@@ -86,36 +87,28 @@ const ShortlinkPreferenceComponent = () => {
     );
   }
 
+  const sectionTitle = t('shortlink_settings', 'Shortlink Settings');
+  const preferenceLabel = t('shortlink_preference', 'Shortlink Preference');
+  const description = t(
+    'shortlink_preference_description',
+    'Control how URLs in your posts are handled. Shortlinks provide click statistics.'
+  );
+
   return (
     <SettingsSection
       layout="row"
-      title={t('shortlink_settings', 'Shortlink Settings')}
-      caption={words.shortlink}
+      title={sectionTitle}
+      hintLabel={words.hintFor(sectionTitle)}
+      hint={description}
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-[24px] gap-y-[12px]">
-        <div className="flex min-w-[200px] flex-col flex-1">
-          <div className="cf-label-md text-cf-ink">
-            {t('shortlink_preference', 'Shortlink Preference')}
-          </div>
-          <div className="cf-body-sm text-cf-ink-muted">
-            {t(
-              'shortlink_preference_description',
-              'Control how URLs in your posts are handled. Shortlinks provide click statistics.'
-            )}
-          </div>
-          {!canChange && (
-            <div className="mt-[4px] cf-body-sm text-cf-ink-muted">
-              {t(
-                'shortlink_preference_admin_only',
-                'Only an administrator of your organization can change this setting.'
-              )}
-            </div>
-          )}
-        </div>
-        {/* 200px cut «Спрашивать каждый раз» to «Спрашивать каждый р»
-            (twelfth stand walk, 14-global-full-d). */}
-        <div className="w-full sm:w-[260px]">
+      <div className="flex flex-col gap-[8px]">
+        <LabelledField
+          id="shortlink-preference"
+          label={preferenceLabel}
+          className="w-full sm:w-[260px]"
+        >
           <Select
+            id="shortlink-preference"
             name="shortlink"
             label=""
             disableForm={true}
@@ -130,7 +123,15 @@ const ShortlinkPreferenceComponent = () => {
             </option>
             <option value="NO">{t('shortlink_no', 'Never shortlink')}</option>
           </Select>
-        </div>
+        </LabelledField>
+        {!canChange && (
+          <p className="cf-body-sm text-cf-ink-muted">
+            {t(
+              'shortlink_preference_admin_only',
+              'Only an administrator of your organization can change this setting.'
+            )}
+          </p>
+        )}
       </div>
     </SettingsSection>
   );

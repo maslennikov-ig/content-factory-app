@@ -36,7 +36,45 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `53bfc5577cf0`
+## Current release `2f383a95aab1`
+
+The production container started on 7 December 2026 at 10:50:23 UTC. It serves
+public commit `2f383a95aab1c5dcc720e34eca3fc2458fc4e441` from private
+`4da45da8a4fccea341c6fa3d36920736c0dedddd` (PR `#1309`), under registry
+digest `sha256:6b3def507ec7c239f1f645109a6cad3b88ece97f2bc4cf21fced96bbdc4e1692`.
+This release fixes five issues from the 7 December multi-channel publishing run:
+confirms TikTok `UPLOAD` (`SEND_TO_USER_INBOX`) deliveries with the real
+`publish_id` and records structured failure diagnostics (`stage`,
+`providerErrorCode`, `publishId`) across `publicationJournal` and
+`post_publication_status`; adds silent OAuth auto-refresh parity to
+`analytics_channel` for refreshable providers; cleans leaked voice-sample
+snippets and inherits workspace language and default avatar for newly
+connected channels; exposes `@handle` and `profileUrl` with admin-gated
+metadata refresh (`POST /integrations/:id/refresh-profile`); and accepts
+`cf-upload-ticket` / `x-cf-upload-ticket` headers with structured 403 upload
+errors on `POST /api/mcp-media/upload`.
+
+The hosted Build passed 16,920 Jest tests in 963 suites (29 skipped, 329 skipped tests),
+365 Node tests, Python checks, Docker proofs, and the +400-day calendar run.
+CodeQL passed on the same commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47796735279)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/47796735169).
+
+The container and all three PM2 processes (`backend`, `orchestrator`, `frontend`)
+are online with zero restarts. Worker readiness returned `{"status":"ok"}`,
+`/auth/login`, `/api/public/source`, `/api/public/source/version` (`2f383a95aab1`),
+and `/api/public/source/archive` returned HTTP 200, and read-only Prisma preflight
+(`schema-preflight.sh`) returned `sqlLines: 0` both before and after switching. The
+served AGPL source archive matched SHA-256
+`f6bd6f4057540523147aea05d8963d6726ed511f4065d834e87955e133323dbd`
+(`16,727,400` bytes). `retain-host-artifacts.sh` removed `b70ad1b96af8` and kept
+`53bfc5577cf0` (`sha256:06951ac767c5d2b7cbc90afc731e43c38cea63b07b6fd878873e2c7f57a10183`)
+as the rollback target. Live read-only MCP verification confirmed
+`tokenStatus: "valid"`, `@handle`, and `profileUrl` on YouTube
+(`@iimaslennikov`) and TikTok (`@user3718651594583`), and successful
+`analytics_channel` calls on both channels.
+
+## Previous release `53bfc5577cf0`
 
 The production container started on 6 December 2026 at 06:48:26 UTC. It serves
 public commit `53bfc5577cf020b876ca407a22e2efa54672e50d` from private

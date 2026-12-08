@@ -19,7 +19,13 @@ const translations = {
   ai_usage_workspace_mode: 'Translated workspace mode',
 };
 
-const Field = ({ label, children, disableForm: _disableForm, ...props }) =>
+const Field = ({
+  label,
+  children,
+  disableForm: _disableForm,
+  hideErrors: _hideErrors,
+  ...props
+}) =>
   React.createElement(
     'label',
     null,
@@ -102,11 +108,18 @@ const component = loadWithMocks(
         ),
     },
     '@contentfactory/frontend/components/settings/settings-section': {
-      SettingsSection: ({ title, children }) =>
+      SettingsSection: ({ title, hint, hintLabel, children }) =>
         React.createElement(
           'section',
           { 'data-settings-section': 'true' },
           title,
+          hint && hintLabel
+            ? React.createElement(
+                'button',
+                { type: 'button', 'data-hint': hintLabel },
+                hint
+              )
+            : null,
           children
         ),
     },
@@ -234,11 +247,9 @@ describe('AI provider search settings component', () => {
       expect(markup).toContain(
         'data-hint="Hint: AI usage by role, this period"'
       );
-      // Шесть ролей с нулями: список ролей виден раньше полей ниже.
-      const roleRows = markup.slice(
-        markup.indexOf('data-ai-usage="role"'),
-        markup.indexOf('name="provider"')
-      );
+      // Шесть ролей с нулями: список ролей внутри свёрнутого раздела расхода.
+      const usageSection = markup.slice(markup.indexOf('data-ai-usage="role"'));
+      const roleRows = usageSection.slice(0, usageSection.indexOf('</section>'));
       for (const role of [
         'classify',
         'extract',
@@ -729,8 +740,8 @@ describe('AI provider search settings component', () => {
       // Сохранённый — «введите новый, чтобы заменить»; пустой — «вставьте ключ».
       expect(markup).toContain('A key is saved — type a new one to replace it');
       expect(markup).toContain('Paste a key');
-      expect(markup).toContain('A Tavily key is stored for this workspace');
-      expect(markup).toContain('No Exa key of your own');
+      expect(markup).toContain('Key saved');
+      expect(markup).not.toContain('No Exa key of your own');
       // У OpenRouter поля поискового ключа нет; в automatic fallback он не входит.
       expect(markup).not.toContain('name="searchApiKey-openrouter"');
       expect(markup).not.toContain('OpenRouter has no search key of its own');

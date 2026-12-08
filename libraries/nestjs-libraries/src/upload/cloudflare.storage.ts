@@ -31,6 +31,8 @@ const ALLOWED_MIME_TYPES = new Set<string>([
   'audio/wav',
   'audio/vnd.wave',
   'audio/ogg',
+  'audio/opus',
+  'audio/webm',
   'text/vtt',
   'application/x-subrip',
 ]);

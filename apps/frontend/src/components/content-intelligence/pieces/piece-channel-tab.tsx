@@ -29,6 +29,7 @@ import { PostPreview } from './post-preview';
 import { ScheduleBar, type ScheduleBusy } from './schedule-bar';
 import { SectionLabel } from '../../ui/section-label';
 import { SidePanel } from '../../ui/side-panel';
+import { Status } from '../../ui/surface';
 import { queuedEditDeadline } from '@contentfactory/nestjs-libraries/content-intelligence/pieces/adaptation-workspace.contract';
 import { adaptationEditions } from './piece-series';
 
@@ -82,6 +83,11 @@ export function PieceChannelTab({
   generatingImage = false,
   generateImageError = null,
   justGenerated = false,
+  elevenLabsReady = false,
+  onSynthesizeAudio,
+  synthesizingAudio = false,
+  synthesizeAudioError = null,
+  adaptationAudio = null,
   checks,
   draftGaps,
   slopChange,
@@ -149,6 +155,15 @@ export function PieceChannelTab({
   generatingImage?: boolean;
   generateImageError?: string | null;
   justGenerated?: boolean;
+  elevenLabsReady?: boolean;
+  onSynthesizeAudio?: () => void;
+  synthesizingAudio?: boolean;
+  synthesizeAudioError?: string | null;
+  adaptationAudio?: {
+    url: string;
+    formatKind: 'telegram_voice' | 'telegram_audio' | 'narration';
+    durationSeconds: number;
+  } | null;
   checks?: QualityChecksV1 | null;
   draftGaps?: readonly unknown[] | null;
   /** «Было N → стало M» после принятой правки — до перезагрузки. */
@@ -509,6 +524,52 @@ export function PieceChannelTab({
               {editable && adaptation.state === 'draft' && !adapting
                 ? materialSlot
                 : null}
+
+              {elevenLabsReady && onSynthesizeAudio ? (
+                <div
+                  className="flex min-w-0 flex-col gap-[8px]"
+                  data-piece-voice-actions
+                >
+                  <div className="flex flex-wrap items-center gap-[12px]">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      density="dense"
+                      disabled={!canWrite || synthesizingAudio || !shown.trim()}
+                      loading={synthesizingAudio}
+                      loadingLabel={t.toolVoiceBusy}
+                      onClick={onSynthesizeAudio}
+                    >
+                      {t.toolVoice}
+                    </Button>
+                  </div>
+                  {synthesizeAudioError ? (
+                    <p role="alert" className="cf-body-sm text-cf-danger">
+                      {synthesizeAudioError}
+                    </p>
+                  ) : null}
+                  {adaptationAudio ? (
+                    <div className="flex min-w-0 flex-col gap-[8px] rounded-[8px] border border-cf-border bg-cf-surface-subtle p-[12px]">
+                      <div className="flex flex-wrap items-center gap-[8px]">
+                        <Status tone="accent">
+                          {adaptationAudio.formatKind === 'telegram_voice'
+                            ? t.voiceFormatVoice
+                            : t.voiceFormatAudio}
+                        </Status>
+                        <span className="cf-caption text-cf-ink-muted">
+                          {t.voiceReadyNote}
+                        </span>
+                      </div>
+                      <audio
+                        controls
+                        preload="metadata"
+                        src={adaptationAudio.url}
+                        className="w-full"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               <ScheduleBar
                 locale={locale}

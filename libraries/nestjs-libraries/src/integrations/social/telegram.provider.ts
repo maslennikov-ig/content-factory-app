@@ -160,15 +160,26 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
   private processMedia(mediaFiles: PostDetails['media'], sources: Awaited<ReturnType<typeof openMediaUploadStreams>>['sources']) {
     return (mediaFiles || []).map((media, index) => {
       const mediaUrl = media.path;
+      const cleanPath = mediaUrl.split(/[?#]/, 1)[0];
       //get mime type to pass contentType to telegram api.
       //some photos and videos might not pass telegram api restrictions, so they are sent as documents instead of returning errors
-      const mimeType = mime.getType(mediaUrl); // Detect MIME type
-      let mediaType: 'photo' | 'video' | 'document';
+      const mimeType = mime.getType(cleanPath); // Detect MIME type
+      let mediaType: 'photo' | 'video' | 'voice' | 'audio' | 'document';
+      let filename = cleanPath.split('/').pop() || 'media';
+      let contentType = mimeType || 'application/octet-stream';
 
       if (mimeType?.startsWith('image/')) {
         mediaType = 'photo';
       } else if (mimeType?.startsWith('video/')) {
         mediaType = 'video';
+      } else if (/\.(?:ogg|oga|opus)$/i.test(cleanPath) || mimeType === 'audio/ogg' || mimeType === 'audio/opus') {
+        mediaType = 'voice';
+        contentType = 'audio/ogg';
+        if (/\.opus$/i.test(filename)) {
+          filename = filename.replace(/\.opus$/i, '.ogg');
+        }
+      } else if (/\.(?:mp3|m4a|wav|aac)$/i.test(cleanPath) || mimeType?.startsWith('audio/')) {
+        mediaType = 'audio';
       } else {
         mediaType = 'document';
       }
@@ -177,8 +188,8 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
         type: mediaType,
         media: sources[index].stream,
         fileOptions: {
-          filename: media.path.split('/').pop(),
-          contentType: mimeType || 'application/octet-stream',
+          filename,
+          contentType,
         },
       };
     });
@@ -251,6 +262,20 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
             )
           : media.type === 'photo'
           ? await telegramBot.sendPhoto(
+              accessToken,
+              media.media,
+              options,
+              media.fileOptions
+            )
+          : media.type === 'voice'
+          ? await telegramBot.sendVoice(
+              accessToken,
+              media.media,
+              options,
+              media.fileOptions
+            )
+          : media.type === 'audio'
+          ? await telegramBot.sendAudio(
               accessToken,
               media.media,
               options,

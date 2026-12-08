@@ -12,6 +12,10 @@ import {
   type FC,
 } from 'react';
 import useSWR from 'swr';
+import type {
+  ElevenLabsSynthesizeResultV1,
+  ElevenLabsWorkspaceStatusViewV1,
+} from '@contentfactory/nestjs-libraries/elevenlabs/elevenlabs.types';
 import dayjs from 'dayjs';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
 import { useInterfaceLanguage } from '@contentfactory/react/translation/use-interface-language';
@@ -1066,6 +1070,100 @@ export function PieceContainer({
     [request, setImage, w]
   );
 
+  const elevenLabsStatus = useSWR<ElevenLabsWorkspaceStatusViewV1>(
+    'elevenlabs-workspace-status-v1',
+    async () => {
+      const response = await request('/elevenlabs/status');
+      if (!response.ok) return { configured: false, enabled: false, canUseInstantVoiceCloning: false, monthlyCharLimit: null, usedCharsThisMonth: 0, remainingCharsThisMonth: null };
+      return (await response.json()) as ElevenLabsWorkspaceStatusViewV1;
+    },
+    { revalidateOnFocus: false }
+  );
+  const elevenLabsReady = Boolean(
+    elevenLabsStatus.data?.configured && elevenLabsStatus.data?.enabled
+  );
+  const [synthesizingAudio, setSynthesizingAudio] = useState<
+    Record<string, boolean>
+  >({});
+  const [synthesizeAudioError, setSynthesizeAudioError] = useState<
+    Record<string, string>
+  >({});
+  const [adaptationAudio, setAdaptationAudio] = useState<
+    Record<
+      string,
+      {
+        url: string;
+        formatKind: 'telegram_voice' | 'telegram_audio' | 'narration';
+        durationSeconds: number;
+      }
+    >
+  >({});
+  const synthesizeAudio = useCallback(
+    async (adaptationId: string, text: string, title?: string | null) => {
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      setSynthesizeAudioError((current) => {
+        if (!(adaptationId in current)) return current;
+        const next = { ...current };
+        delete next[adaptationId];
+        return next;
+      });
+      setSynthesizingAudio((current) => ({ ...current, [adaptationId]: true }));
+      try {
+        const response = await request('/elevenlabs/synthesize', {
+          method: 'POST',
+          body: JSON.stringify({
+            text: cleaned,
+            title: title?.trim() || undefined,
+            purpose: 'auto',
+          }),
+        });
+        const payload = (await response.json().catch(() => null)) as
+          | ElevenLabsSynthesizeResultV1
+          | { message?: string }
+          | null;
+        if (
+          !response.ok ||
+          !payload ||
+          !('url' in payload) ||
+          typeof payload.url !== 'string'
+        ) {
+          const message =
+            payload &&
+            'message' in payload &&
+            typeof payload.message === 'string'
+              ? payload.message
+              : w.voiceFailed;
+          setSynthesizeAudioError((current) => ({
+            ...current,
+            [adaptationId]: message,
+          }));
+          return;
+        }
+        setAdaptationAudio((current) => ({
+          ...current,
+          [adaptationId]: {
+            url: payload.url,
+            formatKind: payload.formatKind,
+            durationSeconds: payload.durationSeconds,
+          },
+        }));
+      } catch {
+        setSynthesizeAudioError((current) => ({
+          ...current,
+          [adaptationId]: w.voiceFailed,
+        }));
+      } finally {
+        setSynthesizingAudio((current) => {
+          const next = { ...current };
+          delete next[adaptationId];
+          return next;
+        });
+      }
+    },
+    [request, w]
+  );
+
   const schedule = useCallback(
     async (adaptation: WorkspaceAdaptationV1, now: boolean, at: Date) => {
       setScheduleBusy({ id: adaptation.id, kind: now ? 'now' : 'schedule' });
@@ -1882,6 +1980,21 @@ export function PieceContainer({
         }
         justGenerated={
           adaptation ? Boolean(justGenerated[adaptation.id]) : false
+        }
+        elevenLabsReady={elevenLabsReady}
+        onSynthesizeAudio={
+          adaptation
+            ? () => void synthesizeAudio(adaptation.id, body, adaptation.title)
+            : undefined
+        }
+        synthesizingAudio={
+          adaptation ? Boolean(synthesizingAudio[adaptation.id]) : false
+        }
+        synthesizeAudioError={
+          adaptation ? synthesizeAudioError[adaptation.id] ?? null : null
+        }
+        adaptationAudio={
+          adaptation ? adaptationAudio[adaptation.id] ?? null : null
         }
         checks={fresh ? draft?.checks : adaptation?.checks}
         draftGaps={fresh ? draft?.draftGaps : null}

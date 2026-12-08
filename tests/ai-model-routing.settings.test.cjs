@@ -207,8 +207,18 @@ test('included payload never stores operator routing, stage pins or fallback as 
     expect(result).not.toHaveProperty(key);
 });
 
+const openAdvanced = async () => {
+  const toggle = document
+    .querySelector('[data-ai-advanced-summary="true"]')
+    ?.closest('button');
+  if (toggle && toggle.getAttribute('aria-expanded') !== 'true') {
+    await click(toggle);
+  }
+};
+
 test('four stages are visible, Auto follows routing, utility pins stay in the disclosure, and autosave excludes typed keys', async () => {
   render(React.createElement(AiProviderComponent));
+  await openAdvanced();
   for (const label of [
     'Ассистент',
     'Суть материала',
@@ -241,8 +251,9 @@ test('four stages are visible, Auto follows routing, utility pins stay in the di
 
 test('reordering inherited fallback makes an explicit chain, removing all retains empty, reset restores inheritance', async () => {
   render(React.createElement(AiProviderComponent));
+  await openAdvanced();
   expect(
-    screen.getByText('Используется цепочка по умолчанию провайдера.')
+    screen.getByText('По умолчанию')
   ).toBeTruthy();
   await click(screen.getByRole('button', { name: 'Выше: provider/backup-b' }));
   expect(lastBody().textFallbackModels).toEqual([
@@ -257,11 +268,7 @@ test('reordering inherited fallback makes an explicit chain, removing all retain
   );
   expect(lastBody().textFallbackModels).toEqual([]);
   expect(document.activeElement.id).toBe('ai-fallback-add');
-  expect(
-    screen.getByText(
-      'Сохранена пустая цепочка: резервные модели не вызываются.'
-    )
-  ).toBeTruthy();
+  expect(screen.getByText('Отключены')).toBeTruthy();
   await click(screen.getByRole('button', { name: 'Вернуть по умолчанию' }));
   expect(lastBody()).toMatchObject({
     textFallbackModel: '',
@@ -328,6 +335,7 @@ test.each([true, false])(
   async (enabled) => {
     response = workspace({ modelRouting: { ...routing, enabled } });
     render(React.createElement(AiProviderComponent));
+    await openAdvanced();
     await change('ai-provider-name', 'openai');
     expect(
       screen.getByRole('combobox', { name: 'Усиленная модель' }).value
@@ -359,9 +367,8 @@ test('an inherited default returned as an array stays omitted after profile edit
     },
   });
   render(React.createElement(AiProviderComponent));
-  expect(
-    screen.getByText('Используется цепочка по умолчанию провайдера.')
-  ).toBeTruthy();
+  await openAdvanced();
+  expect(screen.getByText('По умолчанию')).toBeTruthy();
   await change('ai-advanced-model', 'provider/new-strong');
   await blur('ai-advanced-model');
   expect(lastBody().modelRouting.advancedModel).toBe('provider/new-strong');

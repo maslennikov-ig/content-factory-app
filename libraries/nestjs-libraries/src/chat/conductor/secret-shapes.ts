@@ -81,6 +81,12 @@ export const SECRET_SHAPES: ReadonlyArray<{ name: string; pattern: RegExp }> = [
       ].join('|')
     ),
   },
+  {
+    name: 'elevenlabs-key',
+    pattern: shape(
+      `${WORD_START}sk_(?=[A-Za-z0-9]*\\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}${WRAPPED}`
+    ),
+  },
   { name: 'tavily-key', pattern: shape(`${NOT_IN_PATH}tvly-${BODY}{16,}${WRAPPED}`) },
   { name: 'groq-key', pattern: shape(`${NOT_IN_PATH}gsk_[A-Za-z0-9]{20,}${WRAPPED}`) },
   { name: 'xai-key', pattern: shape(`${NOT_IN_PATH}xai-[A-Za-z0-9]{20,}${WRAPPED}`) },
@@ -180,12 +186,14 @@ export type KeyOwner =
   | 'google'
   | 'resend'
   | 'github'
-  | 'telegram';
+  | 'telegram'
+  | 'elevenlabs';
 
 const OWNERS: ReadonlyArray<[KeyOwner, RegExp]> = [
   ['openrouter', /^sk-or-/],
   ['anthropic', /^sk-ant-/],
   ['openai', /^sk-/],
+  ['elevenlabs', /^sk_/],
   ['tavily', /^tvly-/],
   ['groq', /^gsk_/],
   ['xai', /^xai-/],
@@ -210,4 +218,5 @@ export const KEY_OWNER_NAMES: Record<KeyOwner, string> = {
   resend: 'Resend',
   github: 'GitHub',
   telegram: 'Telegram',
+  elevenlabs: 'ElevenLabs',
 };

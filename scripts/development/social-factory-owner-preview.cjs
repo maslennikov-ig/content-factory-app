@@ -64,6 +64,7 @@ async function startBackend(stand) {
     lib('content-intelligence/social-factory/social-factory.module.ts').SocialFactoryModule,
     backend('api/api.module.ts').ApiModule, lib('agent/agent.module.ts').AgentModule,
     lib('3rdparties/thirdparty.module.ts').ThirdPartyModule, lib('videos/video.module.ts').VideoModule,
+    lib('elevenlabs/elevenlabs.module.ts').ElevenLabsModule,
     lib('chat/chat.module.ts').ChatModule, Support, lib('temporal/temporal.module.ts').getTemporalCommandModule(),
     ThrottlerModule.forRoot({throttlers: [{ttl: 3600000, limit: 10000}], storage: new ThrottlerStorageRedisService(ioRedis)})],
     providers: [{provide: APP_GUARD, useClass: lib('throttler/throttler.provider.ts').ThrottlerBehindProxyGuard},

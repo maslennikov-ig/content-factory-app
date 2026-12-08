@@ -1,4 +1,5 @@
 import { VideoHeygenStyleVoiceControllerV1 } from './routes/video-heygen-style-voice.controller.v1';
+import { ElevenLabsController } from './routes/elevenlabs.controller';
 import { VideoHeygenControlsControllerV2 } from './routes/video-heygen-controls.controller.v2';
 import { SocialFactoryController } from './routes/social-factory.controller';
 import { VideoConnectionsController } from './routes/video-connections.controller';
@@ -104,6 +105,7 @@ const authenticatedController = [
   PostsController,
   VideoConnectionsController,
   VideoAccessController, VideoHeygenControlsControllerV2, VideoHeygenStyleVoiceControllerV1,
+  ElevenLabsController,
   MediaController,
   BillingController,
   NotificationsController,

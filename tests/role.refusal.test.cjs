@@ -331,12 +331,20 @@ function renderShortlinkPreference(role) {
         }),
       },
       '@contentfactory/react/form/select': {
-        Select: (props) =>
+        Select: ({
+          disableForm: _disableForm,
+          hideErrors: _hideErrors,
+          ...props
+        }) =>
           React.createElement(
             'select',
             { disabled: props.disabled, name: props.name },
             props.children
           ),
+      },
+      '../ui/field-label': {
+        LabelledField: ({ label, children }) =>
+          React.createElement('label', null, label, children),
       },
       '@contentfactory/react/toaster/toaster': {
         useToaster: () => ({ show: () => {} }),
@@ -423,6 +431,16 @@ function renderGlobalSettings(role, isSuperAdmin = false) {
       '@contentfactory/frontend/components/ui/superadmin-mark': {
         SuperadminOnly: ({ children }) =>
           React.createElement('div', { 'data-superadmin-only': '' }, children),
+      },
+      '@contentfactory/react/helpers/variable.context': {
+        useVariables: () => ({ language: 'en' }),
+      },
+      '@contentfactory/frontend/components/settings/settings.copy':
+        require('./helpers/load-tsx.cjs').loadTypeScriptModule(
+          'apps/frontend/src/components/settings/settings.copy.ts'
+        ),
+      '../ui/segmented': {
+        Segmented: () => null,
       },
       '../layout/hidden-upstream-surfaces': loadTypeScriptModule(
         'apps/frontend/src/components/layout/hidden-upstream-surfaces.ts'

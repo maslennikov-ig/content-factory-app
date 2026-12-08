@@ -109,5 +109,6 @@ module.exports = {
     '/tests/content-source-registry.test.cjs$',
     '/tests/editorial-stage.tag-migration.test.cjs$',
     '/tests/post.content-context.test.cjs$',
+    '/tests/elevenlabs-integration.test.cjs$',
   ],
 };

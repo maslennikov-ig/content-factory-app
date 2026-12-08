@@ -34,6 +34,8 @@ describe('key shapes (review W3-20 F4)', () => {
     ['an MCP access token', 'токен mcpa_Xk3v9QpL0aZ-7yN2bR8sT1uV4wE6fG5hJ_cD0eIoKmM', 'токен [KEY]'],
     ['an MCP refresh token', 'mcpr_Xk3v9QpL0aZ-7yN2bR8sT1uV4wE6fG5hJ_cD0eIoKmM', '[KEY]'],
     ['an MCP code', 'code=mcpc_Xk3v9QpL0aZ-7yN2bR8sT1uV4wE6fG5hJ_cD0eIoKmM', 'code=[KEY]'],
+    ['ElevenLabs', 'sk_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8', '[KEY]'],
+    ['ElevenLabs glued after _', 'KEY_sk_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8', 'KEY_[KEY]'],
   ])('%s is redacted', (_name, text, redacted) => {
     expect(shapes.redactSecretShapes(text)).toBe(redacted);
     expect(shapes.containsSecretShape(text)).toBe(true);
@@ -48,6 +50,8 @@ describe('key shapes (review W3-20 F4)', () => {
     ['a slug with sk- inside a word', 'task-management-software-guide-2026 is here'],
     ['ordinary words', 'cnt-12 piece p1 https://t.me/channel sk-8 модель'],
     ['an MCP client id and a short mcpa_ word', 'client mcp_AbCdEf0123456789AbCdEf01 and mcpa_note'],
+    ['a link with an `/sk_…` path segment', 'https://site.ru/sk_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8'],
+    ['snake_case words with sk_', 'task_desk_12345678901234567890123456789012'],
   ])('%s is left alone', (_name, text) => {
     expect(shapes.redactSecretShapes(text)).toBe(text);
     expect(shapes.containsSecretShape(text)).toBe(false);
@@ -67,10 +71,10 @@ describe('key shapes (review W3-20 F4)', () => {
 
   test('whose key it is, by the prefix (F2)', () => {
     expect(
-      ['sk-or-v1-x', 'sk-proj-x', 'sk-legacy', 'sk-ant-api03-x', 'tvly-dev-x', 'gsk_x', 'xai-x', 'AIzaX', 're_X', 'custom'].map(
+      ['sk-or-v1-x', 'sk-proj-x', 'sk-legacy', 'sk-ant-api03-x', 'sk_x', 'tvly-dev-x', 'gsk_x', 'xai-x', 'AIzaX', 're_X', 'custom'].map(
         shapes.keyOwnerOf
       )
-    ).toEqual(['openrouter', 'openai', 'openai', 'anthropic', 'tavily', 'groq', 'xai', 'google', 'resend', null]);
+    ).toEqual(['openrouter', 'openai', 'openai', 'anthropic', 'elevenlabs', 'tavily', 'groq', 'xai', 'google', 'resend', null]);
   });
 
   test('the file imports nothing: the browser bundle imports it (F12)', () => {

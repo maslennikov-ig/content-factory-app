@@ -83,6 +83,10 @@ type Words = {
   usageNone: string;
   /** Почему таблица пуста, и что её наполнит. */
   usageNoneHint: string;
+  usageDisclosureTitle: string;
+  usageDisclosureTotal: (count: number) => string;
+  apiKeySavedShort: string;
+  apiKeyMissingShort: string;
   /** Что такое роль вызова и зачем её трогать — в подсказку, не на экран. */
   rolesHint: string;
   /** Переключатель выбирает ключи и для генерации, и для поиска. */
@@ -136,6 +140,13 @@ type Words = {
     remove: string;
     retries: string;
     defaultValue: string;
+    advancedTitle: string;
+    advancedSummaryDefault: string;
+    advancedSummaryCustom: (count: number) => string;
+    fallbackStatusDefault: string;
+    fallbackStatusCustom: (count: number) => string;
+    fallbackStatusOff: string;
+    retriesHint: string;
   };
   roles: {
     classify: RoleWords;
@@ -214,6 +225,11 @@ export const aiProviderCopy: { ru: Words; en: Words } = {
     usageNone: 'Пока 0',
     usageNoneHint:
       'Расход появляется после первого обращения к ИИ: пока за этот период ни одного не было.',
+    usageDisclosureTitle: 'Расход за период',
+    usageDisclosureTotal: (count) =>
+      count === 0 ? 'Пока 0' : `${count} операций`,
+    apiKeySavedShort: 'Ключ сохранён',
+    apiKeyMissingShort: 'Ключ не задан — генерация выключена',
     rolesHint:
       'Роль вызова — это работа, ради которой продукт обращается к ИИ. Менять стоит ради денег: классификация и разбор прекрасно работают на дешёвом ИИ, а платить за них по цене черновика незачем.',
     usageModeHint:
@@ -275,6 +291,14 @@ export const aiProviderCopy: { ru: Words; en: Words } = {
       remove: 'Убрать',
       retries: 'Повторы на модель',
       defaultValue: 'По умолчанию',
+      advancedTitle: 'Тонкая настройка моделей и резерва',
+      advancedSummaryDefault: 'По умолчанию',
+      advancedSummaryCustom: (count) => `Настроено: ${count}`,
+      fallbackStatusDefault: 'По умолчанию',
+      fallbackStatusCustom: (count) => `Своя цепочка (${count})`,
+      fallbackStatusOff: 'Отключены',
+      retriesHint:
+        'Сколько раз повторять запрос к одной модели при временной ошибке (0–5).',
     },
     roles: {
       classify: {
@@ -373,6 +397,11 @@ export const aiProviderCopy: { ru: Words; en: Words } = {
     usageNone: 'Nothing yet',
     usageNoneHint:
       'Usage appears after the first model call: there has not been one this period.',
+    usageDisclosureTitle: 'Usage this period',
+    usageDisclosureTotal: (count) =>
+      count === 0 ? 'Nothing yet' : `${count} ops`,
+    apiKeySavedShort: 'Key saved',
+    apiKeyMissingShort: 'No key set — generation is off',
     rolesHint:
       'A call role is the job the product goes to a model for. The reason to change one is money: classification and extraction do fine on a cheap model, and paying draft prices for them buys nothing.',
     usageModeHint:
@@ -434,6 +463,14 @@ export const aiProviderCopy: { ru: Words; en: Words } = {
       remove: 'Remove',
       retries: 'Retries per model',
       defaultValue: 'Default',
+      advancedTitle: 'Model routing & fallback',
+      advancedSummaryDefault: 'Defaults',
+      advancedSummaryCustom: (count) => `Customized: ${count}`,
+      fallbackStatusDefault: 'Default',
+      fallbackStatusCustom: (count) => `Custom chain (${count})`,
+      fallbackStatusOff: 'Disabled',
+      retriesHint:
+        'How many times to retry a single model on transient errors (0–5).',
     },
     roles: {
       classify: {

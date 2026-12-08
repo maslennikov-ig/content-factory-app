@@ -32,6 +32,24 @@ export function SettingsSurface({
   children: ReactNode;
 }) {
   const t = useT();
+  const primaryTabs = tabs.filter((tab) => !tab.superadminOnly);
+  const superadminTabs = tabs.filter((tab) => tab.superadminOnly);
+  const renderTab = (tab: SettingsSurfaceTab) => (
+    <Tab
+      key={tab.value}
+      value={tab.value}
+      className={clsx(
+        'cf-control-h flex w-full items-center gap-[8px] rounded-[8px] px-[12px] text-start cf-label-md transition-colors duration-state',
+        value === tab.value
+          ? 'bg-cf-accent-soft text-cf-accent'
+          : 'text-cf-ink-muted hover:bg-cf-surface-subtle hover:text-cf-ink'
+      )}
+    >
+      <span className="block min-w-0 truncate">{tab.label}</span>
+      {tab.superadminOnly && <SuperadminMark className="ms-auto" />}
+    </Tab>
+  );
+
   return (
     <Tabs value={value} onChange={onChange}>
       <div
@@ -47,21 +65,16 @@ export function SettingsSurface({
             aria-label={t('settings_sections', 'Settings sections')}
             className="flex flex-1 flex-col gap-[4px]"
           >
-            {tabs.map((tab) => (
-              <Tab
-                key={tab.value}
-                value={tab.value}
-                className={clsx(
-                  'cf-control-h flex w-full items-center gap-[8px] rounded-[8px] px-[12px] text-start cf-label-md transition-colors duration-state',
-                  value === tab.value
-                    ? 'bg-cf-accent-soft text-cf-accent'
-                    : 'text-cf-ink-muted hover:bg-cf-surface-subtle hover:text-cf-ink'
-                )}
-              >
-                <span className="block min-w-0 truncate">{tab.label}</span>
-                {tab.superadminOnly && <SuperadminMark className="ms-auto" />}
-              </Tab>
-            ))}
+            {primaryTabs.map(renderTab)}
+            {superadminTabs.length > 0 && (
+              <>
+                <div
+                  className="my-[8px] border-t border-cf-border"
+                  role="separator"
+                />
+                {superadminTabs.map(renderTab)}
+              </>
+            )}
           </TabList>
           {navigationFooter}
         </nav>

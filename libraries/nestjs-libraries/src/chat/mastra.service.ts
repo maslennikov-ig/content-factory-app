@@ -4,6 +4,7 @@ import { getModelPromptTokenLimit } from '@contentfactory/nestjs-libraries/opena
 import { createNativeAdaptationSeriesWorkflow } from './conductor/native-adaptation-series';
 import {
   Injectable,
+  Optional,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
   type Type,
@@ -76,6 +77,7 @@ import {
 import { RequestContext } from '@mastra/core/request-context';
 import { closeMastraStore, pStore } from '@contentfactory/nestjs-libraries/chat/mastra.store';
 import { AiUsageService } from '@contentfactory/nestjs-libraries/openai/ai.usage.service';
+import { ElevenLabsService } from '@contentfactory/nestjs-libraries/elevenlabs/elevenlabs.service';
 import {
   getRoutedMastraModelEntries,
   getMastraVoice,
@@ -177,7 +179,8 @@ export class MastraService
 
   constructor(
     private readonly moduleRef: ModuleRef,
-    private readonly aiUsage: AiUsageService
+    private readonly aiUsage: AiUsageService,
+    @Optional() private readonly elevenLabs?: ElevenLabsService
   ) {}
 
   async onApplicationBootstrap() {
@@ -2186,6 +2189,14 @@ export class MastraService
         400,
         'Audio recording is empty or exceeds the 15 MB limit.'
       );
+    }
+    const scribe = await this.elevenLabs?.transcribeForWorkspace(
+      identity.organizationId,
+      identity.userId,
+      { buffer: audio.buffer, mimeType: rawMime }
+    );
+    if (scribe) {
+      return { text: withoutSecretShapes(scribe.text).trim() };
     }
     const text = await this.aiUsage.executeAiOperation(
       identity.organizationId,

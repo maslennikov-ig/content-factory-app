@@ -3,7 +3,6 @@
 import { Select } from '@contentfactory/react/form/select';
 import React, { useState } from 'react';
 import { isUSCitizen } from '@contentfactory/frontend/components/launches/helpers/isuscitizen.utils';
-import timezones from 'timezones-list';
 import { useT } from '@contentfactory/react/translation/get.transation.service.client';
 import { SettingsSection } from '@contentfactory/frontend/components/settings/settings-section';
 import { settingsWordsFor } from '@contentfactory/frontend/components/settings/settings.copy';
@@ -17,40 +16,29 @@ const dateMetrics = [
   { key: 'date_format_24h', label: '24 hours', value: 'GLOBAL' },
 ];
 
-import dayjs from 'dayjs';
-import timezone from 'dayjs/plugin/timezone';
-dayjs.extend(timezone);
-
 const MetricComponent = () => {
   const t = useT();
   const words = settingsWordsFor(useVariables().language).global;
   const [currentMetric, setCurrentMetric] = useState(isUSCitizen());
-  const [timezone, setTimezone] = useState(
-    localStorage.getItem('timezone') || dayjs.tz.guess()
-  );
   const changeMetric = (event: React.ChangeEvent<HTMLSelectElement>) => {
     const value = event.target.value;
     setCurrentMetric(value === 'US');
     localStorage.setItem('isUS', value);
   };
+  const label = t('date_format', 'Date format');
 
-  const changeTimezone = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = event.target.value;
-    setTimezone(value);
-    localStorage.setItem('timezone', value);
-    dayjs.tz.setDefault(value);
-  };
   return (
     <SettingsSection
       layout="row"
-      title={t('date_format', 'Date format')}
-      caption={words.dateFormat}
+      title={label}
+      hintLabel={words.hintFor(label)}
+      hint={words.dateFormat}
     >
       <Select
         name="metric"
         disableForm={true}
         label=""
-        aria-label={t('date_format', 'Date format')}
+        aria-label={label}
         fieldClassName="w-full sm:w-[240px]"
         onChange={changeMetric}
         value={currentMetric ? 'US' : 'GLOBAL'}
@@ -61,24 +49,6 @@ const MetricComponent = () => {
           </option>
         ))}
       </Select>
-
-      {/*<div className="mt-[4px]">Current Timezone</div>*/}
-      {/*<Select*/}
-      {/*  name="timezone"*/}
-      {/*  disableForm={true}*/}
-      {/*  label=""*/}
-      {/*  onChange={changeTimezone}*/}
-      {/*>*/}
-      {/*  {timezones.map((metric) => (*/}
-      {/*    <option*/}
-      {/*      key={metric.name}*/}
-      {/*      value={metric.tzCode}*/}
-      {/*      selected={metric.tzCode === timezone}*/}
-      {/*    >*/}
-      {/*      {metric.label}*/}
-      {/*    </option>*/}
-      {/*  ))}*/}
-      {/*</Select>*/}
     </SettingsSection>
   );
 };

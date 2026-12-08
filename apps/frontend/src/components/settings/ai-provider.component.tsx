@@ -1,5 +1,6 @@
 'use client';
 import { VideoProviderSettings } from '../videos/video-provider-settings';
+import { ElevenLabsSettings } from './elevenlabs-settings.component';
 
 import React, {
   ReactNode,
@@ -22,6 +23,8 @@ import { useVariables } from '@contentfactory/react/helpers/variable.context';
 import { deleteDialog } from '@contentfactory/react/helpers/delete.dialog';
 import { CloseIconSmall } from '@contentfactory/frontend/components/ui/icons';
 import { SettingsSection } from '@contentfactory/frontend/components/settings/settings-section';
+import { Disclosure } from '../ui/disclosure';
+import { Status } from '../ui/surface';
 import { Progress } from '../ui/progress';
 import { CheckboxField } from '@contentfactory/react/form/checkbox.field';
 import {
@@ -533,7 +536,13 @@ const BlockHeading = ({
   />
 );
 
-const AiProviderComponent = () => {
+const AiProviderComponent = ({
+  sectionFilter = 'all',
+}: {
+  sectionFilter?: 'all' | 'ai' | 'media';
+} = {}) => {
+  const showAi = sectionFilter === 'all' || sectionFilter === 'ai';
+  const showMedia = sectionFilter === 'all' || sectionFilter === 'media';
   const t = useT();
   const { language } = useVariables();
   const words = aiProviderCopy[resolveAiProviderLocale(language)];
@@ -1058,6 +1067,59 @@ const AiProviderComponent = () => {
         100
       : null;
 
+  const totalUsageOperations = useMemo(() => {
+    const byMember = data?.usageByMember?.reduce(
+      (sum, member) => sum + (member.operations || 0),
+      0
+    );
+    if (byMember && byMember > 0) return byMember;
+    return (
+      data?.usageByRole?.reduce(
+        (sum, row) => sum + (row.operations || 0),
+        0
+      ) ?? 0
+    );
+  }, [data?.usageByMember, data?.usageByRole]);
+
+  const customAdvancedCount = useMemo(() => {
+    let count = 0;
+    if (modelRouting?.enabled) count += 1;
+    if (modelRouting?.advancedModel?.trim()) count += 1;
+    if (modelRouting?.advancedFlex) count += 1;
+    count += AI_ROLES.filter((role) => Boolean(roleModels[role]?.trim())).length;
+    if (textFallbackModels !== undefined || fallbackDisabled) count += 1;
+    if (textMaxRetries !== undefined && String(textMaxRetries).trim() !== '')
+      count += 1;
+    return count;
+  }, [
+    fallbackDisabled,
+    modelRouting,
+    roleModels,
+    textFallbackModels,
+    textMaxRetries,
+  ]);
+
+  const fallbackBadge =
+    fallbackDisabled || textFallbackModels?.length === 0
+      ? { tone: 'warning' as const, text: words.routing.fallbackStatusOff }
+      : textFallbackModels === undefined
+        ? { tone: 'neutral' as const, text: words.routing.fallbackStatusDefault }
+        : {
+            tone: 'accent' as const,
+            text: words.routing.fallbackStatusCustom(orderedFallbacks.length),
+          };
+
+  const fallbackHintDetail =
+    fallbackDisabled || textFallbackModels?.length === 0
+      ? words.routing.fallbackExplicitEmpty
+      : textFallbackModels === undefined
+        ? `${words.routing.fallbackInherited}${
+            orderedFallbacks.length > 0
+              ? ` ${words.routing.fallbackEffective(orderedFallbacks.join(' → '))}`
+              : ''
+          }`
+        : words.routing.fallbackEffective(orderedFallbacks.join(' → '));
+
   /*
     Two rows of «Глобальные настройки» rather than one card
     (`content-factory-next-97dq.51`): «ИИ» — whose keys and what was spent —
@@ -1066,731 +1128,705 @@ const AiProviderComponent = () => {
   */
   return (
     <>
-      <SettingsSection
-        layout="row"
-        title={rowWords.aiTitle}
-        caption={rowWords.ai}
-      >
-        <LabelledField
-          id="ai-usage-mode"
-          label={t('ai_usage_mode')}
-          hintLabel={words.hintFor(t('ai_usage_mode'))}
-          hint={words.usageModeHint}
+      {showAi && (
+        <SettingsSection
+          layout="row"
+          title={rowWords.aiTitle}
+          hintLabel={words.hintFor(rowWords.aiTitle)}
+          hint={rowWords.ai}
         >
-          <div className="w-full sm:w-[280px]">
-            <Select
+          <div className="flex flex-wrap items-end justify-between gap-[16px]">
+            <LabelledField
               id="ai-usage-mode"
-              disabled={!data || usageMode !== data.usageMode}
-              label=""
-              name="usageMode"
-              value={usageMode}
-              disableForm={true}
-              hideErrors={true}
-              onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
-                const next =
-                  event.target.value === 'included'
-                    ? 'included'
-                    : 'workspace_key';
-                setUsageMode(next);
-                void saveMode(next);
-              }}
+              label={t('ai_usage_mode')}
+              hintLabel={words.hintFor(t('ai_usage_mode'))}
+              hint={words.usageModeHint}
+              className="w-full sm:w-[280px]"
             >
-              <option value="included">{t('ai_usage_included')}</option>
-              <option value="workspace_key">
-                {t('ai_usage_workspace_key')}
-              </option>
-            </Select>
-          </div>
-        </LabelledField>
+              <Select
+                id="ai-usage-mode"
+                disabled={!data || usageMode !== data.usageMode}
+                label=""
+                name="usageMode"
+                value={usageMode}
+                disableForm={true}
+                hideErrors={true}
+                onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
+                  const next =
+                    event.target.value === 'included'
+                      ? 'included'
+                      : 'workspace_key';
+                  setUsageMode(next);
+                  void saveMode(next);
+                }}
+              >
+                <option value="included">{t('ai_usage_included')}</option>
+                <option value="workspace_key">
+                  {t('ai_usage_workspace_key')}
+                </option>
+              </Select>
+            </LabelledField>
 
-        <div data-ai-allowance="true" className="flex flex-col gap-[8px]">
-          {allowanceShare !== null ? (
-            <Progress
-              mode="percent"
-              value={allowanceShare}
-              label={rowWords.allowanceBar}
-              valueText={allowanceLine}
-            />
-          ) : null}
-          <p className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
-            {allowanceLine}
-          </p>
-        </div>
-
-        <div className="grid gap-[20px] sm:grid-cols-2">
-          {/*
-        Who spent it. The ledger carried an organization and no person until
-        `saas.2.1`, so this list is the first answer the product has ever had
-        to «who is using the AI budget». Operations nobody asked for — the
-        schedule, the API key — are shown as their own row rather than
-        dropped, so the rows still add up to the total above.
-      */}
-          {/*
-        Рисуется всегда, а не только при непустом списке
-        (`content-factory-next-m2eg.24`). Владелец 07.09.2026: «расходы по
-        участнику… не понимаю, где смотреть, потому что там же их нет». Их и
-        правда не было: до первого вызова модели список пуст, а вместе с ним
-        исчезал и заголовок — человек искал раздел, которого в этот момент не
-        существовало на странице. Ноль — это ответ, и он печатается.
-      */}
-          <div data-ai-usage="member" className="flex flex-col gap-[8px]">
-            <BlockHeading
-              title={t('ai_usage_by_member', 'AI usage by member, this period')}
-              hintLabel={words.hintFor(
-                t('ai_usage_by_member', 'AI usage by member, this period')
-              )}
-              hint={words.usageNoneHint}
-            />
-            {data?.usageByMember?.length ? (
-              <div className="flex flex-col gap-[4px]">
-                {data.usageByMember.map((member) => (
-                  <div
-                    key={member.userId ?? 'unattributed'}
-                    className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink"
-                  >
-                    <span
-                      className="truncate"
-                      title={
-                        member.name ? member.email ?? undefined : undefined
-                      }
-                    >
-                      {member.name ||
-                        member.email ||
-                        t('ai_usage_scheduled_work', 'Scheduled and API work')}
-                    </span>
-                    <span className="cf-caption text-cf-ink-muted">
-                      {member.operations}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink">
-                <span className="truncate">{words.usageNone}</span>
-                <span className="cf-caption text-cf-ink-muted">0</span>
-              </div>
-            )}
-          </div>
-
-          {/*
-        The same period, read along the other axis. Routing is configured per
-        role below, so it can only be judged per role: without this list
-        «classification now runs on a small model» is a claim nobody in the
-        product can check. Rows written before the ledger carried a role keep
-        their own line rather than being dropped, so the parts still add up.
-      */}
-          <div data-ai-usage="role" className="flex flex-col gap-[8px]">
-            <BlockHeading
-              title={t('ai_usage_by_role', 'AI usage by role, this period')}
-              hintLabel={words.hintFor(
-                t('ai_usage_by_role', 'AI usage by role, this period')
-              )}
-              hint={words.usageNoneHint}
-            />
-            {data?.usageByRole?.length ? (
-              <div className="flex flex-col gap-[4px]">
-                {data.usageByRole.map((row) => (
-                  <div
-                    key={row.role ?? 'unrecorded'}
-                    className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink"
-                  >
-                    <span className="truncate">
-                      {row.role
-                        ? t(`ai_role_${row.role}`, row.role)
-                        : t('ai_usage_role_unknown', 'Recorded before roles')}
-                    </span>
-                    <span className="cf-caption text-cf-ink-muted">
-                      {row.operations}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              /*
-            Шесть нулей, а не одна строка «пусто»: роли известны заранее
-            (`AI_ROLES`), и напечатанный ноль напротив каждой — это и есть
-            ответ на вопрос «а где смотреть». Заодно список ролей виден
-            раньше, чем человек доходит до полей ниже.
-          */
-              <div className="flex flex-col gap-[4px]">
-                {AI_ROLES.map((role) => (
-                  <div
-                    key={role}
-                    className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink"
-                  >
-                    <span className="truncate">
-                      {t(`ai_role_${role}`, role)}
-                    </span>
-                    <span className="cf-caption text-cf-ink-muted">0</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {ownKeys && (
-          <>
-            {/*
-              Главное — парами (`97dq.62`, вариант B): провайдер и ключ,
-              текст и картинки. Две колонки от 1024px, ниже — одна; порядок
-              чтения тот же, слева направо и сверху вниз.
-            */}
             <div
-              data-ai-main-fields="true"
-              className="grid grid-cols-1 items-start gap-x-[16px] gap-y-[20px] lg:grid-cols-2"
+              data-ai-allowance="true"
+              className="flex min-w-0 flex-1 flex-col gap-[8px]"
             >
-              <LabelledField
-                id="ai-provider-name"
-                label={t('provider', 'Provider')}
-                hintLabel={words.hintFor(t('provider', 'Provider'))}
-                hint={words.fields.provider}
-              >
-                <Select
-                  id="ai-provider-name"
-                  label=""
-                  name="provider"
-                  value={provider}
-                  disableForm={true}
-                  hideErrors={true}
-                  onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                    changeProvider(e.target.value as Provider)
-                  }
-                >
-                  <option value="openai">OpenAI</option>
-                  <option value="openrouter">OpenRouter</option>
-                </Select>
-              </LabelledField>
-
-              <LabelledField
-                id="ai-api-key"
-                label={t('api_key', 'API key')}
-                hintLabel={words.hintFor(t('api_key', 'API key'))}
-                hint={words.fields.key}
-              >
-                <Input
-                  id="ai-api-key"
-                  label=""
-                  name="apiKey"
-                  secret={true}
-                  value={apiKey}
-                  disableForm={true}
-                  action={
-                    data?.hasKey ? (
-                      <ClearStoredKeyButton
-                        label={t('remove_stored_key', 'Remove stored key')}
-                        busy={clearing}
-                        onClear={clearKey}
-                      />
-                    ) : undefined
-                  }
-                  placeholder={
-                    data?.hasKey
-                      ? t(
-                          'ai_key_set_placeholder',
-                          'A key is saved — type to replace it'
-                        )
-                      : t('ai_key_empty_placeholder', 'Paste your key')
-                  }
-                  /*
-                  A key is a secret and has no autosave handler of any kind: this
-                  field reaches the network only when «Сохранить» is pressed. The
-                  line below is state — whether a key is stored — so it stays on
-                  the surface rather than moving into a hint.
-                */
-                  helper={
-                    data?.hasKey &&
-                    data.workspaceProvider &&
-                    provider !== data.workspaceProvider
-                      ? words.keyForProvider(
-                          PROVIDER_NAMES[data.workspaceProvider],
-                          PROVIDER_NAMES[provider]
-                        )
-                      : !data?.hasKey
-                      ? t(
-                          'ai_key_missing_org',
-                          'This workspace has no key, so generation is off. Keys are per workspace: yours is never shown to anyone else, and no other workspace can spend it.'
-                        )
-                      : t(
-                          'ai_key_from_settings',
-                          'A key is stored for this workspace. It is never shown again.'
-                        )
-                  }
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                    setApiKey(e.target.value)
-                  }
+              {allowanceShare !== null ? (
+                <Progress
+                  mode="percent"
+                  value={allowanceShare}
+                  label={rowWords.allowanceBar}
+                  valueText={allowanceLine}
                 />
-              </LabelledField>
-
-              <ModelField
-                id="ai-text-model"
-                label={t('text_ai', 'AI for text')}
-                hintLabel={words.hintFor(t('text_ai', 'AI for text'))}
-                hint={
-                  provider === 'openrouter'
-                    ? `${words.fields.textModel} ${t(
-                        'text_model_hint_openrouter',
-                        'Only models that support structured output and tools are listed — the generator depends on both.'
-                      )}`
-                    : words.fields.textModel
-                }
-                placeholder={t('provider_default_model', 'Provider default')}
-                value={textModel}
-                options={textOptions}
-                listId="ai-text-models"
-                onChange={setTextModel}
-                onCommit={autosave}
-              />
-
-              <ModelField
-                id="ai-image-model"
-                label={t('image_ai', 'AI for images')}
-                hintLabel={words.hintFor(t('image_ai', 'AI for images'))}
-                hint={
-                  provider === 'openrouter'
-                    ? `${words.fields.imageModel} ${t(
-                        'image_model_hint_openrouter',
-                        'Only models that can return an image are listed.'
-                      )}`
-                    : words.fields.imageModel
-                }
-                placeholder={t('provider_default_model', 'Provider default')}
-                value={imageModel}
-                options={imageOptions}
-                listId="ai-image-models"
-                onChange={setImageModel}
-                onCommit={autosave}
-              />
-            </div>
-
-            <ModelRoutingFields
-              idPrefix="ai"
-              value={modelRouting}
-              roleModels={roleModels}
-              primaryModel={textModel}
-              textOptions={textOptions}
-              imageOptions={imageOptions}
-              words={words}
-              onRoutingChange={setModelRouting}
-              onRoutingCommit={(next) => {
-                setModelRouting(next);
-                void autosave({ modelRouting: next });
-              }}
-              onRoleChange={(role, model) =>
-                setRoleModels((current) => ({ ...current, [role]: model }))
-              }
-              onRoleCommit={autosave}
-            />
-
-            <div
-              data-ai-fallback-settings="true"
-              className="flex flex-col gap-[12px] border-t border-cf-border pt-[16px]"
-            >
-              <BlockHeading
-                title={words.routing.fallbackTitle}
-                hintLabel={words.hintFor(words.routing.fallbackTitle)}
-                hint={words.routing.fallbackHint}
-              />
-              <p
-                data-ai-fallback-state="true"
-                className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]"
-              >
-                {fallbackDisabled || textFallbackModels?.length === 0
-                  ? words.routing.fallbackExplicitEmpty
-                  : textFallbackModels === undefined
-                  ? words.routing.fallbackInherited
-                  : words.routing.fallbackEffective(
-                      orderedFallbacks.join(' → ')
-                    )}
+              ) : null}
+              <p className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
+                {allowanceLine}
               </p>
-              {textFallbackModels === undefined &&
-                !fallbackDisabled &&
-                orderedFallbacks.length > 0 && (
-                  <p className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
-                    {words.routing.fallbackEffective(
-                      orderedFallbacks.join(' → ')
-                    )}
-                  </p>
-                )}
-              <ol className="flex flex-col gap-[8px]">
-                {orderedFallbacks.map((model, index) => (
-                  <li
-                    key={model}
-                    className="flex min-w-0 flex-wrap items-center justify-between gap-[8px]"
+            </div>
+          </div>
+
+          {ownKeys && (
+            <>
+              <div
+                data-ai-main-fields="true"
+                className="grid grid-cols-1 items-start gap-x-[16px] gap-y-[16px] lg:grid-cols-2"
+              >
+                <LabelledField
+                  id="ai-provider-name"
+                  label={t('provider', 'Provider')}
+                  hintLabel={words.hintFor(t('provider', 'Provider'))}
+                  hint={words.fields.provider}
+                >
+                  <Select
+                    id="ai-provider-name"
+                    label=""
+                    name="provider"
+                    value={provider}
+                    disableForm={true}
+                    hideErrors={true}
+                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                      changeProvider(e.target.value as Provider)
+                    }
                   >
-                    <span className="cf-body-sm min-w-0 break-all text-cf-ink">
-                      {index + 1}. {model}
-                    </span>
-                    <span className="flex flex-wrap items-center gap-[4px]">
-                      <Button
-                        density="dense"
-                        variant="quiet"
-                        aria-label={`${words.routing.moveUp}: ${model}`}
-                        disabled={index === 0}
-                        onClick={() => moveFallback(index, -1)}
+                    <option value="openai">OpenAI</option>
+                    <option value="openrouter">OpenRouter</option>
+                  </Select>
+                </LabelledField>
+
+                <LabelledField
+                  id="ai-api-key"
+                  label={t('api_key', 'API key')}
+                  hintLabel={words.hintFor(t('api_key', 'API key'))}
+                  hint={words.fields.key}
+                >
+                  <Input
+                    id="ai-api-key"
+                    label=""
+                    name="apiKey"
+                    secret={true}
+                    value={apiKey}
+                    disableForm={true}
+                    action={
+                      data?.hasKey ? (
+                        <ClearStoredKeyButton
+                          label={t('remove_stored_key', 'Remove stored key')}
+                          busy={clearing}
+                          onClear={clearKey}
+                        />
+                      ) : undefined
+                    }
+                    placeholder={
+                      data?.hasKey
+                        ? t(
+                            'ai_key_set_placeholder',
+                            'A key is saved — type to replace it'
+                          )
+                        : t('ai_key_empty_placeholder', 'Paste your key')
+                    }
+                    helper={
+                      data?.hasKey &&
+                      data.workspaceProvider &&
+                      provider !== data.workspaceProvider
+                        ? words.keyForProvider(
+                            PROVIDER_NAMES[data.workspaceProvider],
+                            PROVIDER_NAMES[provider]
+                          )
+                        : !data?.hasKey
+                          ? words.apiKeyMissingShort
+                          : words.apiKeySavedShort
+                    }
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setApiKey(e.target.value)
+                    }
+                  />
+                </LabelledField>
+
+                <ModelField
+                  id="ai-text-model"
+                  label={t('text_ai', 'AI for text')}
+                  hintLabel={words.hintFor(t('text_ai', 'AI for text'))}
+                  hint={
+                    provider === 'openrouter'
+                      ? `${words.fields.textModel} ${t(
+                          'text_model_hint_openrouter',
+                          'Only models that support structured output and tools are listed — the generator depends on both.'
+                        )}`
+                      : words.fields.textModel
+                  }
+                  placeholder={t('provider_default_model', 'Provider default')}
+                  value={textModel}
+                  options={textOptions}
+                  listId="ai-text-models"
+                  onChange={setTextModel}
+                  onCommit={autosave}
+                />
+
+                <ModelField
+                  id="ai-image-model"
+                  label={t('image_ai', 'AI for images')}
+                  hintLabel={words.hintFor(t('image_ai', 'AI for images'))}
+                  hint={
+                    provider === 'openrouter'
+                      ? `${words.fields.imageModel} ${t(
+                          'image_model_hint_openrouter',
+                          'Only models that can return an image are listed.'
+                        )}`
+                      : words.fields.imageModel
+                  }
+                  placeholder={t('provider_default_model', 'Provider default')}
+                  value={imageModel}
+                  options={imageOptions}
+                  listId="ai-image-models"
+                  onChange={setImageModel}
+                  onCommit={autosave}
+                />
+              </div>
+
+              <Disclosure
+                className="flex flex-col border-t border-cf-border pt-[8px]"
+                summary={
+                  <span
+                    data-ai-advanced-summary="true"
+                    className="cf-body-sm text-cf-ink"
+                  >
+                    {words.routing.advancedTitle} ·{' '}
+                    {customAdvancedCount > 0
+                      ? words.routing.advancedSummaryCustom(customAdvancedCount)
+                      : words.routing.advancedSummaryDefault}
+                  </span>
+                }
+                contentClassName="flex flex-col gap-[16px] pt-[12px]"
+              >
+                <ModelRoutingFields
+                  idPrefix="ai"
+                  value={modelRouting}
+                  roleModels={roleModels}
+                  primaryModel={textModel}
+                  textOptions={textOptions}
+                  imageOptions={imageOptions}
+                  words={words}
+                  onRoutingChange={setModelRouting}
+                  onRoutingCommit={(next) => {
+                    setModelRouting(next);
+                    void autosave({ modelRouting: next });
+                  }}
+                  onRoleChange={(role, model) =>
+                    setRoleModels((current) => ({ ...current, [role]: model }))
+                  }
+                  onRoleCommit={autosave}
+                />
+
+                <div
+                  data-ai-fallback-settings="true"
+                  className="flex flex-col gap-[12px] border-t border-cf-border pt-[16px]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                    <BlockHeading
+                      title={words.routing.fallbackTitle}
+                      hintLabel={words.hintFor(words.routing.fallbackTitle)}
+                      hint={
+                        <span className="flex flex-col gap-[8px]">
+                          <span className="block">
+                            {words.routing.fallbackHint}
+                          </span>
+                          <span
+                            data-ai-fallback-state="true"
+                            className="block text-cf-ink-muted"
+                          >
+                            {fallbackHintDetail}
+                          </span>
+                        </span>
+                      }
+                    />
+                    <Status tone={fallbackBadge.tone}>
+                      {fallbackBadge.text}
+                    </Status>
+                  </div>
+                  <ol className="flex flex-col gap-[8px]">
+                    {orderedFallbacks.map((model, index) => (
+                      <li
+                        key={model}
+                        className="flex min-w-0 flex-wrap items-center justify-between gap-[8px]"
                       >
-                        {words.routing.moveUp}
-                      </Button>
-                      <Button
-                        density="dense"
-                        variant="quiet"
-                        aria-label={`${words.routing.moveDown}: ${model}`}
-                        disabled={index === orderedFallbacks.length - 1}
-                        onClick={() => moveFallback(index, 1)}
+                        <span className="cf-body-sm min-w-0 break-all text-cf-ink">
+                          {index + 1}. {model}
+                        </span>
+                        <span className="flex flex-wrap items-center gap-[4px]">
+                          <Button
+                            density="dense"
+                            variant="quiet"
+                            aria-label={`${words.routing.moveUp}: ${model}`}
+                            disabled={index === 0}
+                            onClick={() => moveFallback(index, -1)}
+                          >
+                            {words.routing.moveUp}
+                          </Button>
+                          <Button
+                            density="dense"
+                            variant="quiet"
+                            aria-label={`${words.routing.moveDown}: ${model}`}
+                            disabled={index === orderedFallbacks.length - 1}
+                            onClick={() => moveFallback(index, 1)}
+                          >
+                            {words.routing.moveDown}
+                          </Button>
+                          <Button
+                            density="dense"
+                            variant="quiet"
+                            aria-label={`${words.routing.remove}: ${model}`}
+                            onClick={() => {
+                              commitFallback(
+                                orderedFallbacks.filter((_, i) => i !== index),
+                                fallbackDisabled
+                              );
+                              document
+                                .getElementById('ai-fallback-add')
+                                ?.focus();
+                            }}
+                          >
+                            {words.routing.remove}
+                          </Button>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="flex flex-wrap items-end gap-[8px]">
+                    <div className="min-w-0 flex-1">
+                      <LabelledField
+                        id="ai-fallback-add"
+                        label={words.routing.fallbackModel}
                       >
-                        {words.routing.moveDown}
-                      </Button>
-                      <Button
-                        density="dense"
-                        variant="quiet"
-                        aria-label={`${words.routing.remove}: ${model}`}
-                        onClick={() => {
-                          commitFallback(
-                            orderedFallbacks.filter((_, i) => i !== index),
-                            fallbackDisabled
-                          );
-                          document.getElementById('ai-fallback-add')?.focus();
-                        }}
-                      >
-                        {words.routing.remove}
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <div className="flex flex-wrap items-end gap-[8px]">
-                <div className="min-w-0 flex-1">
+                        <Input
+                          id="ai-fallback-add"
+                          name="ai-fallback-add"
+                          label=""
+                          disableForm={true}
+                          value={newFallbackDraft}
+                          list="ai-text-models"
+                          onChange={(
+                            event: React.ChangeEvent<HTMLInputElement>
+                          ) => setNewFallbackDraft(event.target.value)}
+                        />
+                      </LabelledField>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      disabled={!newFallbackDraft.trim()}
+                      onClick={() => {
+                        const candidate = newFallbackDraft.trim();
+                        if (!candidate) return;
+                        commitFallback(
+                          [
+                            ...orderedFallbacks.filter(
+                              (model) => model !== candidate
+                            ),
+                            candidate,
+                          ],
+                          false
+                        );
+                        setNewFallbackDraft('');
+                      }}
+                    >
+                      {words.routing.fallbackAdd}
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-[12px]">
+                    <CheckboxField
+                      name="ai-fallback-disabled"
+                      label={words.routing.fallbackDisabled}
+                      checked={fallbackDisabled}
+                      onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                        const disabled = event.target.checked;
+                        commitFallback(
+                          disabled
+                            ? textFallbackModels
+                            : orderedFallbacks.length
+                              ? textFallbackModels
+                              : undefined,
+                          disabled
+                        );
+                      }}
+                    />
+                    <Button
+                      variant="quiet"
+                      onClick={() => commitFallback(undefined, false)}
+                    >
+                      {words.routing.fallbackReset}
+                    </Button>
+                  </div>
                   <LabelledField
-                    id="ai-fallback-add"
-                    label={words.routing.fallbackModel}
+                    id="ai-text-max-retries"
+                    label={words.routing.retries}
+                    hintLabel={words.hintFor(words.routing.retries)}
+                    hint={words.routing.retriesHint}
                   >
                     <Input
-                      id="ai-fallback-add"
-                      name="ai-fallback-add"
+                      id="ai-text-max-retries"
+                      name="ai-text-max-retries"
                       label=""
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={1}
+                      inputMode="numeric"
                       disableForm={true}
-                      value={newFallbackDraft}
-                      list="ai-text-models"
-                      onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                        setNewFallbackDraft(event.target.value)
+                      value={
+                        textMaxRetries === undefined
+                          ? ''
+                          : String(textMaxRetries)
                       }
+                      placeholder={
+                        data?.textMaxRetries === undefined &&
+                        data?.textChain?.maxRetries === undefined
+                          ? words.routing.defaultValue
+                          : String(
+                              data?.textMaxRetries ?? data?.textChain?.maxRetries
+                            )
+                      }
+                      fieldClassName="w-[88px]"
+                      onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                        setTextMaxRetries(event.target.value)
+                      }
+                      onBlur={() => autosave()}
                     />
                   </LabelledField>
                 </div>
-                <Button
-                  variant="secondary"
-                  disabled={!newFallbackDraft.trim()}
-                  onClick={() => {
-                    const candidate = newFallbackDraft.trim();
-                    if (!candidate) return;
-                    commitFallback(
-                      [
-                        ...orderedFallbacks.filter(
-                          (model) => model !== candidate
-                        ),
-                        candidate,
-                      ],
-                      false
-                    );
-                    setNewFallbackDraft('');
-                  }}
-                >
-                  {words.routing.fallbackAdd}
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-[12px]">
-                <CheckboxField
-                  name="ai-fallback-disabled"
-                  label={words.routing.fallbackDisabled}
-                  checked={fallbackDisabled}
-                  onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-                    const disabled = event.target.checked;
-                    commitFallback(
-                      disabled
-                        ? textFallbackModels
-                        : orderedFallbacks.length
-                        ? textFallbackModels
-                        : undefined,
-                      disabled
-                    );
-                  }}
-                />
-                <Button
-                  variant="quiet"
-                  onClick={() => commitFallback(undefined, false)}
-                >
-                  {words.routing.fallbackReset}
-                </Button>
-              </div>
-              <LabelledField
-                id="ai-text-max-retries"
-                label={words.routing.retries}
-              >
-                <Input
-                  id="ai-text-max-retries"
-                  name="ai-text-max-retries"
-                  label=""
-                  type="number"
-                  min={0}
-                  max={5}
-                  step={1}
-                  inputMode="numeric"
-                  disableForm={true}
-                  value={
-                    textMaxRetries === undefined ? '' : String(textMaxRetries)
-                  }
-                  placeholder={
-                    data?.textMaxRetries === undefined &&
-                    data?.textChain?.maxRetries === undefined
-                      ? words.routing.defaultValue
-                      : String(
-                          data?.textMaxRetries ?? data?.textChain?.maxRetries
-                        )
-                  }
-                  fieldClassName="w-[88px]"
-                  onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                    setTextMaxRetries(event.target.value)
-                  }
-                  onBlur={() => autosave()}
-                />
-              </LabelledField>
-            </div>
+              </Disclosure>
 
-            {provider === 'openrouter' && models?.error && (
-              <div className="cf-body-sm text-cf-danger">
-                {t(
-                  'ai_models_unavailable',
-                  'Could not reach the OpenRouter catalogue. You can still type a model id.'
+              {provider === 'openrouter' && models?.error && (
+                <div className="cf-body-sm text-cf-danger">
+                  {t(
+                    'ai_models_unavailable',
+                    'Could not reach the OpenRouter catalogue. You can still type a model id.'
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          <Disclosure
+            className="flex flex-col border-t border-cf-border pt-[8px]"
+            summary={
+              <span
+                data-ai-usage-summary="true"
+                className="cf-body-sm text-cf-ink"
+              >
+                {words.usageDisclosureTitle} ·{' '}
+                {words.usageDisclosureTotal(totalUsageOperations)}
+              </span>
+            }
+            contentClassName="pt-[12px]"
+          >
+            <div className="grid gap-[20px] sm:grid-cols-2">
+              <div data-ai-usage="member" className="flex flex-col gap-[8px]">
+                <BlockHeading
+                  title={t(
+                    'ai_usage_by_member',
+                    'AI usage by member, this period'
+                  )}
+                  hintLabel={words.hintFor(
+                    t('ai_usage_by_member', 'AI usage by member, this period')
+                  )}
+                  hint={words.usageNoneHint}
+                />
+                {data?.usageByMember?.length ? (
+                  <div className="flex flex-col gap-[4px]">
+                    {data.usageByMember.map((member) => (
+                      <div
+                        key={member.userId ?? 'unattributed'}
+                        className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink"
+                      >
+                        <span
+                          className="truncate"
+                          title={
+                            member.name ? member.email ?? undefined : undefined
+                          }
+                        >
+                          {member.name ||
+                            member.email ||
+                            t(
+                              'ai_usage_scheduled_work',
+                              'Scheduled and API work'
+                            )}
+                        </span>
+                        <span className="cf-caption text-cf-ink-muted">
+                          {member.operations}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink">
+                    <span className="truncate">{words.usageNone}</span>
+                    <span className="cf-caption text-cf-ink-muted">0</span>
+                  </div>
                 )}
               </div>
-            )}
-          </>
-        )}
-      </SettingsSection>
 
-      <SettingsSection
-        layout="row"
-        title={
-          /*
-          The hint stands beside the name, not inside a heading that sets its
-          own case: the row title keeps the case it was written in, so the bubble reads
-          the way it was written (`97dq.6`).
-        */
-          <span className="inline-flex flex-wrap items-center gap-[4px]">
-            {t('web_search', 'Web research')}
-            <Hint label={words.hintFor(t('web_search', 'Web research'))}>
-              {words.search.what}
-            </Hint>
-          </span>
-        }
-        caption={rowWords.search}
-      >
-        <div className="flex flex-col gap-[8px]">
-          {ownKeys ? (
-            /*
-            Одна строка вместо четырёх селекторов и абзаца объяснения. Она
-            называет то, что происходит на самом деле: какой движок обслуживает
-            ресерч, какой — проверку фактов, и что это следует из сохранённых
-            ключей (`content-factory-next-75xn.10`).
-          */
+              <div data-ai-usage="role" className="flex flex-col gap-[8px]">
+                <BlockHeading
+                  title={t('ai_usage_by_role', 'AI usage by role, this period')}
+                  hintLabel={words.hintFor(
+                    t('ai_usage_by_role', 'AI usage by role, this period')
+                  )}
+                  hint={words.usageNoneHint}
+                />
+                {data?.usageByRole?.length ? (
+                  <div className="flex flex-col gap-[4px]">
+                    {data.usageByRole.map((row) => (
+                      <div
+                        key={row.role ?? 'unrecorded'}
+                        className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink"
+                      >
+                        <span className="truncate">
+                          {row.role
+                            ? t(`ai_role_${row.role}`, row.role)
+                            : t(
+                                'ai_usage_role_unknown',
+                                'Recorded before roles'
+                              )}
+                        </span>
+                        <span className="cf-caption text-cf-ink-muted">
+                          {row.operations}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-[4px]">
+                    {AI_ROLES.map((role) => (
+                      <div
+                        key={role}
+                        className="flex items-baseline justify-between gap-[16px] cf-body-sm text-cf-ink"
+                      >
+                        <span className="truncate">
+                          {t(`ai_role_${role}`, role)}
+                        </span>
+                        <span className="cf-caption text-cf-ink-muted">0</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </Disclosure>
+        </SettingsSection>
+      )}
+
+      {showAi && (
+        <SettingsSection
+          layout="row"
+          title={t('web_search', 'Web research')}
+          hintLabel={words.hintFor(t('web_search', 'Web research'))}
+          hint={
+            <span className="flex flex-col gap-[8px]">
+              <span className="block">{words.search.what}</span>
+              {ownKeys ? (
+                <span
+                  data-search-routing="true"
+                  className="block text-cf-ink-muted"
+                >
+                  {routing.line}
+                </span>
+              ) : (
+                <span
+                  data-search-system-keys="true"
+                  className="block text-cf-ink-muted"
+                >
+                  {words.search.systemKeys}
+                </span>
+              )}
+            </span>
+          }
+        >
+          {ownKeys && !routing.payable && (
             <p
               data-search-routing="true"
-              className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]"
+              role="status"
+              className="cf-body-sm text-cf-warning [text-wrap:pretty]"
             >
               {routing.line}
             </p>
-          ) : (
-            /*
-            На «Ключах системы» говорить о движках и ключах не о чем: их
-            заводит суперадмин, и выбирать тут человеку нечего. Владелец
-            18.09.2026: «если выбрана глобальная настройка, что ключи системы,
-            то зачем это все показывать… всё это нужно прятать». Остаётся одна
-            строка — что поиск работает и на чей счёт.
-          */
-            <p
-              data-search-system-keys="true"
-              className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]"
-            >
-              {words.search.systemKeys}
-            </p>
           )}
-        </div>
 
-        {/*
-        Поле на движок — и только там, где оно задаёт вопрос. Пустое поле
-        означает ключ системы, сохранённое перекрывает его для своего движка.
-        На «Ключах системы» полей нет вовсе: свой ключ там спит, а форма,
-        которая ни на что не влияет, — это и есть то, что владелец просил
-        спрятать (`content-factory-next-97dq.6`).
-      */}
-        {ownKeys &&
-          KEYED_SEARCH_PROVIDERS.map((engine) => {
-            const keyLabel = `${words.search.engines[engine].keyLabel} — ${
-              hasStoredSearchKey(engine)
-                ? words.search.keyOwn
-                : words.search.keySystem
-            }`;
-            return (
-              <LabelledField
-                key={engine}
-                id={`ai-search-key-${engine}`}
-                label={keyLabel}
-                hintLabel={words.hintFor(words.search.engines[engine].keyLabel)}
-                hint={words.search.engines[engine].what}
-              >
-                <Input
-                  id={`ai-search-key-${engine}`}
-                  label=""
-                  name={`searchApiKey-${engine}`}
-                  secret={true}
-                  value={searchApiKeys[engine] || ''}
-                  disableForm={true}
-                  action={
-                    hasStoredSearchKey(engine) ? (
-                      /*
-                  Крестик выглядит как удаление, а означает возврат на ключ
-                  системы. Владелец 18.09.2026: «должно быть пояснение при
-                  наведении на крестик… для обычного пользователя не должно
-                  быть возможности работать без ключа». Имя кнопки называет
-                  движок, всплывающая строка — что останется после нажатия.
-                */
-                      <ClearStoredKeyButton
-                        label={words.search.returnToSystem(
-                          words.search.engines[engine].name
-                        )}
-                        hint={words.search.returnToSystemHint}
-                        busy={clearingSearch === engine}
-                        onClear={() => clearSearchKey(engine)}
-                      />
-                    ) : undefined
-                  }
-                  placeholder={
-                    hasStoredSearchKey(engine)
-                      ? words.search.keySavedPlaceholder
-                      : words.search.keyEmptyPlaceholder
-                  }
-                  helper={
-                    hasStoredSearchKey(engine) ? (
-                      /*
-                  Объяснение с клавиатуры: `title` мышиный, а подсказка —
-                  кнопка со своим именем. Она называет сам крестик и не
-                  повторяет строку с него (`97dq.34`). Живёт под полем, а не в нём: у рамки
-                  поля `overflow-hidden`, и пузырь внутри неё был бы обрезан.
-                */
-                      <span className="flex flex-wrap items-center gap-[4px]">
-                        {words.search.engines[engine].keyStored}
-                        <Hint
-                          label={words.hintFor(
-                            words.search.returnToSystem(
+          {ownKeys && (
+            <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
+              {KEYED_SEARCH_PROVIDERS.map((engine) => {
+                const keyLabel = `${words.search.engines[engine].keyLabel} — ${
+                  hasStoredSearchKey(engine)
+                    ? words.search.keyOwn
+                    : words.search.keySystem
+                }`;
+                return (
+                  <LabelledField
+                    key={engine}
+                    id={`ai-search-key-${engine}`}
+                    label={keyLabel}
+                    hintLabel={words.hintFor(
+                      words.search.engines[engine].keyLabel
+                    )}
+                    hint={words.search.engines[engine].what}
+                  >
+                    <Input
+                      id={`ai-search-key-${engine}`}
+                      label=""
+                      name={`searchApiKey-${engine}`}
+                      secret={true}
+                      value={searchApiKeys[engine] || ''}
+                      disableForm={true}
+                      action={
+                        hasStoredSearchKey(engine) ? (
+                          <ClearStoredKeyButton
+                            label={words.search.returnToSystem(
                               words.search.engines[engine].name
-                            )
-                          )}
-                          side="start"
-                        >
-                          {words.search.returnToSystemExplain(
-                            words.search.engines[engine].name
-                          )}
-                        </Hint>
-                      </span>
-                    ) : (
-                      words.search.engines[engine].keyMissing
-                    )
-                  }
-                  onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                    setSearchApiKeys((current) => ({
-                      ...current,
-                      [engine]: event.target.value,
-                    }))
-                  }
-                />
-              </LabelledField>
-            );
-          })}
+                            )}
+                            hint={words.search.returnToSystemHint}
+                            busy={clearingSearch === engine}
+                            onClear={() => clearSearchKey(engine)}
+                          />
+                        ) : undefined
+                      }
+                      placeholder={
+                        hasStoredSearchKey(engine)
+                          ? words.search.keySavedPlaceholder
+                          : words.search.keyEmptyPlaceholder
+                      }
+                      helper={
+                        hasStoredSearchKey(engine) ? (
+                          <span className="flex flex-wrap items-center gap-[4px]">
+                            {words.apiKeySavedShort}
+                            <Hint
+                              label={words.hintFor(
+                                words.search.returnToSystem(
+                                  words.search.engines[engine].name
+                                )
+                              )}
+                              side="start"
+                            >
+                              {words.search.returnToSystemExplain(
+                                words.search.engines[engine].name
+                              )}
+                            </Hint>
+                          </span>
+                        ) : undefined
+                      }
+                      onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                        setSearchApiKeys((current) => ({
+                          ...current,
+                          [engine]: event.target.value,
+                        }))
+                      }
+                    />
+                  </LabelledField>
+                );
+              })}
+            </div>
+          )}
 
-        {/* Тематика и глубина — рядом, по 240, а не друг под другом во всю
-          ширину (`97dq.51`). На узком экране — одна колонка. */}
-        <div
-          data-search-selects="true"
-          className="grid gap-[16px] sm:grid-cols-[repeat(2,240px)]"
-        >
-          <LabelledField
-            id="ai-search-topic"
-            label={t('search_topic', 'Search topic')}
-            hintLabel={words.hintFor(t('search_topic', 'Search topic'))}
-            hint={words.fields.searchTopic}
+          <div
+            data-search-selects="true"
+            className="grid gap-[16px] sm:grid-cols-[repeat(2,240px)]"
           >
-            <Select
+            <LabelledField
               id="ai-search-topic"
-              disabled={usageMode !== data?.usageMode}
-              label=""
-              name="searchTopic"
-              value={searchTopic}
-              disableForm={true}
-              hideErrors={true}
-              onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
-                const next = event.target.value === 'news' ? 'news' : 'general';
-                setSearchTopic(next);
-                autosave({ searchTopic: next });
-              }}
+              label={t('search_topic', 'Search topic')}
+              hintLabel={words.hintFor(t('search_topic', 'Search topic'))}
+              hint={words.fields.searchTopic}
             >
-              <option value="general">
-                {t('search_topic_general', 'General')}
-              </option>
-              <option value="news">{t('search_topic_news', 'News')}</option>
-            </Select>
-          </LabelledField>
+              <Select
+                id="ai-search-topic"
+                disabled={usageMode !== data?.usageMode}
+                label=""
+                name="searchTopic"
+                value={searchTopic}
+                disableForm={true}
+                hideErrors={true}
+                onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
+                  const next =
+                    event.target.value === 'news' ? 'news' : 'general';
+                  setSearchTopic(next);
+                  autosave({ searchTopic: next });
+                }}
+              >
+                <option value="general">
+                  {t('search_topic_general', 'General')}
+                </option>
+                <option value="news">{t('search_topic_news', 'News')}</option>
+              </Select>
+            </LabelledField>
 
-          <LabelledField
-            id="ai-search-depth"
-            label={t('search_depth', 'Search depth')}
-            hintLabel={words.hintFor(t('search_depth', 'Search depth'))}
-            hint={t(
-              'tavily_search_mode',
-              'Tavily uses the selected search depth with full page content. Fresh requests use news results from the past week.'
-            )}
-          >
-            <Select
+            <LabelledField
               id="ai-search-depth"
-              disabled={usageMode !== data?.usageMode}
-              label=""
-              name="searchDepth"
-              value={searchDepth}
-              disableForm={true}
-              hideErrors={true}
-              onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
-                const next =
-                  event.target.value === 'advanced' ? 'advanced' : 'basic';
-                setSearchDepth(next);
-                autosave({ searchDepth: next });
-              }}
+              label={t('search_depth', 'Search depth')}
+              hintLabel={words.hintFor(t('search_depth', 'Search depth'))}
+              hint={t(
+                'tavily_search_mode',
+                'Tavily uses the selected search depth with full page content. Fresh requests use news results from the past week.'
+              )}
             >
-              <option value="basic">{t('search_depth_basic', 'Basic')}</option>
-              <option value="advanced">
-                {t('search_depth_advanced', 'Advanced')}
-              </option>
-            </Select>
-          </LabelledField>
-        </div>
+              <Select
+                id="ai-search-depth"
+                disabled={usageMode !== data?.usageMode}
+                label=""
+                name="searchDepth"
+                value={searchDepth}
+                disableForm={true}
+                hideErrors={true}
+                onChange={(event: React.ChangeEvent<HTMLSelectElement>) => {
+                  const next =
+                    event.target.value === 'advanced' ? 'advanced' : 'basic';
+                  setSearchDepth(next);
+                  autosave({ searchDepth: next });
+                }}
+              >
+                <option value="basic">{t('search_depth_basic', 'Basic')}</option>
+                <option value="advanced">
+                  {t('search_depth_advanced', 'Advanced')}
+                </option>
+              </Select>
+            </LabelledField>
+          </div>
 
-        {/*
-        Кнопка осталась, хотя всё остальное сохраняется само. Владелец
-        13.09.2026: «я бы использовал автосохранение, и если человек очень
-        хочет, он может нажать и сохранить». И у неё есть работа, которой нет
-        ни у кого другого: ключи уходят только отсюда.
-      */}
-        <div className="flex flex-wrap items-center gap-[8px]">
-          <Button
-            onClick={save}
-            disabled={saving || !data || usageMode !== data.usageMode}
-          >
-            {t('save', 'Save')}
-          </Button>
-          <span className="cf-body-sm text-cf-ink-muted">
-            {words.autosaveNote}
-          </span>
-        </div>
-      </SettingsSection>
-      <VideoProviderSettings />
+          <div className="flex flex-wrap items-center gap-[8px]">
+            <Button
+              onClick={save}
+              disabled={saving || !data || usageMode !== data.usageMode}
+            >
+              {t('save', 'Save')}
+            </Button>
+            <Hint label={words.hintFor(t('save', 'Save'))}>
+              {words.autosaveNote}
+            </Hint>
+          </div>
+        </SettingsSection>
+      )}
+
+      {showMedia && (
+        <>
+          <ElevenLabsSettings />
+          <VideoProviderSettings />
+        </>
+      )}
     </>
   );
 };

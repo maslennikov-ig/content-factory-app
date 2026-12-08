@@ -14,6 +14,7 @@ import { VoiceScalesScreen, type CorridorEdit } from './voice-scales.screen';
 import { VoiceRedactionsScreen } from './voice-redactions.screen';
 import { VoiceVersionsScreen } from './voice-versions.screen';
 import { VoiceLearningScreen } from './voice-learning.screen';
+import { AvatarSpokenVoiceSection } from './avatar-spoken-voice.section';
 import { AllowanceHint } from '@contentfactory/frontend/components/ui/allowance-hint';
 import type { RedactionCategory } from './voice-redactions.screen';
 import type { StyleScaleKey, VoiceLocale } from './voice-copy';
@@ -468,6 +469,14 @@ export function VoiceProfileContainer({
             }
           : {})}
       />
+
+      {avatarId ? (
+        <AvatarSpokenVoiceSection
+          avatarId={avatarId}
+          locale={locale}
+          canEdit={canManage}
+        />
+      ) : null}
 
       {/* Чему аватар научился на правках человека. Между паспортом и
           шкалами: паспорт говорит, как аватар пишет, а этот блок — что в

@@ -75,6 +75,14 @@ type SettingsWords = {
     search: string;
     /** Имя полосы остатка для скринридера. */
     allowanceBar: string;
+    filterLabel: string;
+    filters: {
+      all: string;
+      ai: string;
+      media: string;
+      general: string;
+    };
+    hintFor: (subject: string) => string;
   };
 };
 
@@ -168,6 +176,14 @@ export const settingsCopy: Record<SettingsCopyLocale, SettingsWords> = {
       aiTitle: 'ИИ',
       search: 'Где ищем опоры и проверяем факты',
       allowanceBar: 'Осталось в этом периоде',
+      filterLabel: 'Раздел настроек',
+      filters: {
+        all: 'Все',
+        ai: 'ИИ и поиск',
+        media: 'Голос и видео',
+        general: 'Общие',
+      },
+      hintFor: (subject) => `Подсказка: ${subject.toLowerCase()}`,
     },
   },
   en: {
@@ -217,6 +233,14 @@ export const settingsCopy: Record<SettingsCopyLocale, SettingsWords> = {
       aiTitle: 'AI',
       search: 'Where we look for supports and check facts',
       allowanceBar: 'Left this period',
+      filterLabel: 'Settings section',
+      filters: {
+        all: 'All',
+        ai: 'AI & Search',
+        media: 'Voice & Video',
+        general: 'General',
+      },
+      hintFor: (subject) => `Hint: ${subject.toLowerCase()}`,
     },
   },
 };

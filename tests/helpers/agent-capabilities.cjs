@@ -102,6 +102,10 @@ const SERVICE_MODULES = {
   // The media library and a generated picture (`media.*`, kcxz.25).
   '@contentfactory/nestjs-libraries/database/prisma/media/media.service':
     'MediaService',
+  '@contentfactory/nestjs-libraries/elevenlabs/elevenlabs.service':
+    'ElevenLabsService',
+  '@contentfactory/nestjs-libraries/elevenlabs/elevenlabs-reel-narration.service':
+    'ElevenLabsReelNarrationService',
 };
 const services = Object.fromEntries(
   Object.entries(SERVICE_MODULES).map(([request, name]) => [
@@ -688,6 +692,68 @@ const fixtures = () => ({
   'telegram.publication_status': {
     input: { requestId: '3ed97ca3-5bfc-4caf-bfa0-12770ee3403e' },
     services: { PostsRepository: { getPost: async () => null } },
+  },
+  'voice.status': {
+    input: {},
+    services: {
+      ElevenLabsService: {
+        getWorkspaceStatus: async () => ({
+          configured: true,
+          enabled: true,
+          canUseInstantVoiceCloning: true,
+          monthlyCharLimit: 50000,
+          usedCharsThisMonth: 120,
+          remainingCharsThisMonth: 49880,
+        }),
+      },
+    },
+  },
+  'voice.pronunciation_set': {
+    input: { avatarId: 'avatar-1', rules: [{ stringToReplace: 'Hoba', alias: 'Хоба' }] },
+    services: {
+      ElevenLabsService: {
+        updatePronunciationRules: async () => ({
+          version: 1,
+          avatarId: 'avatar-1',
+          voiceId: 'voice-1',
+          voiceName: INJECTION,
+          origin: 'cloned',
+          pronunciationRules: [{ stringToReplace: 'Hoba', alias: 'Хоба' }],
+          updatedAt: '2026-12-07T00:00:00.000Z',
+        }),
+      },
+    },
+  },
+  'voice.narrate_post': {
+    input: { text: 'Короткий комментарий для Telegram.', title: 'Пост', purpose: 'auto' },
+    services: {
+      ElevenLabsService: {
+        synthesizePostAudio: async () => ({
+          mediaId: 'media-audio-1',
+          url: '/uploads/voice.ogg',
+          mimeType: 'audio/ogg',
+          formatKind: 'telegram_voice',
+          durationSeconds: 3.2,
+          voiceId: 'voice-1',
+          voiceName: INJECTION,
+          charactersBilled: 34,
+        }),
+      },
+    },
+  },
+  'voice.narrate_reel': {
+    input: { operationId: 'op-1', includeAmbient: true },
+    services: {
+      ElevenLabsReelNarrationService: {
+        narrateLocalReel: async () => ({
+          composition: { id: 'comp-1', state: 'queued' },
+          narrationMediaId: 'media-audio-1',
+          narrationUrl: '/uploads/narration.mp3',
+          musicMediaId: 'media-music-1',
+          voiceName: INJECTION,
+        }),
+      },
+    },
   },
   'post.publish_ready': {
     input: {

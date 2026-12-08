@@ -322,6 +322,48 @@ export function AgentComposer({
           next.push(file);
           continue;
         }
+        if (
+          transcribeVoice &&
+          (file.type.startsWith('audio/') ||
+            /\.(?:ogg|oga|opus|mp3|wav|m4a|webm|flac)$/i.test(file.name))
+        ) {
+          if (file.size > 15 * 1024 * 1024) {
+            setNotice(w.tooBig(file.name, 15 * 1024));
+            continue;
+          }
+          setTranscribing('text');
+          void (async () => {
+            try {
+              const raw = (await transcribeVoice(file)).trim();
+              if (!raw) return;
+              if (containsSecretShape(raw)) {
+                const cleaned = withoutSecretShapes(raw);
+                setText((current) =>
+                  current.trim() ? `${current.trimEnd()} ${cleaned}` : cleaned
+                );
+                setNotice(w.keyPasted);
+                return;
+              }
+              setText((current) =>
+                current.trim() ? `${current.trimEnd()} ${raw}` : raw
+              );
+            } catch (error) {
+              const failure = error as { code?: unknown; message?: unknown };
+              setNotice(
+                describeFailure?.({
+                  code: typeof failure?.code === 'string' ? failure.code : null,
+                  message:
+                    typeof failure?.message === 'string'
+                      ? failure.message
+                      : null,
+                }) ?? w.voiceFailed
+              );
+            } finally {
+              setTranscribing(null);
+            }
+          })();
+          continue;
+        }
         if (chatFiles().length + pictures().length >= AGENT_ATTACHMENT_MAX_FILES) {
           setNotice(w.tooMany(AGENT_ATTACHMENT_MAX_FILES));
           break;
@@ -345,7 +387,7 @@ export function AgentComposer({
       }
       setFiles(next);
     },
-    [files, samplesAllowed, uploadSamples, w]
+    [describeFailure, files, samplesAllowed, transcribeVoice, uploadSamples, w]
   );
 
   const send = useCallback(async (overrideText?: string) => {

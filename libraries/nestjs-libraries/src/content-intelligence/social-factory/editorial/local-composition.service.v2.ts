@@ -6,12 +6,14 @@ import {LOCAL_COMPOSITION_ENGINE_V2,LocalCompositionInputV2Schema,LocalCompositi
 import {VideoProductionLocalManifestV3Schema,type VideoProductionLocalManifestV3} from '../../../videos/production/video-production.local.v3';
 import {createLocalCompositionUploadIntentV2,uploadLocalCompositionV2,type LocalCompositionUploadIntentV2,type LocalCompositionUploadStageV2} from '../../../upload/local-composition-upload.v2';
 import type {ResolvedSourceArtifactV1} from '../contracts/source-artifact.v1';
-import type {EditorialMaterialV1,ProductionAssetV1} from '../contracts/social-factory.v1';
+import type {EditorialMaterialV1,ProductionAssetV1,SocialFactoryStoreV1} from '../contracts/social-factory.v1';
+import type {ElevenLabsAlignmentEvidencePayloadV1} from '../../../elevenlabs/elevenlabs.types';
 import {localCompositionOwnedReferenceV2} from './local-composition-assets.v2';
 import {localCompositionEvidenceV2,localCompositionMaterialDigestV2} from './local-composition-evidence.v2';
 import type {LocalCompositionRendererV2 as LocalCompositionRendererClassV2} from '../../../videos/local-reel/local-composition-renderer.v2';
 
 export const CAMPAIGN_LOCAL_COMPOSITION_PORT_V2=Symbol('CAMPAIGN_LOCAL_COMPOSITION_PORT_V2');
+export const CAMPAIGN_ALIGNMENT_EVIDENCE_STORE_V2=Symbol('CAMPAIGN_ALIGNMENT_EVIDENCE_STORE_V2');
 export type LocalCompositionCheckpointV2={input?:LocalCompositionInputV2;rendered?:LocalCompositionResultV2;uploadIntent?:LocalCompositionUploadIntentV2;uploadStage?:LocalCompositionUploadStageV2;
  uploaded?:{name:string;path:string;bytes:number};asset?:ProductionAssetV1};
 export type LocalCompositionProvenanceV2={captions?:Record<string,NonNullable<LocalCompositionInputV2['scenes'][number]['sourceCaptions']>>};
@@ -24,7 +26,7 @@ const settingsDigest=(m:VideoProductionLocalManifestV3)=>localCompositionDigestV
 /** A server-owned descriptor and immutable C receipt become one real owned Media asset. No provider job is created. */
 @Injectable()
 export class CampaignLocalCompositionServiceV2{
- constructor(private readonly media:MediaService,@Optional() @Inject(CAMPAIGN_LOCAL_COMPOSITION_PORT_V2) private readonly injected?:LocalCompositionPortV2){}
+ constructor(private readonly media:MediaService,@Optional() @Inject(CAMPAIGN_LOCAL_COMPOSITION_PORT_V2) private readonly injected?:LocalCompositionPortV2,@Optional() @Inject(CAMPAIGN_ALIGNMENT_EVIDENCE_STORE_V2) private readonly evidenceStore?:Pick<SocialFactoryStoreV1,'read'>){}
  private renderer(root:string):LocalCompositionPortV2{
   if(this.injected)return this.injected;
   const ffmpeg=process.env.CF_LOCAL_COMPOSITION_FFMPEG||process.env.CF_LOCAL_REEL_FFMPEG||'/usr/bin/ffmpeg',ffprobe=process.env.CF_LOCAL_COMPOSITION_FFPROBE||'/usr/bin/ffprobe';
@@ -61,7 +63,8 @@ export class CampaignLocalCompositionServiceV2{
   const manifest=VideoProductionLocalManifestV3Schema.parse(raw),root=resolve(process.env.UPLOAD_DIRECTORY||'/');
   requireValue(root!=='/'&&(process.env.STORAGE_PROVIDER||'local')==='local'&&process.env.FRONTEND_URL,'LOCAL_STORAGE_REQUIRED');
   requireValue(source.organizationId===org&&equal(manifest.source,{pieceId:source.ref.pieceId,revision:source.ref.revision,textSha256:source.contentDigest,...(source.ref.kind==='adaptation'?{adaptationId:source.ref.adaptationId}:{})})&&equal(material.sourceArtifact,source.ref),'SOURCE_BINDING');
-  requireValue(!manifest.timedText?.alignmentEvidenceId,'ALIGNMENT_EVIDENCE_UNAVAILABLE');
+  const requestedEvidenceId=manifest.timedText?.alignmentEvidenceId;
+  if(requestedEvidenceId)requireValue(this.evidenceStore&&manifest.narration,'ALIGNMENT_EVIDENCE_UNAVAILABLE');
   const current=async()=>{if(options.signal?.aborted)throw new Error('LOCAL_COMPOSITION_ABORTED');await options.assertCurrent?.();};
   await current();const ids=allIds(manifest),rows=await this.media.mediaInWorkspace(org,ids);
   requireValue(rows.length===ids.length,'MEDIA_UNAVAILABLE');const byId=new Map(rows.map(r=>[r.id,r]));
@@ -77,10 +80,18 @@ export class CampaignLocalCompositionServiceV2{
    let timedText:LocalCompositionInputV2['timedText'];
    if(manifest.timedText?.origin==='authored_timed_text')timedText={origin:'authored_timed_text',cues:manifest.timedText.cues,cuesSha256:localCompositionDigestV2(manifest.timedText.cues)};
    else if(manifest.timedText){const reference=await asset(manifest.timedText.mediaId),mimeType=extname(reference.absolutePath).toLowerCase()==='.vtt'?'text/vtt' as const:'application/x-subrip' as const;timedText=await port.inspectCaptions({...reference,mimeType},duration,manifest.timedText.role,options);}
+   const narrationInput=manifest.narration?{mode:manifest.narration.mode,gain:manifest.narration.gain,offsetSeconds:manifest.narration.offsetSeconds,asset:await audio(manifest.narration.mediaId)}:undefined;
+   if(requestedEvidenceId){
+    const row=await this.evidenceStore!.read<ElevenLabsAlignmentEvidencePayloadV1>(org,'elevenlabs_alignment_evidence',requestedEvidenceId);
+    const ev=row?.payload,spoken=timedText?.cues.filter(c=>c.role==='speech_caption')??[];
+    const expectedEvidenceSha=ev?localCompositionDigestV2({evidenceId:ev.evidenceId,audioSha256:ev.audioSha256,transcriptSha256:ev.transcriptSha256,cuesSha256:ev.cuesSha256}):'';
+    requireValue(ev&&ev.version===1&&ev.evidenceId===requestedEvidenceId&&narrationInput&&ev.audioMediaId===narrationInput.asset.mediaId&&ev.audioSha256===narrationInput.asset.sha256&&spoken.length>0&&ev.cuesSha256===localCompositionDigestV2(spoken)&&ev.evidenceSha256===expectedEvidenceSha,'ALIGNMENT_EVIDENCE_UNAVAILABLE');
+    timedText={...timedText!,alignment:{kind:'server_evidence',evidenceId:ev.evidenceId,evidenceSha256:ev.evidenceSha256,audioSha256:ev.audioSha256,transcriptSha256:ev.transcriptSha256,cuesSha256:ev.cuesSha256}};
+   }
    let brand:LocalCompositionInputV2['brand'];if(manifest.brand){const reference=await asset(manifest.brand.mediaId),mimeType=extname(reference.absolutePath).toLowerCase()==='.png'?'image/png' as const:'image/jpeg' as const;const value={...reference,mimeType};brand={asset:value,metadata:await port.inspectBrand(value,options),position:'top_right'};}
    state.input=LocalCompositionInputV2Schema.parse({version:2,engineVersion:LOCAL_COMPOSITION_ENGINE_V2,organizationId:org,productionRevisionId:id,manifestDigest:localCompositionDigestV2(manifest),
     approvedSettingsDigest:settingsDigest(manifest),source:manifest.source,settings:manifest.settings,scenes,
-    ...(manifest.narration?{narration:{mode:manifest.narration.mode,gain:manifest.narration.gain,offsetSeconds:manifest.narration.offsetSeconds,asset:await audio(manifest.narration.mediaId)}}:{}),
+    ...(narrationInput?{narration:narrationInput}:{}),
     ...(manifest.music?{music:{gain:manifest.music.gain,offsetSeconds:manifest.music.offsetSeconds,fit:manifest.music.fit,asset:await audio(manifest.music.mediaId)}}:{}),timedText,brand,
     ...(manifest.screenTitles?{screenTitles:{origin:'authored_timed_text',cues:manifest.screenTitles,cuesSha256:localCompositionDigestV2(manifest.screenTitles)}}:{})});
    await save();

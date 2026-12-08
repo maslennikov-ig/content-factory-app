@@ -152,30 +152,25 @@ export const ModelRoutingFields = ({
   return (
     <div
       data-ai-model-routing="true"
-      className="flex flex-col gap-[16px] border-t border-cf-border pt-[16px]"
+      className="flex flex-col gap-[16px]"
     >
       {value && (
         <div className="flex flex-col gap-[12px]">
           <FieldLabel
             headingLevel={5}
             label={routingWords.title}
+            hint={routingWords.explanation}
+            hintLabel={words.hintFor(routingWords.title)}
             labelClassName="cf-label-sm text-cf-ink-muted"
           />
           <CheckboxField
             name={`${idPrefix}-model-routing-enabled`}
             label={routingWords.enabledLabel}
             checked={value.enabled}
-            aria-describedby={`${idPrefix}-model-routing-explanation`}
             onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
               onRoutingCommit({ ...value, enabled: event.target.checked })
             }
           />
-          <p
-            id={`${idPrefix}-model-routing-explanation`}
-            className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]"
-          >
-            {routingWords.explanation}
-          </p>
           <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
             <ModelField
               id={`${idPrefix}-advanced-model`}
@@ -214,13 +209,14 @@ export const ModelRoutingFields = ({
         <FieldLabel
           headingLevel={5}
           label={routingWords.stageTitle}
+          hint={
+            value?.enabled
+              ? routingWords.stageAutoEmpty
+              : routingWords.stagePrimaryEmpty
+          }
+          hintLabel={words.hintFor(routingWords.stageTitle)}
           labelClassName="cf-label-sm text-cf-ink-muted"
         />
-        <p className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
-          {value?.enabled
-            ? routingWords.stageAutoEmpty
-            : routingWords.stagePrimaryEmpty}
-        </p>
         <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
           {STAGE_ROLES.map((role) => roleField(role, true))}
         </div>
@@ -235,9 +231,6 @@ export const ModelRoutingFields = ({
         }
         contentClassName="flex flex-col gap-[12px] pt-[8px]"
       >
-        <p className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
-          {words.rolesEmpty}
-        </p>
         <div className="grid grid-cols-1 items-start gap-[16px] lg:grid-cols-2">
           {UTILITY_ROLES.map((role) => roleField(role, false))}
         </div>
