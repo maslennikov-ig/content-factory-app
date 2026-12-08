@@ -135,8 +135,8 @@ export function Register() {
   if (failed) {
     return <div className="flex flex-col gap-[12px]">
       <p role="alert" className="cf-body-sm text-cf-danger">{t('auth_request_failed_retry', 'Could not complete the request. Please try again.')}</p>
-      <Button type="button" onClick={() => provider === 'TELEGRAM' ? router.push('/auth/login') : void load()}>
-        {provider === 'TELEGRAM'
+      <Button type="button" onClick={() => provider === 'TELEGRAM' || provider === 'GOOGLE' ? router.push('/auth/login') : void load()}>
+        {provider === 'TELEGRAM' || provider === 'GOOGLE'
           ? t('telegram_link_return_restart_sign_in', 'Start sign-in again')
           : t('try_again', 'Try again')}
       </Button>

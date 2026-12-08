@@ -20,9 +20,16 @@ import {
  * decides which one this is; the tab note only allows a connection to continue
  * through Settings, whose consumer still validates and claims that note.
  */
-export const TelegramLinkReturn = ({ children }: { children: ReactNode }) => {
+export const TelegramLinkReturn = ({
+  children,
+  provider = 'TELEGRAM',
+}: {
+  children: ReactNode;
+  provider?: 'TELEGRAM' | 'GOOGLE';
+}) => {
   const t = useT();
   const fetch = useFetch();
+  const isGoogle = provider === 'GOOGLE';
   const [outcome, setOutcome] = useState<
     'checking' | 'login' | 'returning' | 'restart' | 'failed'
   >('checking');
@@ -43,14 +50,15 @@ export const TelegramLinkReturn = ({ children }: { children: ReactNode }) => {
         const query = new URLSearchParams(search);
         const state = query.get('state');
         if (!query.get('code') || !state)
-          throw new Error('Missing Telegram callback');
+          throw new Error('Missing OAuth callback');
 
+        const stateRoute = isGoogle ? '/auth/google/state' : '/auth/telegram/state';
         const response = await fetch(
-          `/auth/telegram/state?${new URLSearchParams({ state })}`,
+          `${stateRoute}?${new URLSearchParams({ state })}`,
           { signal: controller.signal, cache: 'no-store' }
         );
         if (!active) return;
-        if (!response.ok) throw new Error('Telegram state inspection failed');
+        if (!response.ok) throw new Error('OAuth state inspection failed');
         const result = await response.json();
         if (!active) return;
         if (result?.purpose === 'login') {
@@ -58,7 +66,7 @@ export const TelegramLinkReturn = ({ children }: { children: ReactNode }) => {
           return;
         }
         if (result?.purpose !== 'link')
-          throw new Error('Unknown Telegram purpose');
+          throw new Error('Unknown OAuth purpose');
         linkConfirmed = true;
 
         const target = identityLinkReturnUrl({
@@ -86,27 +94,39 @@ export const TelegramLinkReturn = ({ children }: { children: ReactNode }) => {
       controller.abort();
       window.clearTimeout(timeout);
     };
-  }, [fetch]);
+  }, [fetch, isGoogle]);
 
   if (outcome === 'login') return <>{children}</>;
 
   if (outcome === 'restart' || outcome === 'failed') {
     return (
       <ErrorState
-        title={t(
-          'telegram_link_return_unavailable',
-          'Could not continue with Telegram'
-        )}
-        description={
-          outcome === 'restart'
+        title={
+          isGoogle
             ? t(
-                'telegram_link_return_restart',
-                'This connection attempt is no longer available. Open settings and connect Telegram again.'
+                'connect_sign_in_method_failed',
+                'Could not connect this sign-in method.'
               )
             : t(
-                'telegram_link_return_check_failed',
-                'Could not verify this Telegram attempt. Start sign-in again, or open settings to reconnect Telegram.'
+                'telegram_link_return_unavailable',
+                'Could not continue with Telegram'
               )
+        }
+        description={
+          isGoogle
+            ? t(
+                'auth_request_failed_retry',
+                'Could not complete the request. Please try again.'
+              )
+            : outcome === 'restart'
+              ? t(
+                  'telegram_link_return_restart',
+                  'This connection attempt is no longer available. Open settings and connect Telegram again.'
+                )
+              : t(
+                  'telegram_link_return_check_failed',
+                  'Could not verify this Telegram attempt. Start sign-in again, or open settings to reconnect Telegram.'
+                )
         }
         action={
           <div className="flex flex-wrap items-center gap-[8px]">
@@ -140,12 +160,17 @@ export const TelegramLinkReturn = ({ children }: { children: ReactNode }) => {
         role="status"
         className="max-w-[40ch] text-center cf-body-md text-cf-ink-muted [text-wrap:pretty]"
       >
-        {outcome === 'returning'
-          ? t(
-              'telegram_link_returning_to_settings',
-              'Finishing the Telegram connection in your settings…'
-            )
-          : t('telegram_link_return_checking', 'Checking the Telegram return…')}
+        {isGoogle
+          ? t('loading_sign_in_methods', 'Loading sign-in methods…')
+          : outcome === 'returning'
+            ? t(
+                'telegram_link_returning_to_settings',
+                'Finishing the Telegram connection in your settings…'
+              )
+            : t(
+                'telegram_link_return_checking',
+                'Checking the Telegram return…'
+              )}
       </p>
     </div>
   );

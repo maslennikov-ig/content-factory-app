@@ -36,7 +36,58 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `c2fa92edbce6`
+## Current release `82ebc28fcddb`
+
+The production container started on 8 December 2026 at 13:13:51 UTC. It serves
+public commit `82ebc28fcddbeeb9667b23466153e7165580a457` from private
+`431a874c52d3b050a8b1e7f67ac3434f8ea5e692` (PRs `#1314`, `#1316`, and `#1317`),
+under registry digest
+`sha256:afdc510c8abc61b8b385e1130dfc7a3c240dae35d51976209c60285fa62d49fb`.
+This release delivers the multi-tenant Results analytics dashboard epic
+(`honey-kwubh5`, subtasks `honey-62s7hr`..`honey-6q0pkh`) and replaces the legacy
+two-tab Analytics screen: 24h/72h/7d/30d/latest post metric snapshots,
+initial 30–50 post channel sync (`YouTube`, `Instagram`, `TikTok`, `Threads`,
+`Telegram` including `parse5` public `t.me` views, `VK`, and `LinkedIn`), and
+versioned Temporal workflow `postMetricsSyncWorkflowV1`; `simple-statistics`
+outlier index and small-sample protection (`< 5` posts), YouTube grant-gated
+derived ratios, null-honest missing metrics, and cross-platform Releases grouped
+by `ContentPiece`, `Post.group`, `Campaign`, `releaseKey`, or manual binding;
+RU/EN Results dashboard on `@tanstack/react-table` v8 and `recharts` v3 with
+format/tag breakdowns, 60–90 day Evergreen repeat queue, and 1-click product
+actions; assistant and `/api/mcp` capabilities (`analytics.overview`,
+`analytics.posts`, `analytics.insights`) plus `releaseKey` publication binding;
+and zero-PII short/UTM link click tracking (`BUILTIN` `/r/:code` and
+workspace-isolated `Kutt`) with an inline composer link-tracking toggle.
+
+The hosted Build passed on attempt 1 across 16,967 Jest tests in 965 suites
+(29 skipped suites, 331 skipped tests), 374 Node tests (`# fail 0`), Python
+checks, Docker proofs, and the +400-day calendar run. CodeQL passed on the same
+commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48051161652)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48051161730).
+
+Before container switch, a verified custom-format PostgreSQL backup was recorded
+at `/var/backups/content-factory-next/postgres/20261208T131319Z-pre-82ebc28fcddb-product-only`
+(`3,769,758` bytes, `836` readable TOC entries, `SHA256SUMS` verified), and a
+guarded single-transaction migration (`validate-prisma-migration-sql.cjs`,
+42 additive statements, SQL SHA-256
+`639adca98cb92c51b11d16a0c25c91dac244eaf61db7c7e3296506b5ff6f5a8a`) created
+the six `Analytics*` tables (`93 → 99` public tables, `0` `mastra_*` tables).
+`check-postgres-role-isolation.sh` passed and read-only Prisma preflight
+(`schema-preflight.sh`) returned `sqlLines: 0` both before and after switching.
+The container and all three PM2 processes (`backend`, `orchestrator`, `frontend`)
+are online with zero restarts, worker readiness returned `{"status":"ok"}`, and
+`/api/`, `/auth/login`, `/api/public/source`, `/api/public/source/version`
+(`82ebc28fcddb`), and `/api/public/source/archive` returned HTTP 200. The served
+AGPL source archive matched SHA-256
+`ce603cbf7a03b54a6c960c66a88d0312a7beed6a1701119c338784fd4196830e`
+(`16,881,054` bytes). `retain-host-artifacts.sh` removed `2f383a95aab1` and kept
+`c2fa92edbce6`
+(`sha256:796ceae9c1112db3e7bdbf786e15497107f1965113bd3db0ca46abdacaee5d54`)
+as the rollback target (keep additive `Analytics*` tables; no destructive
+down-migration).
+
+## Previous release `c2fa92edbce6`
 
 The production container started on 8 December 2026 at 08:40:40 UTC. It serves
 public commit `c2fa92edbce6e7815a53defd9d2e4904049b89b1` from private

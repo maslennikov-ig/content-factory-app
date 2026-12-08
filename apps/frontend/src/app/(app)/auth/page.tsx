@@ -44,5 +44,15 @@ export default async function Auth(params: {
       </TelegramLinkReturn>
     );
   }
+  if (
+    searchParams?.provider?.toUpperCase() === 'GOOGLE' &&
+    searchParams?.code
+  ) {
+    return (
+      <TelegramLinkReturn provider="GOOGLE">
+        <Register />
+      </TelegramLinkReturn>
+    );
+  }
   return <Register />;
 }

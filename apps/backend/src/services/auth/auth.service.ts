@@ -16,6 +16,7 @@ import { resolveNewsletterConsent } from '@contentfactory/helpers/auth/newslette
 import { AuthProviderManager } from '@contentfactory/backend/services/auth/providers/providers.manager';
 import type { AuthCallbackContext } from '@contentfactory/backend/services/auth/providers.interface';
 import type { TelegramProvider } from '@contentfactory/backend/services/auth/providers/telegram.provider';
+import type { GoogleProvider } from '@contentfactory/backend/services/auth/providers/google.provider';
 import { RegistrationFormRefusal } from '@contentfactory/nestjs-libraries/throttler/registration-limiter';
 import dayjs from 'dayjs';
 import { NotificationService } from '@contentfactory/nestjs-libraries/database/prisma/notifications/notification.service';
@@ -739,6 +740,13 @@ export class AuthService {
     const provider = this._providerManager.getProvider(
       'TELEGRAM'
     ) as TelegramProvider;
+    return provider.getStatePurpose(callback);
+  }
+
+  async googleStatePurpose(callback: AuthCallbackContext) {
+    const provider = this._providerManager.getProvider(
+      'GOOGLE'
+    ) as GoogleProvider;
     return provider.getStatePurpose(callback);
   }
 

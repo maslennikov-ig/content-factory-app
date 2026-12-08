@@ -27,6 +27,7 @@ const PENDING_TEAM_INVITATION_TTL_SECONDS = 2 * 24 * 60 * 60;
 // sign-up form, and any session clears it. The two names are held equal by
 // `tests/proxy-awaiting-approval.test.cjs`.
 export const AWAITING_APPROVAL_COOKIE = 'cf-awaiting-approval';
+export const OAUTH_STATE_COOKIE = 'oauth_state';
 const isInviteToken = (value?: string | null) =>
   !!value && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value);
 
@@ -180,10 +181,29 @@ export async function proxy(request: NextRequest) {
     return topResponse;
   }
 
-  if (
-    nextUrl.pathname.startsWith('/integrations/social/') &&
-    nextUrl.href.indexOf('state=login') === -1
-  ) {
+  if (nextUrl.pathname.startsWith('/integrations/social/')) {
+    const callbackState = nextUrl.searchParams.get('state');
+    const oauthState = request.cookies.get(OAUTH_STATE_COOKIE)?.value;
+    const scopeParam = nextUrl.searchParams.get('scope') || '';
+    const isGoogleAuthCallback =
+      nextUrl.pathname === '/integrations/social/youtube' &&
+      (callbackState === 'login' ||
+        Boolean(oauthState && callbackState && oauthState === callbackState) ||
+        (!authCookie &&
+          Boolean(nextUrl.searchParams.get('code')) &&
+          Boolean(scopeParam) &&
+          !scopeParam.includes('/auth/youtube')));
+    if (isGoogleAuthCallback) {
+      const googleAuthUrl = new URL(
+        '/auth',
+        process.env.FRONTEND_URL || nextUrl.href
+      );
+      nextUrl.searchParams.forEach((value, key) => {
+        googleAuthUrl.searchParams.set(key, value);
+      });
+      googleAuthUrl.searchParams.set('provider', 'GOOGLE');
+      return NextResponse.redirect(googleAuthUrl);
+    }
     return topResponse;
   }
 

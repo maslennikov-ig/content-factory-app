@@ -5,7 +5,9 @@ import {
 import type { AuthCallbackContext } from '@contentfactory/backend/services/auth/providers.interface';
 import {
   consumeOAuthState,
+  inspectOAuthStatePurpose,
   issueOAuthState,
+  type OAuthStatePurpose,
 } from '@contentfactory/backend/services/auth/providers/oauth.state';
 import { loadGoogleApis } from '@contentfactory/nestjs-libraries/integrations/social/google.sdk';
 
@@ -15,10 +17,20 @@ const defaultRedirect = () =>
 const settingsRedirect = () =>
   new URL('/settings', process.env.FRONTEND_URL).toString();
 
-const selectRedirect = (requested?: string) => {
-  if (!requested) return defaultRedirect();
-  if (requested === defaultRedirect() || requested === settingsRedirect()) {
-    return requested;
+/**
+ * Google login shares the YouTube OAuth client, whose only registered redirect
+ * URI in Google Cloud Console is `${FRONTEND_URL}/integrations/social/youtube`.
+ * Settings account-linking asks for `${FRONTEND_URL}/settings` to express its
+ * intent, while Google itself always receives `defaultRedirect()` and the
+ * stored state binds which flow (`login` vs `link`) may spend the returned code.
+ */
+const purposeOf = (requested?: string): OAuthStatePurpose => {
+  if (!requested || requested === defaultRedirect()) return 'login';
+  if (
+    requested === settingsRedirect() &&
+    new URL(requested).origin === new URL(defaultRedirect()).origin
+  ) {
+    return 'link';
   }
 
   throw new Error('Invalid GOOGLE OAuth redirect URI');
@@ -41,8 +53,9 @@ const makeClient = async (redirectUri: string) => {
 @AuthProvider({ provider: 'GOOGLE' })
 export class GoogleProvider extends AuthProviderAbstract {
   async generateLink(query?: { redirect_uri?: string }) {
-    const redirectUri = selectRedirect(query?.redirect_uri);
-    const state = await issueOAuthState('GOOGLE', redirectUri);
+    const purpose = purposeOf(query?.redirect_uri);
+    const redirectUri = defaultRedirect();
+    const state = await issueOAuthState('GOOGLE', redirectUri, purpose);
     const { client } = await makeClient(redirectUri);
     return client.generateAuthUrl({
       access_type: 'online',
@@ -56,18 +69,23 @@ export class GoogleProvider extends AuthProviderAbstract {
     });
   }
 
+  async getStatePurpose(
+    callback?: AuthCallbackContext
+  ): Promise<OAuthStatePurpose> {
+    return inspectOAuthStatePurpose('GOOGLE', callback);
+  }
+
   async getToken(
     code: string,
     redirectUri?: string,
     callback?: AuthCallbackContext
   ) {
-    const requestedRedirectUri = redirectUri
-      ? selectRedirect(redirectUri)
-      : undefined;
+    const expectedPurpose = purposeOf(redirectUri);
     const storedRedirectUri = await consumeOAuthState(
       'GOOGLE',
-      requestedRedirectUri,
-      callback
+      expectedPurpose === 'login' ? redirectUri : undefined,
+      callback,
+      expectedPurpose
     );
     const { client } = await makeClient(storedRedirectUri);
     const { tokens } = await client.getToken(code);

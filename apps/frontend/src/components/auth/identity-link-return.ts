@@ -44,9 +44,13 @@ export function identityLinkReturnUrl({
     return null;
   }
 
-  // Only Telegram comes back here; every other provider is registered against
-  // the settings address itself and never passes through this page.
-  if (!intent || intent.provider !== 'TELEGRAM') return null;
+  // Telegram and Google share their sign-in callback URI with Settings
+  // account-linking because only one redirect URI is registered upstream.
+  const callbackProvider = (query.get('provider') || 'TELEGRAM').toUpperCase();
+  if (callbackProvider !== 'TELEGRAM' && callbackProvider !== 'GOOGLE') {
+    return null;
+  }
+  if (!intent || intent.provider !== callbackProvider) return null;
   if (typeof intent.expiresAt !== 'number' || intent.expiresAt <= now) {
     return null;
   }

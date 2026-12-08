@@ -330,6 +330,24 @@ export class AuthController {
     }
   }
 
+  @Get('/google/state')
+  async googleState(
+    @Query('state') state: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    response.header('Cache-Control', 'no-store');
+    try {
+      const purpose = await this._authService.googleStatePurpose({
+        state,
+        browserState: req?.cookies?.[OAUTH_STATE_COOKIE],
+      });
+      return { purpose };
+    } catch {
+      throw new HttpException('Invalid or expired Google state', 400);
+    }
+  }
+
   @Post('/activate')
   async activate(
     @Body() { code }: ActivationCodeBodyDto,

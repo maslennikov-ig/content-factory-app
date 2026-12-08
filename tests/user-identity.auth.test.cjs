@@ -257,6 +257,7 @@ const { UsersController } = loadTypeScriptModule(
 
 const oauthStates = new Map();
 const oauthRedis = {
+  get: jest.fn(async (key) => oauthStates.get(key) || null),
   set: jest.fn(async (key, value) => {
     oauthStates.set(key, value);
     return 'OK';
@@ -617,7 +618,9 @@ test.each([
       expect(state).toMatch(/^[\w-]{43}$/);
       expect(second.searchParams.get('state')).not.toBe(state);
       expect(first.searchParams.get('redirect_uri')).toBe(
-        'https://app.example/settings'
+        _providerName === 'GOOGLE'
+          ? 'https://app.example/integrations/social/youtube'
+          : 'https://app.example/settings'
       );
 
       await expect(
