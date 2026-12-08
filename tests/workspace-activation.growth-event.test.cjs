@@ -20,12 +20,17 @@ const controllerModule = loadTypeScriptModule(
       Get: decorator,
       HttpException: class HttpException extends Error {},
       Inject: () => () => undefined,
+      Injectable: decorator,
       Logger: class Logger {
         error() {}
       },
+      Optional: decorator,
       Param: decorator,
       Post: decorator,
       UseFilters: decorator,
+    },
+    '@contentfactory/nestjs-libraries/analytics-results/results-sync.service': {
+      ResultsSyncService: class ResultsSyncService {},
     },
     '@nestjs/swagger': { ApiTags: decorator },
     '@contentfactory/nestjs-libraries/redis/redis.service': { ioRedis },

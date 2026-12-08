@@ -56,6 +56,8 @@ describe('orchestrator autopost activity registration', () => {
     class EmailActivityV2 {}
     class IntegrationsActivity {}
     class AnalyticsActivityV1 {}
+    class PostMetricsSyncActivityV1 {}
+    class AnalyticsResultsModule {}
     class NewsletterActivityV1 {}
     class ContentLeadCheckActivity {}
     class VideoSubscriptionActivityV1 {}
@@ -131,6 +133,12 @@ describe('orchestrator autopost activity registration', () => {
       './worker-readiness.service': { WorkerReadinessService },
       '@contentfactory/orchestrator/activities/analytics.activity.v1': {
         AnalyticsActivityV1,
+      },
+      './activities/post.metrics.sync.activity.v1': {
+        PostMetricsSyncActivityV1,
+      },
+      '@contentfactory/nestjs-libraries/analytics-results/analytics-results.module': {
+        AnalyticsResultsModule,
       },
       '@contentfactory/orchestrator/activities/newsletter.activity.v1': {
         NewsletterActivityV1,

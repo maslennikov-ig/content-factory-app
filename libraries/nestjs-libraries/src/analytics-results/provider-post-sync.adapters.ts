@@ -1,3 +1,4 @@
+import { loadGoogleApis } from '@contentfactory/nestjs-libraries/integrations/social/google.sdk';
 import { META_GRAPH_API_VERSION } from '@contentfactory/nestjs-libraries/integrations/social/meta.constants';
 import {
   emptyRawPostMetrics,
@@ -181,7 +182,7 @@ function checkHttpStatus(provider: string, response: Response, body?: any): void
 }
 
 async function defaultYoutubeSdkPort(): Promise<YoutubeSdkPort> {
-  const { google } = await import('googleapis');
+  const { google } = await loadGoogleApis();
   const makeClient = (accessToken: string) => {
     const oauth = new google.auth.OAuth2(
       process.env.YOUTUBE_CLIENT_ID,

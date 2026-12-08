@@ -557,6 +557,7 @@ test('the empty-workspace gate covers every non-seed Organization relation in th
     'users',
     'productEvents',
     'subscription',
+    'analyticsLinkSettings',
   ]);
 
   for (const relation of relations) {
@@ -566,4 +567,5 @@ test('the empty-workspace gate covers every non-seed Organization relation in th
   expect(repository).toContain('productEvents: {');
   expect(repository).toContain('aiProvider: {');
   expect(repository).toContain('subscription: { is: null }');
+  expect(repository).toContain('analyticsLinkSettings: { is: null }');
 });
