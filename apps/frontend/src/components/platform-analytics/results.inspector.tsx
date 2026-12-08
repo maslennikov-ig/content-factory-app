@@ -310,13 +310,14 @@ export function ResultsInspectorPanel({
                 <div className="flex min-w-0 items-center gap-[8px]">
                   <PlatformBadge identifier={ad.platform} size={16} />
                   {onSelectPost ? (
-                    <button
-                      type="button"
-                      className="truncate text-start cf-body-sm text-cf-ink underline-offset-2 hover:underline"
+                    <Button
+                      variant="quiet"
+                      density="dense"
+                      className="min-w-0 truncate"
                       onClick={() => onSelectPost(ad)}
                     >
                       {ad.channelName}
-                    </button>
+                    </Button>
                   ) : (
                     <span className="truncate cf-body-sm text-cf-ink">
                       {ad.channelName}
