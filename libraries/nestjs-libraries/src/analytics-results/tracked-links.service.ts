@@ -4,8 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import net from 'node:net';
 import { AuthService } from '@contentfactory/helpers/auth/auth.service';
 import { validateProductEventProperties } from '@contentfactory/nestjs-libraries/dtos/product-events/product-event.dto';
+import { getSsrfSafeDispatcher } from '@contentfactory/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import {
+  isBlockedIp,
+  isSafePublicHttpsUrl,
+} from '@contentfactory/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import { TrackedLinksRepository } from './tracked-links.repository';
 
 const BASE62 =
@@ -80,6 +86,97 @@ export function validateSafeRedirectTargetUrl(rawUrl: string): URL {
   return parsed;
 }
 
+export function splitTrailingUrlPunctuation(rawUrl: string): {
+  cleanUrl: string;
+  trailing: string;
+} {
+  let clean = rawUrl;
+  let trailing = '';
+  while (clean.length > 0) {
+    const last = clean[clean.length - 1];
+    if (/[.,;:!?]/.test(last)) {
+      trailing = last + trailing;
+      clean = clean.slice(0, -1);
+      continue;
+    }
+    if (last === ')') {
+      const opens = (clean.match(/\(/g) ?? []).length;
+      const closes = (clean.match(/\)/g) ?? []).length;
+      if (closes > opens) {
+        trailing = ')' + trailing;
+        clean = clean.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return { cleanUrl: clean, trailing };
+}
+
+export function extractUrlsFromRichOrPlainTexts(
+  texts: readonly (string | null | undefined)[]
+): string[] {
+  const found = new Set<string>();
+  const attrRegex = /\b(?:href|url)\s*=\s*["'](https?:\/\/[^"'\s<>]+)["']/gi;
+  const plainRegex = /https?:\/\/[^\s"'<>]+/gi;
+
+  for (const raw of texts) {
+    if (typeof raw !== 'string' || !raw) continue;
+    const decoded = raw
+      .replace(/&amp;/gi, '&')
+      .replace(/&quest;/gi, '?')
+      .replace(/&num;/gi, '#');
+    let match: RegExpExecArray | null;
+    attrRegex.lastIndex = 0;
+    while ((match = attrRegex.exec(decoded)) !== null) {
+      const { cleanUrl } = splitTrailingUrlPunctuation(match[1]);
+      if (cleanUrl) found.add(cleanUrl);
+    }
+    const stripped = decoded.replace(/<[^>]+>/g, ' ');
+    const plainMatches = stripped.match(plainRegex) ?? [];
+    for (const candidate of plainMatches) {
+      const { cleanUrl } = splitTrailingUrlPunctuation(candidate);
+      if (cleanUrl) found.add(cleanUrl);
+    }
+  }
+  return [...found];
+}
+
+async function validateSafeKuttEndpoint(
+  rawEndpoint: string,
+  options?: { skipDnsLookup?: boolean }
+): Promise<string> {
+  const parsed = validateSafeRedirectTargetUrl(rawEndpoint);
+  if (process.env.DISABLE_SSRF_PROTECTION !== 'true') {
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const unsafeStatic =
+      parsed.protocol !== 'https:' ||
+      !hostname ||
+      hostname === 'localhost' ||
+      hostname.endsWith('.localhost') ||
+      hostname.endsWith('.internal') ||
+      (net.isIP(hostname) !== 0 && isBlockedIp(hostname));
+    if (unsafeStatic) {
+      throw new BadRequestException({
+        code: 'UNSAFE_KUTT_ENDPOINT',
+        message:
+          'Custom Kutt endpoint must be a public HTTPS URL and must not resolve to localhost, private, or link-local addresses.',
+      });
+    }
+    if (!options?.skipDnsLookup) {
+      const safePublic = await isSafePublicHttpsUrl(parsed.toString());
+      if (!safePublic) {
+        throw new BadRequestException({
+          code: 'UNSAFE_KUTT_ENDPOINT',
+          message:
+            'Custom Kutt endpoint must be a public HTTPS URL and must not resolve to localhost, private, or link-local addresses.',
+        });
+      }
+    }
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
+
 export interface CreateTrackedLinkInput {
   targetUrl: string;
   integrationId?: string | null;
@@ -128,10 +225,17 @@ export class TrackedLinksService {
     const row = await this.repo.findWorkspaceSettings(organizationId);
     if (row) {
       const hasWorkspaceKey = Boolean(row.encryptedKuttApiKey);
+      // Never pair instance process.env.KUTT_API_KEY with a custom workspace kuttEndpoint or kuttDomain.
       const hasEnvFallback =
-        row.provider === 'KUTT' && Boolean(process.env.KUTT_API_KEY);
+        row.provider === 'KUTT' &&
+        !row.kuttEndpoint &&
+        !row.kuttDomain &&
+        Boolean(process.env.KUTT_API_KEY);
       return {
-        provider: row.provider === 'KUTT' ? 'KUTT' : 'BUILTIN',
+        provider:
+          row.provider === 'KUTT' && (hasWorkspaceKey || hasEnvFallback)
+            ? 'KUTT'
+            : 'BUILTIN',
         kuttEndpoint: row.kuttEndpoint ?? null,
         kuttDomain: row.kuttDomain ?? null,
         hasKuttApiKey: hasWorkspaceKey || hasEnvFallback,
@@ -159,8 +263,9 @@ export class TrackedLinksService {
         ? input.kuttEndpoint?.trim() || null
         : existing?.kuttEndpoint ?? null;
     if (kuttEndpoint) {
-      const parsed = validateSafeRedirectTargetUrl(kuttEndpoint);
-      kuttEndpoint = parsed.toString().replace(/\/+$/, '');
+      kuttEndpoint = await validateSafeKuttEndpoint(kuttEndpoint, {
+        skipDnsLookup: Boolean(this.customFetch),
+      });
     }
 
     const kuttDomain =
@@ -178,9 +283,24 @@ export class TrackedLinksService {
       encryptedKuttApiKey = AuthService.fixedEncryption(input.kuttApiKey.trim());
     }
 
+    if (
+      input.provider === 'KUTT' &&
+      (kuttEndpoint || kuttDomain) &&
+      !encryptedKuttApiKey
+    ) {
+      throw new BadRequestException({
+        code: 'KUTT_API_KEY_REQUIRED',
+        message:
+          'A workspace Kutt API key is required when configuring a custom Kutt endpoint or domain.',
+      });
+    }
+
     const canUseKutt =
       Boolean(encryptedKuttApiKey) ||
-      (!input.clearApiKey && Boolean(process.env.KUTT_API_KEY));
+      (!input.clearApiKey &&
+        !kuttEndpoint &&
+        !kuttDomain &&
+        Boolean(process.env.KUTT_API_KEY));
     const provider: 'BUILTIN' | 'KUTT' =
       input.provider === 'KUTT' && canUseKutt ? 'KUTT' : 'BUILTIN';
 
@@ -209,6 +329,11 @@ export class TrackedLinksService {
       if (ws.encryptedKuttApiKey) {
         const apiKey = AuthService.fixedDecryption(ws.encryptedKuttApiKey);
         if (apiKey) {
+          if (ws.kuttEndpoint) {
+            await validateSafeKuttEndpoint(ws.kuttEndpoint, {
+              skipDnsLookup: Boolean(this.customFetch),
+            });
+          }
           return {
             endpoint: (
               ws.kuttEndpoint ||
@@ -220,15 +345,13 @@ export class TrackedLinksService {
           };
         }
       }
-      if (process.env.KUTT_API_KEY) {
+      // Security fence: NEVER send instance process.env.KUTT_API_KEY to a tenant-configured custom endpoint or domain.
+      if (!ws.kuttEndpoint && !ws.kuttDomain && process.env.KUTT_API_KEY) {
         return {
           endpoint: (
-            ws.kuttEndpoint ||
-            process.env.KUTT_API_ENDPOINT ||
-            'https://kutt.it/api/v2'
+            process.env.KUTT_API_ENDPOINT || 'https://kutt.it/api/v2'
           ).replace(/\/+$/, ''),
-          domain:
-            ws.kuttDomain || process.env.KUTT_SHORT_LINK_DOMAIN || 'kutt.it',
+          domain: process.env.KUTT_SHORT_LINK_DOMAIN || 'kutt.it',
           apiKey: process.env.KUTT_API_KEY,
         };
       }
@@ -333,6 +456,7 @@ export class TrackedLinksService {
     let externalLinkId: string | null = null;
 
     if (kuttCreds) {
+      const dispatcher = this.customFetch ? undefined : getSsrfSafeDispatcher();
       const response = await this.fetchFn(`${kuttCreds.endpoint}/links`, {
         method: 'POST',
         headers: {
@@ -344,11 +468,14 @@ export class TrackedLinksService {
           ...(kuttCreds.domain ? { domain: kuttCreds.domain } : {}),
           reuse: false,
         }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(8_000),
+        ...(dispatcher ? ({ dispatcher } as any) : {}),
       });
       if (!response.ok) {
         throw new BadRequestException({
           code: 'KUTT_SHORTEN_FAILED',
-          message: `Kutt provider returned HTTP ${response.status}`,
+          message: 'Kutt short-link provider rejected the request.',
         });
       }
       const data: any = await response.json();
@@ -390,19 +517,10 @@ export class TrackedLinksService {
     }
   ): Promise<number> {
     if (!organizationId || !params.postId || !params.integrationId) return 0;
-    const urlRegex = /https?:\/\/[^\s"'<>]+/g;
-    const found = new Set<string>();
-    for (const raw of params.texts) {
-      if (typeof raw !== 'string' || !raw) continue;
-      const matches = raw.match(urlRegex) ?? [];
-      for (const m of matches) {
-        found.add(m.replace(/[),.;!?]+$/, ''));
-        found.add(m);
-      }
-    }
-    if (!found.size) return 0;
+    const found = extractUrlsFromRichOrPlainTexts(params.texts);
+    if (!found.length) return 0;
     return this.repo.bindShortUrlsToPost(organizationId, {
-      shortUrls: [...found],
+      shortUrls: found,
       postId: params.postId,
       integrationId: params.integrationId,
     });
@@ -436,12 +554,14 @@ export class TrackedLinksService {
       targetUrl: string;
       totalClicks: number;
       externalLinkId: string | null;
-    }
+    },
+    now = new Date()
   ): Promise<number> {
     if (!link.externalLinkId) return link.totalClicks;
     const creds = await this.resolveKuttCredentials(organizationId);
     if (!creds) return link.totalClicks;
     try {
+      const dispatcher = this.customFetch ? undefined : getSsrfSafeDispatcher();
       const response = await this.fetchFn(
         `${creds.endpoint}/links/${encodeURIComponent(link.externalLinkId)}/stats`,
         {
@@ -449,6 +569,9 @@ export class TrackedLinksService {
             'X-API-Key': creds.apiKey,
             'Content-Type': 'application/json',
           },
+          redirect: 'error',
+          signal: AbortSignal.timeout(8_000),
+          ...(dispatcher ? ({ dispatcher } as any) : {}),
         }
       );
       if (!response.ok) return link.totalClicks;
@@ -466,7 +589,15 @@ export class TrackedLinksService {
       if (Number.isFinite(parsed) && parsed >= 0) {
         const clicks = Math.round(parsed);
         if (clicks !== link.totalClicks) {
-          await this.repo.updateTotalClicks(organizationId, link.id, clicks);
+          const delta = Math.max(0, clicks - link.totalClicks);
+          await this.repo.updateTotalClicks(
+            organizationId,
+            link.id,
+            clicks,
+            delta > 0
+              ? { dayBucket: utcDayBucket(now), delta, now }
+              : undefined
+          );
         }
         return clicks;
       }
@@ -474,6 +605,32 @@ export class TrackedLinksService {
       // Keep last persisted count on transient Kutt unavailability
     }
     return link.totalClicks;
+  }
+
+  /**
+   * Background/throttled refresh for workspace Kutt links so Results dashboard & MCP
+   * always reflect Kutt clicks without requiring manual `GET /analytics/links` polling.
+   */
+  async refreshWorkspaceKuttLinks(
+    organizationId: string,
+    options: { now?: Date; minStaleMs?: number } = {}
+  ): Promise<number> {
+    if (!organizationId) return 0;
+    const now = options.now ?? new Date();
+    const minStaleMs = options.minStaleMs ?? 5 * 60 * 1_000;
+    const staleBefore = new Date(now.getTime() - minStaleMs);
+    const links = await this.repo.listWorkspaceKuttLinksForRefresh(
+      organizationId,
+      staleBefore,
+      50
+    );
+    if (!links.length) return 0;
+    let refreshed = 0;
+    for (const link of links) {
+      await this.refreshOwnedKuttLinkClicks(organizationId, link, now);
+      refreshed += 1;
+    }
+    return refreshed;
   }
 
   /**

@@ -2,7 +2,11 @@ import { Dub } from '@contentfactory/nestjs-libraries/short-linking/providers/du
 import { Empty } from '@contentfactory/nestjs-libraries/short-linking/providers/empty';
 import { ShortLinking } from '@contentfactory/nestjs-libraries/short-linking/short-linking.interface';
 import { Injectable, Optional } from '@nestjs/common';
-import { TrackedLinksService } from '@contentfactory/nestjs-libraries/analytics-results/tracked-links.service';
+import {
+  extractUrlsFromRichOrPlainTexts,
+  splitTrailingUrlPunctuation,
+  TrackedLinksService,
+} from '@contentfactory/nestjs-libraries/analytics-results/tracked-links.service';
 import { ShortIo } from './providers/short.io';
 import { Kutt } from './providers/kutt';
 import { LinkDrip } from './providers/linkdrip';
@@ -49,15 +53,14 @@ export class ShortLinkService {
       return false;
     }
 
-    const mergeMessages = messages.join(' ');
-    const urlRegex =
-      /(https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()-]{1,24}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*))/gm;
-    const urls = mergeMessages.match(urlRegex);
-    if (!urls) {
+    const urls = extractUrlsFromRichOrPlainTexts(messages);
+    if (!urls.length) {
       return false;
     }
 
-    const builtinPrefix = this.trackedLinks ? `${this.trackedLinks.builtinBaseUrl}/r/` : null;
+    const builtinPrefix = this.trackedLinks
+      ? `${this.trackedLinks.builtinBaseUrl}/r/`
+      : null;
     const domain = ShortLinkService.provider.shortLinkDomain;
 
     return urls.some((url) => {
@@ -73,9 +76,7 @@ export class ShortLinkService {
     context?: { integrationId?: string | null; postId?: string | null }
   ) {
     const useTrackedBuiltin =
-      ShortLinkService.provider.shortLinkDomain === 'empty' &&
-      Boolean(this.trackedLinks) &&
-      Boolean(id);
+      Boolean(this.trackedLinks) && Boolean(id);
 
     if (
       ShortLinkService.provider.shortLinkDomain === 'empty' &&
@@ -96,22 +97,51 @@ export class ShortLinkService {
       : null;
     const domain = ShortLinkService.provider.shortLinkDomain;
 
+    let wsProvider: 'BUILTIN' | 'KUTT' | null = null;
+    let wsCustomDomain: string | null = null;
+    const existingOwnedShorts = new Set<string>();
+    if (this.trackedLinks && id) {
+      const [wsSettings, ownedLinks] = await Promise.all([
+        this.trackedLinks.getWorkspaceLinkSettings(id).catch(() => null),
+        this.trackedLinks.getOrganizationLinksStatistics(id).catch(() => []),
+      ]);
+      if (wsSettings) {
+        wsProvider = wsSettings.provider;
+        wsCustomDomain = wsSettings.kuttDomain?.toLowerCase() ?? null;
+      }
+      for (const item of ownedLinks) {
+        if (item.short) existingOwnedShorts.add(item.short);
+      }
+    }
+
     const urlRegex =
       /(https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()-]{1,24}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*))/gm;
     return Promise.all(
       messages.map(async (text) => {
-        const urls = uniq(text.match(urlRegex));
-        if (!urls) {
+        const rawMatches = uniq(text.match(urlRegex));
+        if (!rawMatches || !rawMatches.length) {
           return text;
         }
 
+        const cleanUrls = uniq(
+          rawMatches
+            .map((m) => splitTrailingUrlPunctuation(m).cleanUrl)
+            .filter(Boolean)
+        );
         const replacementMap: Record<string, string> = {};
 
         await Promise.all(
-          urls.map(async (url) => {
+          cleanUrls.map(async (url) => {
+            const lowerUrl = url.toLowerCase();
             const alreadyShort =
-              (builtinPrefix && url.startsWith(builtinPrefix)) ||
-              (domain !== 'empty' && url.includes(domain));
+              existingOwnedShorts.has(url) ||
+              Boolean(builtinPrefix && url.startsWith(builtinPrefix)) ||
+              Boolean(wsCustomDomain && lowerUrl.includes(wsCustomDomain)) ||
+              Boolean(
+                wsProvider !== 'BUILTIN' &&
+                  domain !== 'empty' &&
+                  url.includes(domain)
+              );
             if (alreadyShort) {
               replacementMap[url] = url;
               return;
@@ -125,11 +155,23 @@ export class ShortLinkService {
                 });
                 replacementMap[url] = created.shortUrl;
                 return;
-              } catch {
-                // Fall back to static provider or original URL
+              } catch (err: any) {
+                const errCode =
+                  err?.response?.code ?? err?.code ?? '';
+                // Never bypass PII/target-URL rejections or explicit workspace BUILTIN mode via static fallback.
+                if (
+                  errCode === 'LINK_CONTAINS_PII' ||
+                  errCode === 'INVALID_TARGET_URL' ||
+                  errCode === 'UNSUPPORTED_URL_PROTOCOL' ||
+                  errCode === 'CREDENTIALS_IN_URL_FORBIDDEN' ||
+                  wsProvider === 'BUILTIN'
+                ) {
+                  replacementMap[url] = url;
+                  return;
+                }
               }
             }
-            if (domain !== 'empty') {
+            if (domain !== 'empty' && wsProvider !== 'BUILTIN') {
               replacementMap[url] =
                 await ShortLinkService.provider.convertLinkToShortLink(id, url);
             } else {
@@ -138,7 +180,11 @@ export class ShortLinkService {
           })
         );
 
-        return text.replace(urlRegex, (url) => replacementMap[url] ?? url);
+        return text.replace(urlRegex, (rawMatch) => {
+          const { cleanUrl, trailing } = splitTrailingUrlPunctuation(rawMatch);
+          const mapped = replacementMap[cleanUrl];
+          return mapped ? `${mapped}${trailing}` : rawMatch;
+        });
       })
     );
   }
@@ -210,12 +256,10 @@ export class ShortLinkService {
   }
 
   async getStatistics(messages: string[], organizationId?: string) {
-    const plain = striptags(messages.join(' '));
-    const urlMatches = plain.match(/https?:\/\/[^\s"'<>]+/g) ?? [];
-    if (!urlMatches.length) {
+    const uniqueUrls = extractUrlsFromRichOrPlainTexts(messages);
+    if (!uniqueUrls.length) {
       return [];
     }
-    const uniqueUrls = uniq(urlMatches);
 
     const results: Array<{ short: string; original: string; clicks: string }> =
       [];
@@ -245,10 +289,14 @@ export class ShortLinkService {
       );
       if (remaining.length) {
         const provider = ShortLinkService.provider;
+        // Multi-tenant fence: when organizationId is supplied, only call tenant-aware providers (`Kutt`).
+        // Legacy static singletons (`Dub`, `ShortIo`, `LinkDrip`) have no tenant ownership map.
         const extStats =
           provider instanceof Kutt && organizationId
             ? await provider.linksStatisticsForTenant(organizationId, remaining)
-            : await provider.linksStatistics(remaining);
+            : !organizationId
+              ? await provider.linksStatistics(remaining)
+              : [];
         for (const s of extStats) {
           results.push({
             short: s.short,
@@ -282,7 +330,10 @@ export class ShortLinkService {
       }
     }
 
-    if (ShortLinkService.provider.shortLinkDomain !== 'empty') {
+    if (
+      ShortLinkService.provider.shortLinkDomain !== 'empty' &&
+      ShortLinkService.provider instanceof Kutt
+    ) {
       const ext = await ShortLinkService.provider.getAllLinksStatistics(
         organizationId,
         1

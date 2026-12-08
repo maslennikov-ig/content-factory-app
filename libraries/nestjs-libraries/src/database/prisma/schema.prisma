@@ -2704,12 +2704,13 @@ model AnalyticsTrackedPost {
   updatedAt              DateTime                      @updatedAt
   organization           Organization                  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   integration            Integration                   @relation(fields: [integrationId], references: [id], onDelete: Cascade)
-  releaseGroup           AnalyticsReleaseGroup?        @relation(fields: [organizationId, releaseGroupId], references: [organizationId, id], onDelete: SetNull)
+  releaseGroup           AnalyticsReleaseGroup?        @relation(fields: [releaseGroupId], references: [id], onDelete: SetNull, map: "AnalyticsTrackedPost_organizationId_releaseGroupId_fkey")
   snapshots              AnalyticsPostMetricSnapshot[]
   trackedLinks           AnalyticsTrackedLink[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, integrationId, externalPostId])
+  @@unique([organizationId, postId])
   @@index([organizationId, publishedAt])
   @@index([organizationId, integrationId, publishedAt])
   @@index([organizationId, platform, format, publishedAt])
@@ -2768,7 +2769,7 @@ model AnalyticsTrackedLink {
   createdAt      DateTime                         @default(now())
   updatedAt      DateTime                         @updatedAt
   organization   Organization                     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  trackedPost    AnalyticsTrackedPost?            @relation(fields: [organizationId, trackedPostId], references: [organizationId, id], onDelete: SetNull)
+  trackedPost    AnalyticsTrackedPost?            @relation(fields: [trackedPostId], references: [id], onDelete: SetNull, map: "AnalyticsTrackedLink_organizationId_trackedPostId_fkey")
   dailyClicks    AnalyticsTrackedLinkDailyClick[]
 
   @@unique([organizationId, id])

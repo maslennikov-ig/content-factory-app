@@ -1096,15 +1096,17 @@ export class PostsService {
       const removeLinks = !!provider?.stripLinks?.();
 
       const messages = (post.value || []).map((p) => p.content);
-      // No point shortlinking links on platforms that strip them out anyway
-      const updateContent =
-        !body.shortLink || removeLinks
-          ? messages
-          : await this._shortLinkService.convertTextToShortLinks(
-              orgId,
-              messages,
-              { integrationId: post.integration.id }
-            );
+      // Preserve editable raw URLs on uncommitted drafts; only shorten when scheduling or publishing,
+      // and never shorten on platforms that strip links out anyway.
+      const shouldShortenNow =
+        Boolean(body.shortLink) && body.type !== 'draft' && !removeLinks;
+      const updateContent = !shouldShortenNow
+        ? messages
+        : await this._shortLinkService.convertTextToShortLinks(
+            orgId,
+            messages,
+            { integrationId: post.integration.id }
+          );
 
       post.value = (post.value || []).map((p, i) => ({
         ...p,
@@ -1158,11 +1160,15 @@ export class PostsService {
        */
       this.recordVoiceEdit(orgId, posts[0].id, post.value).catch(() => {});
 
+      const richTelegramHtml = (post.settings as any)?.telegramRichLayout?.html;
       await Promise.resolve(
         this._shortLinkService?.bindTrackedLinksInPostTexts?.(orgId, {
           postId: posts[0].id,
           integrationId: post.integration.id,
-          texts: (post.value || []).map((item) => item.content),
+          texts: [
+            ...(post.value || []).map((item) => item.content),
+            ...(typeof richTelegramHtml === 'string' ? [richTelegramHtml] : []),
+          ],
         })
       ).catch(() => {});
 

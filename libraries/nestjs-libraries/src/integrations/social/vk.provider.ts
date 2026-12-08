@@ -340,7 +340,7 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     const sinceSec = dayjs().subtract(date, 'day').unix();
     try {
       const result: AnalyticsData[] = [];
-      const snap = await this.analyticsSnapshot(id, accessToken).catch(() => []);
+      const snap = await this.analyticsSnapshot(id, accessToken);
       if (snap.length > 0) {
         result.push({
           label: 'Followers',
@@ -353,9 +353,11 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
         await fetch(
           `https://api.vk.ru/method/wall.get?owner_id=${encodeURIComponent(
             id
-          )}&count=40&v=5.251&access_token=${encodeURIComponent(accessToken)}`
+          )}&count=40&v=5.251&access_token=${encodeURIComponent(accessToken)}`,
+          { signal: AbortSignal.timeout(10_000) }
         )
       ).json();
+      this.checkApiError(wallRes);
       if (!wallRes?.error && Array.isArray(wallRes?.response?.items)) {
         const byDay = new Map<
           string,
@@ -415,7 +417,10 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       }
 
       return normalizeAnalytics(result);
-    } catch {
+    } catch (err) {
+      if (err instanceof RefreshToken) {
+        throw err;
+      }
       return [];
     }
   }
@@ -433,9 +438,11 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
         await fetch(
           `https://api.vk.ru/method/wall.getById?posts=${encodeURIComponent(
             qualified
-          )}&v=5.251&access_token=${encodeURIComponent(accessToken)}`
+          )}&v=5.251&access_token=${encodeURIComponent(accessToken)}`,
+          { signal: AbortSignal.timeout(10_000) }
         )
       ).json();
+      this.checkApiError(all);
       if (all?.error) return [];
       const item = Array.isArray(all?.response?.items)
         ? all.response.items[0]
@@ -486,7 +493,10 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       }
 
       return normalizeAnalytics(result);
-    } catch {
+    } catch (err) {
+      if (err instanceof RefreshToken) {
+        throw err;
+      }
       return [];
     }
   }

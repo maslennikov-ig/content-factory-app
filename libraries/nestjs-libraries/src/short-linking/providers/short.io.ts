@@ -73,19 +73,21 @@ export class ShortIo implements ShortLinking {
       )
     ).json();
 
-    const mapLinks = response.links.map(async (link: any) => {
-      const linkStatisticsUrl = `https://statistics.short.io/statistics/link/${response.id}?period=last30&tz=UTC`;
+    const mapLinks = await Promise.all(
+      (response.links ?? []).map(async (link: any) => {
+        const linkStatisticsUrl = `https://statistics.short.io/statistics/link/${response.id}?period=last30&tz=UTC`;
 
-      const statResponse = await fetch(linkStatisticsUrl, options).then((res) =>
-        res.json()
-      );
+        const statResponse = await fetch(linkStatisticsUrl, options).then(
+          (res) => res.json()
+        );
 
-      return {
-        short: link,
-        original: response.url,
-        clicks: statResponse.totalClicks,
-      };
-    });
+        return {
+          short: link,
+          original: response.url,
+          clicks: statResponse.totalClicks,
+        };
+      })
+    );
 
     if (mapLinks.length < 100) {
       return mapLinks;

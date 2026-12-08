@@ -175,8 +175,44 @@ export class TrackedLinksRepository {
   async updateTotalClicks(
     organizationId: string,
     linkId: string,
-    totalClicks: number
+    totalClicks: number,
+    dailyDelta?: { dayBucket: Date; delta: number; now: Date }
   ): Promise<void> {
+    if (dailyDelta && dailyDelta.delta > 0 && this.db.analyticsTrackedLinkDailyClick) {
+      await this.db.$transaction([
+        this.db.analyticsTrackedLink.update({
+          where: {
+            organizationId_id: {
+              organizationId,
+              id: linkId,
+            },
+          },
+          data: {
+            totalClicks,
+            lastClickedAt: dailyDelta.now,
+          },
+        }),
+        this.db.analyticsTrackedLinkDailyClick.upsert({
+          where: {
+            organizationId_linkId_dayBucket: {
+              organizationId,
+              linkId,
+              dayBucket: dailyDelta.dayBucket,
+            },
+          },
+          create: {
+            organizationId,
+            linkId,
+            dayBucket: dailyDelta.dayBucket,
+            clicks: dailyDelta.delta,
+          },
+          update: {
+            clicks: { increment: dailyDelta.delta },
+          },
+        }),
+      ]);
+      return;
+    }
     await this.db.analyticsTrackedLink.update({
       where: {
         organizationId_id: {
@@ -185,6 +221,24 @@ export class TrackedLinksRepository {
         },
       },
       data: { totalClicks },
+    });
+  }
+
+  async listWorkspaceKuttLinksForRefresh(
+    organizationId: string,
+    staleBefore: Date,
+    take = 50
+  ): Promise<any[]> {
+    if (!this.db.analyticsTrackedLink) return [];
+    return this.db.analyticsTrackedLink.findMany({
+      where: {
+        organizationId,
+        provider: 'KUTT',
+        externalLinkId: { not: null },
+        updatedAt: { lte: staleBefore },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take,
     });
   }
 
@@ -205,8 +259,9 @@ export class TrackedLinksRepository {
 
   /**
    * Binds workspace-owned tracked short links appearing in a saved post's body
-   * to `postId` and `integrationId` (plus `trackedPostId` and `releaseGroupId` if already indexed),
-   * without touching links already attached to a different `postId`.
+   * to `postId` and `integrationId` (plus `trackedPostId` and `releaseGroupId` if already indexed).
+   * If a pre-created link was already bound to an errored/draft sibling post in the same workspace,
+   * re-binds it to the active post and propagates any resolved `releaseGroupId`.
    */
   async bindShortUrlsToPost(
     organizationId: string,
@@ -217,34 +272,128 @@ export class TrackedLinksRepository {
     }
   ): Promise<number> {
     if (!this.db.analyticsTrackedLink || !params.shortUrls.length) return 0;
-    const trackedPost = await this.findTrackedPostByNativePostId(
-      organizationId,
-      params.postId
-    );
-    const matchingLinks = await this.db.analyticsTrackedLink.findMany({
+    const [trackedPost, currentPost] = await Promise.all([
+      this.findTrackedPostByNativePostId(organizationId, params.postId),
+      this.db.post?.findFirst
+        ? this.db.post.findFirst({
+            where: { id: params.postId, organizationId, deletedAt: null },
+            select: { id: true, group: true, state: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const candidates = await this.db.analyticsTrackedLink.findMany({
       where: {
         organizationId,
         shortUrl: { in: [...params.shortUrls] },
-        OR: [{ postId: null }, { postId: params.postId }],
       },
-      select: { id: true },
+      select: {
+        id: true,
+        postId: true,
+        trackedPostId: true,
+        releaseGroupId: true,
+      },
     });
-    if (!matchingLinks.length) return 0;
+    if (!candidates.length) return 0;
 
-    const updated = await this.db.analyticsTrackedLink.updateMany({
-      where: {
-        organizationId,
-        id: { in: matchingLinks.map((l: any) => l.id) },
-      },
-      data: {
-        postId: params.postId,
-        integrationId: params.integrationId,
-        ...(trackedPost ? { trackedPostId: trackedPost.id } : {}),
-        ...(trackedPost?.releaseGroupId
-          ? { releaseGroupId: trackedPost.releaseGroupId }
-          : {}),
-      },
-    });
-    return updated?.count ?? matchingLinks.length;
+    const otherPostIds = [
+      ...new Set(
+        candidates
+          .map((c: any) => c.postId)
+          .filter(
+            (pid: unknown): pid is string =>
+              typeof pid === 'string' && pid !== params.postId
+          )
+      ),
+    ];
+    const otherPostsById = new Map<
+      string,
+      { id: string; group: string | null; state: string }
+    >();
+    const siblingReleaseByPostId = new Map<string, string>();
+    if (otherPostIds.length) {
+      const [otherPosts, otherTracked] = await Promise.all([
+        this.db.post?.findMany
+          ? this.db.post.findMany({
+              where: {
+                organizationId,
+                id: { in: otherPostIds },
+                deletedAt: null,
+              },
+              select: { id: true, group: true, state: true },
+            })
+          : Promise.resolve([]),
+        this.db.analyticsTrackedPost?.findMany
+          ? this.db.analyticsTrackedPost.findMany({
+              where: {
+                organizationId,
+                postId: { in: otherPostIds },
+              },
+              select: { postId: true, releaseGroupId: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      for (const p of otherPosts) {
+        otherPostsById.set(p.id, p);
+      }
+      for (const tp of otherTracked) {
+        if (tp.postId && tp.releaseGroupId) {
+          siblingReleaseByPostId.set(tp.postId, tp.releaseGroupId);
+        }
+      }
+    }
+
+    let boundCount = 0;
+    for (const link of candidates) {
+      const existingOwner = link.postId
+        ? otherPostsById.get(link.postId) ?? null
+        : null;
+      const sameMultiChannelGroup =
+        Boolean(currentPost?.group) &&
+        Boolean(existingOwner?.group) &&
+        currentPost.group === existingOwner?.group;
+      const previousOwnerInactive =
+        Boolean(link.postId) &&
+        link.postId !== params.postId &&
+        (!existingOwner ||
+          existingOwner.state === 'ERROR' ||
+          existingOwner.state === 'DRAFT');
+
+      const resolvedReleaseGroupId =
+        trackedPost?.releaseGroupId ??
+        (link.postId ? siblingReleaseByPostId.get(link.postId) ?? null : null) ??
+        link.releaseGroupId ??
+        null;
+
+      if (
+        !link.postId ||
+        link.postId === params.postId ||
+        previousOwnerInactive
+      ) {
+        await this.db.analyticsTrackedLink.updateMany({
+          where: { organizationId, id: link.id },
+          data: {
+            postId: params.postId,
+            integrationId: params.integrationId,
+            ...(trackedPost ? { trackedPostId: trackedPost.id } : {}),
+            ...(resolvedReleaseGroupId
+              ? { releaseGroupId: resolvedReleaseGroupId }
+              : {}),
+          },
+        });
+        boundCount += 1;
+      } else if (
+        sameMultiChannelGroup &&
+        resolvedReleaseGroupId &&
+        link.releaseGroupId !== resolvedReleaseGroupId
+      ) {
+        await this.db.analyticsTrackedLink.updateMany({
+          where: { organizationId, id: link.id },
+          data: { releaseGroupId: resolvedReleaseGroupId },
+        });
+        boundCount += 1;
+      }
+    }
+    return boundCount;
   }
 }

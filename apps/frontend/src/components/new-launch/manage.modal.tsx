@@ -15,6 +15,7 @@ import React, {
 } from 'react';
 import { AddEditModalProps } from '@contentfactory/frontend/components/new-launch/add.edit.modal';
 import clsx from 'clsx';
+import useSWR from 'swr';
 import { postSaveErrorMessage } from '@contentfactory/frontend/components/new-launch/post-save-error';
 import { useT } from '@contentfactory/react/translation/get.transation.service.client';
 import { PicksSocialsComponent } from '@contentfactory/frontend/components/new-launch/picks.socials.component';
@@ -105,8 +106,29 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   const [shortLinkOverride, setShortLinkOverride] = useState<boolean | null>(
     null
   );
-
   const { addEditSets, mutate, customClose, dummy, extension } = props;
+
+  const { data: workspaceLinkSettings } = useSWR<{
+    kuttDomain?: string | null;
+    builtinBaseUrl?: string | null;
+  } | null>(
+    dummy ? null : 'composer-workspace-link-settings',
+    async () => {
+      try {
+        const res = await fetch('/analytics/links/settings');
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      }
+    },
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      revalidateIfStale: false,
+      shouldRetryOnError: false,
+    }
+  );
 
   /**
    * Ссылки исследования по-прежнему уезжают вместе с постом, но окно их
@@ -256,25 +278,41 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       return editorPlainText(boxes.map((box) => box.content).join(' '));
     })
   );
-  const hasExternalLinksInComposer = useLaunchStore(
+  const effectiveComposerTexts = useLaunchStore(
     useShallow((state) => {
-      const nonStrippingChannels = state.internal.filter(
-        (item) => !(item.integration as { stripLinks?: boolean })?.stripLinks
-      );
-      const texts: string[] = [
-        ...state.global.map((box) => box.content),
-        ...nonStrippingChannels.flatMap((item) =>
-          item.integrationValue.map((box) => box.content)
-        ),
-      ];
-      if (
-        state.selectedIntegrations.length > 0 &&
-        nonStrippingChannels.length === 0
-      ) {
-        return false;
+      if (state.selectedIntegrations.length > 0) {
+        const activeTargets = state.selectedIntegrations.filter(
+          (sel) =>
+            !(sel.integration as { stripLinks?: boolean })?.stripLinks
+        );
+        if (!activeTargets.length) {
+          return [] as string[];
+        }
+        return activeTargets.flatMap((sel) => {
+          const override = state.internal.find(
+            (item) => item.integration.id === sel.integration.id
+          );
+          const boxes = override?.integrationValue?.length
+            ? override.integrationValue
+            : state.global;
+          return boxes.map((box) => box.content);
+        });
       }
-      return hasTrackableExternalLinks(texts);
+      return state.global.map((box) => box.content);
     })
+  );
+  const hasExternalLinksInComposer = useMemo(
+    () =>
+      hasTrackableExternalLinks(
+        effectiveComposerTexts,
+        workspaceLinkSettings?.kuttDomain ?? null,
+        workspaceLinkSettings?.builtinBaseUrl ?? null
+      ),
+    [
+      effectiveComposerTexts,
+      workspaceLinkSettings?.kuttDomain,
+      workspaceLinkSettings?.builtinBaseUrl,
+    ]
   );
   const shortLinkEnabled = resolveInitialComposerShortLink(
     shortlinkPreferenceData?.shortlink,
@@ -650,7 +688,10 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       }
 
       const shortLink =
-        !dummy && !addEditSets && hasExternalLinksInComposer
+        type !== 'draft' &&
+        !dummy &&
+        !addEditSets &&
+        hasExternalLinksInComposer
           ? shortLinkEnabled
           : false;
 

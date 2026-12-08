@@ -134,7 +134,11 @@ export function parseTelegramChannelPreviewHtml(
     let hasMedia = false;
 
     walkNodes(node, (sub) => {
-      if (text === null && hasClass(sub, 'tgme_widget_message_text')) {
+      if (
+        text === null &&
+        hasClass(sub, 'tgme_widget_message_text') &&
+        !hasClass(sub, 'js-message_reply_text')
+      ) {
         const extracted = collectText(sub).replace(/\r\n/g, '\n').trim();
         if (extracted) text = extracted;
       }
@@ -192,7 +196,11 @@ export function parseTelegramEmbedPostHtml(html: string): {
     if (viewsRaw === null && hasClass(node, 'tgme_widget_message_views')) {
       viewsRaw = collectText(node).trim();
     }
-    if (text === null && hasClass(node, 'tgme_widget_message_text')) {
+    if (
+      text === null &&
+      hasClass(node, 'tgme_widget_message_text') &&
+      !hasClass(node, 'js-message_reply_text')
+    ) {
       const extracted = collectText(node).replace(/\r\n/g, '\n').trim();
       if (extracted) text = extracted;
     }

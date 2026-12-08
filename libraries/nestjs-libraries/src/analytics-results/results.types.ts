@@ -228,6 +228,7 @@ export interface ResultsOverviewResponse {
     followersTotal: number | null;
     followersDelta: number | null;
     publishedPosts: number;
+    comparablePosts: number;
     aboveNormPosts: number;
     aboveNormShare: number | null;
   };

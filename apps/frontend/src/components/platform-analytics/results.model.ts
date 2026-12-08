@@ -200,6 +200,7 @@ export interface ResultsOverviewResponse {
     followersTotal: number | null;
     followersDelta: number | null;
     publishedPosts: number;
+    comparablePosts?: number;
     aboveNormPosts: number;
     aboveNormShare: number | null;
   };
@@ -303,4 +304,42 @@ export function formatShortDate(
     day: '2-digit',
     month: '2-digit',
   }).format(dt);
+}
+
+const PLATFORM_DISPLAY_NAMES_RU: Record<string, string> = {
+  telegram: 'Telegram',
+  youtube: 'YouTube',
+  instagram: 'Instagram',
+  'instagram-standalone': 'Instagram',
+  tiktok: 'TikTok',
+  threads: 'Threads',
+  vk: 'ВКонтакте',
+  'linkedin-page': 'LinkedIn (страница)',
+  linkedin: 'LinkedIn',
+  x: 'X',
+  facebook: 'Facebook',
+};
+
+const PLATFORM_DISPLAY_NAMES_EN: Record<string, string> = {
+  telegram: 'Telegram',
+  youtube: 'YouTube',
+  instagram: 'Instagram',
+  'instagram-standalone': 'Instagram (Direct)',
+  tiktok: 'TikTok',
+  threads: 'Threads',
+  vk: 'VK',
+  'linkedin-page': 'LinkedIn Page',
+  linkedin: 'LinkedIn',
+  x: 'X',
+  facebook: 'Facebook',
+};
+
+export function formatPlatformDisplayName(
+  platform: string,
+  locale: 'ru' | 'en' = 'ru'
+): string {
+  const key = platform.trim().toLowerCase();
+  const dict =
+    locale === 'ru' ? PLATFORM_DISPLAY_NAMES_RU : PLATFORM_DISPLAY_NAMES_EN;
+  return dict[key] ?? platform;
 }

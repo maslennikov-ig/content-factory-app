@@ -266,6 +266,7 @@ export function ResultsInsightsSection({
                       }
                       density="dense"
                     >
+                      {copy.insights.aboveNormShort}:{' '}
                       {formatPercentValue(tagRow.aboveNormShare)}
                     </Status>
                   </div>

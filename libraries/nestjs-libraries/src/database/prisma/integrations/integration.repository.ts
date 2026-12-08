@@ -360,7 +360,7 @@ export class IntegrationRepository {
       });
     }
 
-    return this._integration.model.integration.update({
+    const updated = await this._integration.model.integration.update({
       where: {
         ...(existing ? { id: existing.id } : { id }),
         organizationId,
@@ -376,6 +376,8 @@ export class IntegrationRepository {
         refreshNeeded: false,
       },
     });
+    await this.restoreChannelAnalyticsOnReconnect(organizationId, updated.id);
+    return updated;
   }
 
   async disconnectChannel(org: string, id: string) {
@@ -582,6 +584,7 @@ export class IntegrationRepository {
       });
     }
 
+    await this.restoreChannelAnalyticsOnReconnect(org, upsert.id);
     return upsert;
   }
 
@@ -981,6 +984,24 @@ export class IntegrationRepository {
     return updated;
   }
 
+  private async restoreChannelAnalyticsOnReconnect(org: string, id: string) {
+    if (!org || !id) return;
+    const db = this._integration.model as any;
+    if (!db?.analyticsTrackedPost?.updateMany) return;
+    try {
+      await db.analyticsTrackedPost.updateMany({
+        where: {
+          organizationId: org,
+          integrationId: id,
+          visibilityState: 'HIDDEN_DISCONNECTED',
+        },
+        data: { visibilityState: 'ACTIVE' },
+      });
+    } catch {
+      // Safe fallback when mock Prisma clients in unit tests omit analytics tables
+    }
+  }
+
   private async scrubChannelAnalyticsOnRevoke(
     org: string,
     id: string,
@@ -993,14 +1014,27 @@ export class IntegrationRepository {
       if (mode === 'purge') {
         const rows = await db.analyticsTrackedPost.findMany({
           where: { organizationId: org, integrationId: id },
-          select: { id: true },
+          select: { id: true, source: true },
         });
-        if (rows?.length && db.analyticsPostMetricSnapshot?.deleteMany) {
+        const allIds = (rows ?? []).map((r: any) => r.id);
+        const externalIds = (rows ?? [])
+          .filter((r: any) => r.source === 'EXTERNAL')
+          .map((r: any) => r.id);
+        if (allIds.length && db.analyticsPostMetricSnapshot?.deleteMany) {
           await db.analyticsPostMetricSnapshot.deleteMany({
             where: {
               organizationId: org,
-              trackedPostId: { in: rows.map((r: any) => r.id) },
+              trackedPostId: { in: allIds },
             },
+          });
+        }
+        if (externalIds.length && db.analyticsTrackedLink?.updateMany) {
+          await db.analyticsTrackedLink.updateMany({
+            where: {
+              organizationId: org,
+              trackedPostId: { in: externalIds },
+            },
+            data: { trackedPostId: null },
           });
         }
         await db.analyticsTrackedPost.deleteMany({
@@ -1010,11 +1044,21 @@ export class IntegrationRepository {
             source: 'EXTERNAL',
           },
         });
+        await db.analyticsTrackedPost.updateMany({
+          where: { organizationId: org, integrationId: id, source: 'NATIVE' },
+          data: { visibilityState: 'HIDDEN_DISCONNECTED' },
+        });
+      } else {
+        // Temporary disconnect / token refreshNeeded hides externally cached platform posts while keeping workspace-owned NATIVE posts intact.
+        await db.analyticsTrackedPost.updateMany({
+          where: {
+            organizationId: org,
+            integrationId: id,
+            source: 'EXTERNAL',
+          },
+          data: { visibilityState: 'HIDDEN_DISCONNECTED' },
+        });
       }
-      await db.analyticsTrackedPost.updateMany({
-        where: { organizationId: org, integrationId: id },
-        data: { visibilityState: 'HIDDEN_DISCONNECTED' },
-      });
     } catch {
       // Safe fallback when mock Prisma clients in unit tests omit analytics tables
     }

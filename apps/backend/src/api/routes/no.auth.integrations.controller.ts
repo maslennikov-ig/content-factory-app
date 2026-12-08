@@ -321,6 +321,10 @@ export class NoAuthIntegrationsController {
 
     if (!integrationProvider.isBetweenSteps && !refresh) {
       await this.recordChannelAdded(body.state, org.id, createUpdate.id);
+    } else if (!integrationProvider.isBetweenSteps && refresh) {
+      this._resultsSyncService
+        ?.triggerInitialChannelBackfill(org.id, createUpdate.id)
+        .catch((): undefined => undefined);
     }
 
     this._refreshIntegrationService
@@ -420,7 +424,11 @@ export class NoAuthIntegrationsController {
       id,
       body
     );
-    await this.recordChannelAdded(body.state, org.id, id);
+    await this.recordChannelAdded(
+      body.state,
+      org.id,
+      (result as { id?: string })?.id || id
+    );
     return result;
   }
 

@@ -92,6 +92,7 @@ export interface ResultsDashboardViewProps {
   onDaysChange?: (days: 7 | 30 | 90) => void;
   overview: ResultsOverviewResponse | null;
   posts: readonly EvaluatedResultsPost[];
+  unfilteredPosts?: readonly EvaluatedResultsPost[];
   releases: readonly EvaluatedResultsRelease[];
   mergeSuggestions?: readonly ReleaseMergeSuggestion[];
   insights: ResultsInsightsModel | null;
@@ -132,6 +133,7 @@ export function ResultsDashboardView({
   onDaysChange,
   overview,
   posts,
+  unfilteredPosts,
   releases,
   mergeSuggestions = [],
   insights,
@@ -325,13 +327,15 @@ export function ResultsDashboardView({
     overview.health.reconnectChannels.length +
     overview.health.disabledChannels.length;
 
-  const comparableCount = posts.filter(
-    (p) =>
-      p.verdict === 'viral' ||
-      p.verdict === 'above_norm' ||
-      p.verdict === 'norm' ||
-      p.verdict === 'below_norm'
-  ).length;
+  const comparableCount =
+    overview.totals.comparablePosts ??
+    posts.filter(
+      (p) =>
+        p.verdict === 'viral' ||
+        p.verdict === 'above_norm' ||
+        p.verdict === 'norm' ||
+        p.verdict === 'below_norm'
+    ).length;
 
   const audienceNote =
     overview.totals.followersTotal !== null
@@ -589,6 +593,8 @@ export function ResultsDashboardView({
                                 )} · `
                               : ''}
                           {t.channels.postsCount(ch.publishedCount)}
+                          {' · '}
+                          {t.channels.baselineLabels[ch.baselineStatus]}
                         </p>
                       </div>
                     </div>
@@ -678,12 +684,19 @@ export function ResultsDashboardView({
       {activeSelection ? (
         <ResultsInspectorPanel
           selection={activeSelection}
-          allPosts={posts}
+          allPosts={unfilteredPosts ?? posts}
           allReleases={releases}
           mergeSuggestions={mergeSuggestions}
           onClose={() => handleSelect(null)}
+          onSelectPost={(post) => handleSelect({ kind: 'post', post })}
           onCreatePiece={onCreatePiece}
-          creatingPiece={Boolean(creatingPieceId)}
+          creatingPiece={
+            Boolean(creatingPieceId) &&
+            creatingPieceId ===
+              (activeSelection.kind === 'release'
+                ? activeSelection.release.id
+                : activeSelection.post.id)
+          }
           onMergePosts={onMergePosts}
           mergingRelease={mergingRelease}
           onUnlinkPost={onUnlinkPost}

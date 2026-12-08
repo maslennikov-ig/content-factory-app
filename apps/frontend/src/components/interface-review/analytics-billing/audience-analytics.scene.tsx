@@ -100,6 +100,7 @@ export function Scene({ context }: { context: InterfaceReviewContext }) {
                   followersTotal: null,
                   followersDelta: null,
                   publishedPosts: 0,
+                  comparablePosts: 0,
                   aboveNormPosts: 0,
                   aboveNormShare: null,
                 }
@@ -149,6 +150,7 @@ export function Scene({ context }: { context: InterfaceReviewContext }) {
               }
             : undefined
         }
+        onRetry={() => undefined}
       />
     </InterfaceReviewFrame>
   );

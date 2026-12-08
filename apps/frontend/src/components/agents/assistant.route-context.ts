@@ -20,7 +20,7 @@ export function assistantRouteContext(pathname: string, search: string): AgentWo
     const tab = new URLSearchParams(search).get('tab');
     return { version, kind: tab === 'leads' ? 'ideas' : tab === 'provenance' ? 'facts' : 'workspace' };
   }
-  if (pathname === '/channels' || pathname === '/analytics') return { version, kind: 'workspace' };
+  if (pathname === '/channels') return { version, kind: 'workspace' };
   return null;
 }
 

@@ -807,6 +807,50 @@ describePg('PostgreSQL multi-tenant Results analytics, releases, evergreen actio
       const relEval = await dashboardService.getReleases(org.id, { days: 30 }, now);
       expect(relEval.releases).toHaveLength(1);
       expect(relEval.releases[0].totalLinkClicks).toBe(1);
+
+      // Verify purging an EXTERNAL post with an attached AnalyticsTrackedLink succeeds without PostgreSQL 23502 NOT NULL errors!
+      const extTracked = await prisma.analyticsTrackedPost.create({
+        data: {
+          organizationId: org.id,
+          integrationId: ytChannel.id,
+          externalPostId: 'yt-ext-to-purge-999',
+          platform: 'youtube',
+          format: 'long_video',
+          source: 'EXTERNAL',
+          title: 'External YouTube Video With Link',
+          publishedAt: new Date('2026-10-02T10:00:00.000Z'),
+        },
+      });
+      const extLink = await linksService.createTrackedLink(org.id, {
+        targetUrl: 'https://product.example/ext-video',
+        trackedPostId: extTracked.id,
+        integrationId: ytChannel.id,
+      });
+      expect(extLink.trackedPostId).toBe(extTracked.id);
+
+      // Hide mode (temporary disconnect) hides EXTERNAL posts while keeping NATIVE posts ACTIVE
+      await resultsRepo.scrubChannelAnalytics(org.id, ytChannel.id, 'hide');
+      const nativeAfterHide = await prisma.analyticsTrackedPost.findFirst({
+        where: { organizationId: org.id, postId: draftPost.id },
+      });
+      const extAfterHide = await prisma.analyticsTrackedPost.findUnique({
+        where: {
+          organizationId_id: { organizationId: org.id, id: extTracked.id },
+        },
+      });
+      expect(nativeAfterHide.visibilityState).toBe('ACTIVE');
+      expect(extAfterHide.visibilityState).toBe('HIDDEN_DISCONNECTED');
+
+      // Purge mode (channel delete) deletes EXTERNAL posts and nulls trackedPostId on AnalyticsTrackedLink while keeping organizationId NOT NULL!
+      await resultsRepo.scrubChannelAnalytics(org.id, ytChannel.id, 'purge');
+      const survivingLink = await prisma.analyticsTrackedLink.findUnique({
+        where: {
+          organizationId_id: { organizationId: org.id, id: extLink.id },
+        },
+      });
+      expect(survivingLink).not.toBeNull();
+      expect(survivingLink.organizationId).toBe(org.id);
+      expect(survivingLink.trackedPostId).toBeNull();
     } finally {
       if (prevKuttKey === undefined) delete process.env.KUTT_API_KEY;
       else process.env.KUTT_API_KEY = prevKuttKey;

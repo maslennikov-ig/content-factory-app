@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@contentfactory/react/form/button';
 import { ButtonLink } from '@contentfactory/react/form/button-link';
 import { Select } from '@contentfactory/react/form/select';
@@ -34,6 +34,7 @@ export function ResultsInspectorPanel({
   allReleases,
   mergeSuggestions,
   onClose,
+  onSelectPost,
   onCreatePiece,
   creatingPiece,
   onMergePosts,
@@ -48,6 +49,7 @@ export function ResultsInspectorPanel({
   allReleases: readonly EvaluatedResultsRelease[];
   mergeSuggestions: readonly ReleaseMergeSuggestion[];
   onClose: () => void;
+  onSelectPost?: (post: EvaluatedResultsPost) => void;
   onCreatePiece?: (target: {
     trackedPostId?: string;
     releaseGroupId?: string;
@@ -66,11 +68,21 @@ export function ResultsInspectorPanel({
 }) {
   const [mergeTargetPostId, setMergeTargetPostId] = useState('');
   const assistantWorkspace = useAssistantWorkspace();
+  const selectionIdentity =
+    selection.kind === 'release'
+      ? `release:${selection.release.id}`
+      : `post:${selection.post.id}`;
+
+  useEffect(() => {
+    setMergeTargetPostId('');
+  }, [selectionIdentity]);
 
   const primaryPost =
     selection.kind === 'post'
       ? selection.post
-      : selection.release.adaptations[0] ?? null;
+      : [...selection.release.adaptations].sort(
+          (a, b) => (b.primaryMetricValue ?? -1) - (a.primaryMetricValue ?? -1)
+        )[0] ?? null;
 
   const parentRelease =
     selection.kind === 'release'
@@ -123,9 +135,13 @@ export function ResultsInspectorPanel({
       defaultWidth={400}
       minWidth={320}
       maxWidth={520}
-      breakpoint="none"
+      breakpoint="lg"
+      collapsed={false}
+      onCollapsedChange={(hidden) => {
+        if (hidden) onClose();
+      }}
       showHideButton={false}
-      className="border-t border-cf-border bg-cf-surface lg:border-t-0"
+      className="w-full border-t border-cf-border bg-cf-surface lg:w-auto lg:border-s lg:border-t-0"
       bodyClassName="flex flex-col gap-[20px] p-[20px]"
     >
       <div
@@ -203,6 +219,7 @@ export function ResultsInspectorPanel({
             <ResultsInspectorCurveChart
               trajectory={primaryPost.trajectory}
               labels={copy.inspector.trajectoryBuckets}
+              seriesLabel={copy.inspector.trajectoryTitle}
               locale={locale}
             />
           </div>
@@ -292,14 +309,24 @@ export function ResultsInspectorPanel({
               >
                 <div className="flex min-w-0 items-center gap-[8px]">
                   <PlatformBadge identifier={ad.platform} size={16} />
-                  <span className="truncate cf-body-sm text-cf-ink">
-                    {ad.channelName}
-                  </span>
+                  {onSelectPost ? (
+                    <button
+                      type="button"
+                      className="truncate text-start cf-body-sm text-cf-ink underline-offset-2 hover:underline"
+                      onClick={() => onSelectPost(ad)}
+                    >
+                      {ad.channelName}
+                    </button>
+                  ) : (
+                    <span className="truncate cf-body-sm text-cf-ink">
+                      {ad.channelName}
+                    </span>
+                  )}
                   <span className="cf-caption text-cf-ink-muted tabular-nums">
                     {formatShortDate(ad.publishedAt, locale)}
                   </span>
                 </div>
-                <div className="flex items-center gap-[8px]">
+                <div className="flex flex-wrap items-center gap-[8px]">
                   <span className="cf-label-sm tabular-nums text-cf-ink">
                     {formatMetricNumber(ad.primaryMetricValue, locale)}
                   </span>
@@ -309,6 +336,19 @@ export function ResultsInspectorPanel({
                     sampleSize={ad.baselineSampleSize}
                     copy={copy}
                   />
+                  {selection.kind === 'release' &&
+                  onUnlinkPost &&
+                  parentRelease.adaptations.length > 1 ? (
+                    <Button
+                      variant="quiet"
+                      density="dense"
+                      loading={unlinkingPost}
+                      loadingLabel={copy.inspector.unlinkingLabel}
+                      onClick={() => onUnlinkPost(ad.id)}
+                    >
+                      {copy.inspector.unlinkFromReleaseCta}
+                    </Button>
+                  ) : null}
                 </div>
               </li>
             ))}

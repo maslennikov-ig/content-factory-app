@@ -100,10 +100,12 @@ export function resolveAgeBucketsToWrite(
  */
 export function resolvePrimaryMetric(
   reading: RawPostMetricsReading | undefined,
-  linkClicks = 0
+  linkClicks = 0,
+  options?: { allowsInteractionsFallback?: boolean }
 ): { kind: ResultsPrimaryMetricKind; value: number | null } {
+  const allowsInteractions = options?.allowsInteractionsFallback ?? true;
   if (!reading) {
-    return linkClicks > 0
+    return allowsInteractions && linkClicks > 0
       ? { kind: 'interactions', value: linkClicks }
       : { kind: 'views', value: null };
   }
@@ -113,11 +115,30 @@ export function resolvePrimaryMetric(
   if (reading.reach !== null && Number.isFinite(reading.reach)) {
     return { kind: 'reach', value: reading.reach };
   }
-  const eng = sumKnownEngagements(reading);
-  if (eng !== null || linkClicks > 0) {
-    return { kind: 'interactions', value: (eng ?? 0) + linkClicks };
+  if (allowsInteractions) {
+    const eng = sumKnownEngagements(reading);
+    if (eng !== null || linkClicks > 0) {
+      return { kind: 'interactions', value: (eng ?? 0) + linkClicks };
+    }
   }
   return { kind: 'views', value: null };
+}
+
+const VIEWS_PRIMARY_PLATFORMS = new Set([
+  'youtube',
+  'instagram',
+  'instagram-standalone',
+  'tiktok',
+  'threads',
+  'vk',
+  'linkedin-page',
+]);
+
+function isPublicTelegramPostUrl(externalUrl: string | null | undefined): boolean {
+  if (!externalUrl) return false;
+  return /^https:\/\/t\.me\/(?!c\/)[a-zA-Z][a-zA-Z0-9_]{3,31}\/\d+\/?$/i.test(
+    externalUrl.trim()
+  );
 }
 
 /**
@@ -241,9 +262,25 @@ export function evaluateOrganizationPosts(
     }
   >();
 
+  const channelsWithKnownViewsOrPublicTg = new Set<string>();
+  for (const post of sortedNewest) {
+    const latest = post.snapshotsByBucket.latest;
+    if (
+      VIEWS_PRIMARY_PLATFORMS.has(post.platform) ||
+      (latest && (latest.views !== null || latest.reach !== null)) ||
+      (post.platform === 'telegram' && isPublicTelegramPostUrl(post.externalUrl))
+    ) {
+      channelsWithKnownViewsOrPublicTg.add(post.integrationId);
+    }
+  }
+
   for (const post of sortedNewest) {
     const latest = post.snapshotsByBucket.latest ?? emptyRawPostMetrics();
-    const primary = resolvePrimaryMetric(latest, post.linkClicks);
+    const allowsInteractionsFallback =
+      !channelsWithKnownViewsOrPublicTg.has(post.integrationId);
+    const primary = resolvePrimaryMetric(latest, post.linkClicks, {
+      allowsInteractionsFallback,
+    });
     const key = baselineGroupKey(post.integrationId, post.format, primary.kind);
     let group = groupedSamples.get(key);
     if (!group) {
@@ -338,7 +375,11 @@ export function evaluateOrganizationPosts(
 
   const evaluated: EvaluatedResultsPost[] = sortedNewest.map((post) => {
     const latest = post.snapshotsByBucket.latest ?? emptyRawPostMetrics();
-    const primary = resolvePrimaryMetric(latest, post.linkClicks);
+    const allowsInteractionsFallback =
+      !channelsWithKnownViewsOrPublicTg.has(post.integrationId);
+    const primary = resolvePrimaryMetric(latest, post.linkClicks, {
+      allowsInteractionsFallback,
+    });
     const key = baselineGroupKey(post.integrationId, post.format, primary.kind);
     const isYoutubeRestricted =
       post.platform === 'youtube' && !permittedYoutube.has(post.integrationId);
@@ -437,7 +478,7 @@ export function evaluateOrganizationPosts(
       linkClicks: post.linkClicks,
       saveRatePer1k: isYoutubeRestricted ? null : depth.saveRatePer1k,
       shareRatePer1k: isYoutubeRestricted ? null : depth.shareRatePer1k,
-      engagementCount: depth.engagementCount,
+      engagementCount: isYoutubeRestricted ? null : depth.engagementCount,
       engagementRate: isYoutubeRestricted ? null : depth.engagementRate,
       trajectory,
     };
@@ -479,10 +520,13 @@ export function aggregateEvaluatedReleases(
     const sortedAdaptations = [...adaptations].sort(
       (a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt)
     );
-    const knownViews = sortedAdaptations
+    const aggregatableAdaptations = sortedAdaptations.filter(
+      (a) => a.baselineStatus !== 'policy_restricted'
+    );
+    const knownViews = aggregatableAdaptations
       .map((a) => a.metrics.views ?? a.metrics.reach)
       .filter((v): v is number => v !== null && Number.isFinite(v));
-    const knownEngagements = sortedAdaptations
+    const knownEngagements = aggregatableAdaptations
       .map((a) => a.engagementCount)
       .filter((v): v is number => v !== null && Number.isFinite(v));
 
@@ -841,11 +885,15 @@ export function selectEvergreenRepublishCandidates(
   provenHits.sort(
     (a, b) => (b.post.ratioToMedian ?? 0) - (a.post.ratioToMedian ?? 0)
   );
-  highEngagementLowReach.sort(
-    (a, b) =>
-      (b.post.saveRatePer1k ?? b.post.shareRatePer1k ?? (b.post.engagementRate ?? 0) * 1_000) -
-      (a.post.saveRatePer1k ?? a.post.shareRatePer1k ?? (a.post.engagementRate ?? 0) * 1_000)
-  );
+  highEngagementLowReach.sort((a, b) => {
+    const scoreOf = (p: EvaluatedResultsPost) =>
+      Math.max(
+        p.saveRatePer1k ?? 0,
+        p.shareRatePer1k ?? 0,
+        (p.engagementRate ?? 0) * 1_000
+      );
+    return scoreOf(b.post) - scoreOf(a.post);
+  });
 
   return {
     provenHits: provenHits.slice(0, limit),

@@ -32,6 +32,7 @@ import type { ResultsCopy } from './results.copy';
 import {
   formatMetricNumber,
   formatPercentValue,
+  formatPlatformDisplayName,
   formatRatePer1k,
   formatShortDate,
   type EvaluatedResultsPost,
@@ -67,14 +68,26 @@ type UnifiedRowItem =
       subRows: UnifiedRowItem[];
     };
 
-const VERDICT_SORT_SCORE: Record<ResultsVerdict, number> = {
+const VERDICT_SORT_SCORE: Record<ResultsVerdict, number | null> = {
   viral: 500,
   above_norm: 400,
   norm: 300,
   below_norm: 200,
-  collecting: 100,
-  policy_restricted: 0,
+  collecting: null,
+  policy_restricted: null,
 };
+
+function compareNullableMetricSort(
+  aVal: number | null | undefined,
+  bVal: number | null | undefined
+): number {
+  const aNull = aVal === null || aVal === undefined || Number.isNaN(aVal);
+  const bNull = bVal === null || bVal === undefined || Number.isNaN(bVal);
+  if (aNull && bNull) return 0;
+  if (aNull) return -1;
+  if (bNull) return 1;
+  return aVal - bVal;
+}
 
 export function ResultsPerformanceTable({
   mode,
@@ -159,6 +172,7 @@ export function ResultsPerformanceTable({
                   variant="quiet"
                   density="dense"
                   iconOnly
+                  aria-expanded={row.getIsExpanded()}
                   aria-label={
                     row.getIsExpanded()
                       ? copy.table.collapseRelease
@@ -264,14 +278,17 @@ export function ResultsPerformanceTable({
       {
         id: 'verdictScore',
         header: () => copy.table.columns.verdict,
+        sortUndefined: 'last',
         accessorFn: (row) => {
           const verdict =
             row.kind === 'release' ? row.release.bestVerdict : row.post.verdict;
+          const base = VERDICT_SORT_SCORE[verdict];
+          if (base === null) return undefined;
           const ratio =
             row.kind === 'release'
               ? row.release.bestRatioToMedian ?? 0
               : row.post.ratioToMedian ?? 0;
-          return VERDICT_SORT_SCORE[verdict] + ratio;
+          return base + ratio;
         },
         cell: ({ row }) => {
           const item = row.original;
@@ -298,10 +315,16 @@ export function ResultsPerformanceTable({
         id: 'attention',
         meta: { numeric: true },
         header: () => copy.table.columns.attention,
+        sortUndefined: 'last',
         accessorFn: (row) =>
-          row.kind === 'release'
-            ? row.release.totalViewsOrReach ?? -1
-            : row.post.metrics.views ?? row.post.metrics.reach ?? -1,
+          (row.kind === 'release'
+            ? row.release.totalViewsOrReach
+            : row.post.metrics.views ?? row.post.metrics.reach) ?? undefined,
+        sortingFn: (rowA, rowB, columnId) =>
+          compareNullableMetricSort(
+            rowA.getValue<number | undefined>(columnId),
+            rowB.getValue<number | undefined>(columnId)
+          ),
         cell: ({ row }) => {
           const item = row.original;
           if (item.kind === 'release') {
@@ -337,11 +360,15 @@ export function ResultsPerformanceTable({
         cell: ({ row }) => {
           const item = row.original;
           if (item.kind === 'release') {
-            const lead = item.release.adaptations[0];
+            const lead = [...item.release.adaptations].sort(
+              (a, b) =>
+                (b.primaryMetricValue ?? -1) - (a.primaryMetricValue ?? -1)
+            )[0];
             return lead ? (
               <ResultsTrajectorySparkline
                 trajectory={lead.trajectory}
                 labels={copy.inspector.trajectoryBuckets}
+                locale={locale}
               />
             ) : (
               <span className="cf-caption text-cf-ink-muted">—</span>
@@ -351,6 +378,7 @@ export function ResultsPerformanceTable({
             <ResultsTrajectorySparkline
               trajectory={item.post.trajectory}
               labels={copy.inspector.trajectoryBuckets}
+              locale={locale}
             />
           );
         },
@@ -359,10 +387,16 @@ export function ResultsPerformanceTable({
         id: 'engagement',
         meta: { numeric: true },
         header: () => copy.table.columns.engagement,
+        sortUndefined: 'last',
         accessorFn: (row) =>
-          row.kind === 'release'
-            ? row.release.totalEngagements ?? -1
-            : row.post.engagementCount ?? -1,
+          (row.kind === 'release'
+            ? row.release.totalEngagements
+            : row.post.engagementCount) ?? undefined,
+        sortingFn: (rowA, rowB, columnId) =>
+          compareNullableMetricSort(
+            rowA.getValue<number | undefined>(columnId),
+            rowB.getValue<number | undefined>(columnId)
+          ),
         cell: ({ row }) => {
           const item = row.original;
           if (item.kind === 'release') {
@@ -442,6 +476,7 @@ export function ResultsPerformanceTable({
   const table = useReactTable({
     data,
     columns,
+    getRowId: (row) => `${row.kind}:${row.id}`,
     state: {
       sorting,
       expanded,
@@ -529,7 +564,7 @@ export function ResultsPerformanceTable({
           <option value="">{copy.table.allPlatforms}</option>
           {availablePlatforms.map((platform) => (
             <option key={platform} value={platform}>
-              {platform}
+              {formatPlatformDisplayName(platform, locale)}
             </option>
           ))}
         </Select>
@@ -590,8 +625,16 @@ export function ResultsPerformanceTable({
 
       {table.getRowModel().rows.length === 0 ? (
         <EmptyState
-          title={copy.table.emptyFilteredTitle}
-          description={copy.table.emptyFilteredDescription}
+          title={
+            hasActiveFilters
+              ? copy.table.emptyFilteredTitle
+              : copy.states.emptyNoPostsTitle
+          }
+          description={
+            hasActiveFilters
+              ? copy.table.emptyFilteredDescription
+              : copy.states.emptyNoPostsDescription
+          }
           action={
             hasActiveFilters ? (
               <Button variant="secondary" density="dense" onClick={onResetFilters}>

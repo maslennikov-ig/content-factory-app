@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, Optional, BadRequestException } from '@nestjs/common';
 import { materialCode } from '@contentfactory/nestjs-libraries/content-intelligence/materials/material-presentation';
 import { slopCheck as runSlopCheck } from '@contentfactory/nestjs-libraries/content-intelligence/text-quality/slop-check';
 import {
@@ -25,6 +21,7 @@ import {
   type StoredPostForEvaluation,
 } from './results-statistics';
 import { ResultsSyncService } from './results-sync.service';
+import { TrackedLinksService } from './tracked-links.service';
 import {
   emptyRawPostMetrics,
   RESULTS_AGE_BUCKETS,
@@ -177,7 +174,8 @@ function normalizeFailureReason(rawError: string | null | undefined): string {
 export class ResultsDashboardService {
   constructor(
     private readonly repo: AnalyticsResultsRepository,
-    private readonly syncService: ResultsSyncService
+    private readonly syncService: ResultsSyncService,
+    @Optional() private readonly trackedLinks?: TrackedLinksService
   ) {}
 
   private async loadPermittedYoutubeChannels(
@@ -246,7 +244,12 @@ export class ResultsDashboardService {
         );
         const existingByPostId = new Map<
           string,
-          { id: string; externalPostId: string; format: string }
+          {
+            id: string;
+            externalPostId: string;
+            format: string;
+            visibilityState?: string;
+          }
         >();
         for (const t of existingTracked) {
           if (t.postId) existingByPostId.set(t.postId, t);
@@ -270,7 +273,8 @@ export class ResultsDashboardService {
           if (
             existing &&
             existing.externalPostId === externalId &&
-            existing.format === inferredFormat
+            existing.format === inferredFormat &&
+            (existing.visibilityState ?? 'ACTIVE') === 'ACTIVE'
           ) {
             continue;
           }
@@ -310,6 +314,10 @@ export class ResultsDashboardService {
         }
       }
     }
+
+    await this.trackedLinks
+      ?.refreshWorkspaceKuttLinks(organizationId, { now })
+      .catch(() => 0);
 
     const visibleChannelIds = channels
       .filter((ch: any) => !ch.disabled && !ch.inBetweenSteps)
@@ -574,7 +582,7 @@ export class ResultsDashboardService {
   ): Promise<ResultsOverviewResponse> {
     const window = resolveDateWindow(query, now);
     const [
-      { channels, evaluatedPosts, baselines },
+      { channels, evaluatedPosts, baselines, trackedLinks },
       health,
       followerSnapshots,
       dailyLinkClicks,
@@ -635,9 +643,12 @@ export class ResultsDashboardService {
       const snaps = snapsByChannel.get(ch.id) ?? [];
       const followers = snaps.length ? snaps[snaps.length - 1].value : null;
       let followersDelta: number | null = null;
+      const isRestrictedYoutubeChannel = chPosts.some(
+        (p) => p.baselineStatus === 'policy_restricted'
+      );
       if (snaps.length >= 2) {
         followersDelta = snaps[snaps.length - 1].value - snaps[0].value;
-      } else {
+      } else if (!isRestrictedYoutubeChannel) {
         const gained = chPosts
           .map((p) => p.metrics.subscribersGained)
           .filter((v): v is number => v !== null && Number.isFinite(v));
@@ -710,7 +721,11 @@ export class ResultsDashboardService {
       }
     }
 
-    for (const post of postsInWindow) {
+    const aggregatablePostsInWindow = postsInWindow.filter(
+      (p) => p.baselineStatus !== 'policy_restricted'
+    );
+
+    for (const post of aggregatablePostsInWindow) {
       const dayKey = post.publishedAt.slice(0, 10);
       const bucket = dailyMap.get(dayKey) ?? {
         date: dayKey,
@@ -731,21 +746,38 @@ export class ResultsDashboardService {
     }
 
     let dailyClickTotal = 0;
+    const linksWithDailyRows = new Set<string>();
     for (const dc of dailyLinkClicks) {
       const dayKey = new Date(dc.dayBucket).toISOString().slice(0, 10);
       const c = Number(dc.clicks) || 0;
       dailyClickTotal += c;
+      if (typeof dc.linkId === 'string') {
+        linksWithDailyRows.add(dc.linkId);
+      }
       const bucket = dailyMap.get(dayKey);
       if (bucket) {
         bucket.clicks += c;
       }
     }
 
-    const postClicksTotal = postsInWindow.reduce((s, p) => s + p.linkClicks, 0);
-    const knownViews = postsInWindow
+    // Only add external Kutt links created inside [from, to] that have no daily click rows yet;
+    // never inflate a historical [from, to] window with clicks accrued after `to`.
+    let kuttWithoutDailyInWindow = 0;
+    for (const link of trackedLinks) {
+      if (link.provider !== 'KUTT' || linksWithDailyRows.has(link.id)) continue;
+      const createdMs = link.createdAt ? new Date(link.createdAt).getTime() : 0;
+      if (
+        createdMs >= window.from.getTime() &&
+        createdMs <= window.to.getTime()
+      ) {
+        kuttWithoutDailyInWindow += Number(link.totalClicks) || 0;
+      }
+    }
+
+    const knownViews = aggregatablePostsInWindow
       .map((p) => p.metrics.views ?? p.metrics.reach)
       .filter((v): v is number => v !== null && Number.isFinite(v));
-    const knownEng = postsInWindow
+    const knownEng = aggregatablePostsInWindow
       .map((p) => p.engagementCount)
       .filter((v): v is number => v !== null && Number.isFinite(v));
     const comparableInWindow = postsInWindow.filter(
@@ -772,10 +804,11 @@ export class ResultsDashboardService {
         engagements: knownEng.length
           ? knownEng.reduce((s, v) => s + v, 0)
           : null,
-        linkClicks: Math.max(dailyClickTotal, postClicksTotal),
+        linkClicks: dailyClickTotal + kuttWithoutDailyInWindow,
         followersTotal: hasAnyFollowers ? followersTotalSum : null,
         followersDelta: hasAnyFollowersDelta ? followersDeltaSum : null,
         publishedPosts: postsInWindow.length,
+        comparablePosts: comparableInWindow.length,
         aboveNormPosts,
         aboveNormShare:
           comparableInWindow.length > 0
@@ -858,14 +891,14 @@ export class ResultsDashboardService {
     const dir = query.sortDir === 'asc' ? 1 : -1;
 
     const sorted = [...filtered].sort((a, b) => {
-      const valueOf = (item: EvaluatedResultsPost): number => {
+      const valueOf = (item: EvaluatedResultsPost): number | null => {
         switch (sortBy) {
           case 'ratioToMedian':
-            return item.ratioToMedian ?? -1;
+            return item.ratioToMedian;
           case 'views':
-            return item.primaryMetricValue ?? -1;
+            return item.primaryMetricValue;
           case 'engagements':
-            return item.engagementCount ?? -1;
+            return item.engagementCount;
           case 'clicks':
             return item.linkClicks;
           case 'publishedAt':
@@ -873,7 +906,12 @@ export class ResultsDashboardService {
             return Date.parse(item.publishedAt);
         }
       };
-      return (valueOf(a) - valueOf(b)) * dir;
+      const va = valueOf(a);
+      const vb = valueOf(b);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return (va - vb) * dir;
     });
 
     const offset = Math.max(0, query.offset ?? 0);
@@ -902,13 +940,42 @@ export class ResultsDashboardService {
     suggestions: ReleaseMergeSuggestion[];
   }> {
     const window = resolveDateWindow(query, now);
-    const { evaluatedPosts, releaseGroups } =
+    const { evaluatedPosts, releaseGroups, trackedLinks } =
       await this.loadWorkspaceEvaluationDataset(organizationId, now);
+
+    // Include release-bound links whose originating sibling post was not indexed (e.g. failed channel in multi-post)
+    const activeTrackedIds = new Set(evaluatedPosts.map((p) => p.id));
+    const activeNativePostIds = new Set(
+      evaluatedPosts
+        .map((p) => p.postId)
+        .filter((pid): pid is string => Boolean(pid))
+    );
+    const extraReleaseClicks = new Map<string, number>();
+    for (const link of trackedLinks) {
+      if (!link.releaseGroupId) continue;
+      const alreadyCountedOnPost =
+        (link.trackedPostId && activeTrackedIds.has(link.trackedPostId)) ||
+        (!link.trackedPostId &&
+          link.postId &&
+          activeNativePostIds.has(link.postId));
+      if (!alreadyCountedOnPost) {
+        extraReleaseClicks.set(
+          link.releaseGroupId,
+          (extraReleaseClicks.get(link.releaseGroupId) ?? 0) +
+            (Number(link.totalClicks) || 0)
+        );
+      }
+    }
 
     const allReleases = aggregateEvaluatedReleases(
       releaseGroups,
       evaluatedPosts
-    );
+    ).map((rel) => {
+      const extra = extraReleaseClicks.get(rel.id) ?? 0;
+      return extra > 0
+        ? { ...rel, totalLinkClicks: rel.totalLinkClicks + extra }
+        : rel;
+    });
     const searchLower = query.search?.trim().toLowerCase() || '';
 
     const filtered = allReleases.filter((rel) => {
@@ -944,6 +1011,34 @@ export class ResultsDashboardService {
       return true;
     });
 
+    const sortBy = query.sortBy ?? 'publishedAt';
+    const dir = query.sortDir === 'asc' ? 1 : -1;
+    const sortedReleases = [...filtered].sort((a, b) => {
+      const valueOf = (rel: EvaluatedResultsRelease): number | null => {
+        switch (sortBy) {
+          case 'ratioToMedian':
+            return rel.bestRatioToMedian;
+          case 'views':
+            return rel.totalViewsOrReach;
+          case 'engagements':
+            return rel.totalEngagements;
+          case 'clicks':
+            return rel.totalLinkClicks;
+          case 'publishedAt':
+          default:
+            return Date.parse(rel.publishedAt);
+        }
+      };
+      const va = valueOf(a);
+      const vb = valueOf(b);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return (va - vb) * dir;
+    });
+    const offset = Math.max(0, query.offset ?? 0);
+    const limit = Math.max(1, Math.min(200, query.limit ?? 100));
+
     const postsInWindow = evaluatedPosts.filter((p) => {
       const ms = Date.parse(p.publishedAt);
       return ms >= window.from.getTime() && ms <= window.to.getTime();
@@ -956,8 +1051,8 @@ export class ResultsDashboardService {
         from: window.from.toISOString(),
         to: window.to.toISOString(),
       },
-      total: filtered.length,
-      releases: filtered,
+      total: sortedReleases.length,
+      releases: sortedReleases.slice(offset, offset + limit),
       suggestions,
     };
   }
@@ -1184,7 +1279,22 @@ export class ResultsDashboardService {
       const primaryAdaptation = rg.trackedPosts?.[0];
       if (primaryAdaptation) {
         trackedPostToStamp = primaryAdaptation.id;
+        let fullNativeText: string | null = null;
+        if (primaryAdaptation.postId) {
+          const np = await this.repo.findNativePostForOrg(
+            organizationId,
+            primaryAdaptation.postId
+          );
+          if (np?.content) {
+            fullNativeText = np.content
+              .replace(/<br\s*\/?>/gi, '\n')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/[ \t]+/g, ' ')
+              .trim();
+          }
+        }
         sourceBody =
+          fullNativeText ||
           primaryAdaptation.excerpt ||
           primaryAdaptation.title ||
           rg.title;

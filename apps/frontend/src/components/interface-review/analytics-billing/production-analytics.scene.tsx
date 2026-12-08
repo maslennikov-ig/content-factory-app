@@ -168,6 +168,7 @@ const SYNTHETIC_OVERVIEW = {
     followersTotal: 14820,
     followersDelta: 410,
     publishedPosts: 12,
+    comparablePosts: 12,
     aboveNormPosts: 4,
     aboveNormShare: 0.333,
   },
@@ -335,6 +336,7 @@ export function Scene({ context }: { context: InterfaceReviewContext }) {
           scene.fixture.releases as unknown as readonly EvaluatedResultsRelease[]
         }
         insights={scene.fixture.insights as unknown as ResultsInsightsModel}
+        onRetry={() => undefined}
       />
     </InterfaceReviewFrame>
   );

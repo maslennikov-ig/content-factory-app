@@ -816,7 +816,7 @@ export const postPublishReady = defineCapability({
     if (!saved) {
       throw codedFailure('POST_PUBLISH_UNKNOWN', 'Read post_publication_status before taking any further action.');
     }
-    if (input.releaseKey || input.pieceId) {
+    if (input.releaseKey || input.pieceId || input.campaignId) {
       let resultsSync: ResultsSyncService | undefined;
       try {
         resultsSync = ctx.service(ResultsSyncService);
@@ -832,6 +832,7 @@ export const postPublishReady = defineCapability({
           format: input.format,
           releaseKey: input.releaseKey ?? null,
           pieceId: input.pieceId ?? null,
+          campaignId: input.campaignId ?? null,
         });
       }
     }

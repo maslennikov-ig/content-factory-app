@@ -255,6 +255,23 @@ export const analyticsPosts = defineCapability({
       .max(200)
       .optional()
       .describe('Search by publication title, excerpt or tag'),
+    sortBy: z
+      .enum(['publishedAt', 'ratioToMedian', 'views', 'engagements', 'clicks'])
+      .optional()
+      .describe(
+        'Sort publications or releases by metric ("publishedAt" default, "ratioToMedian" for top hits, "views", "engagements", or "clicks")'
+      ),
+    sortDir: z
+      .enum(['asc', 'desc'])
+      .optional()
+      .describe('Sort direction ("desc" default, or "asc")'),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .max(5000)
+      .optional()
+      .describe('Pagination offset (default 0)'),
     limit: z
       .number()
       .int()
@@ -273,6 +290,7 @@ export const analyticsPosts = defineCapability({
     const mode = input.mode ?? 'posts';
     const days = input.days ?? 30;
     const limit = input.limit ?? 20;
+    const offset = input.offset ?? 0;
     const query = {
       days,
       ...(input.channelId ? { integrationId: input.channelId } : {}),
@@ -281,6 +299,9 @@ export const analyticsPosts = defineCapability({
       ...(input.tag ? { tag: input.tag } : {}),
       ...(input.verdict ? { verdict: input.verdict } : {}),
       ...(input.search ? { search: input.search } : {}),
+      ...(input.sortBy ? { sortBy: input.sortBy } : {}),
+      ...(input.sortDir ? { sortDir: input.sortDir } : {}),
+      offset,
       limit,
     };
     const dashboard = ctx.service(ResultsDashboardService);
@@ -289,7 +310,8 @@ export const analyticsPosts = defineCapability({
       return {
         mode: 'releases' as const,
         days,
-        releases: result.releases.slice(0, limit),
+        total: result.total,
+        releases: result.releases,
         suggestions: result.suggestions,
       };
     }
@@ -297,6 +319,7 @@ export const analyticsPosts = defineCapability({
     return {
       mode: 'posts' as const,
       days,
+      total: result.total,
       posts: result.posts,
       facets: result.facets,
     };

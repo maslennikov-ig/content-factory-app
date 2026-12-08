@@ -89,6 +89,7 @@ export interface YoutubeSdkPort {
   >;
   getPerVideoAnalytics?(params: {
     accessToken: string;
+    internalId?: string;
     videoIds: string[];
   }): Promise<
     Map<
@@ -181,6 +182,24 @@ function checkHttpStatus(provider: string, response: Response, body?: any): void
   }
 }
 
+function isYoutubeQuotaError(err: any): boolean {
+  const status = Number(err?.code ?? err?.response?.status);
+  if (status !== 403) return false;
+  const reasons: string[] = (
+    err?.errors ??
+    err?.response?.data?.error?.errors ??
+    []
+  ).map((e: any) => String(e?.reason || '').toLowerCase());
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    reasons.some((r) =>
+      ['quotaexceeded', 'ratelimitexceeded', 'userratelimitexceeded', 'dailylimitexceeded'].includes(r)
+    ) ||
+    msg.includes('quota') ||
+    msg.includes('rate limit')
+  );
+}
+
 async function defaultYoutubeSdkPort(): Promise<YoutubeSdkPort> {
   const { google } = await loadGoogleApis();
   const makeClient = (accessToken: string) => {
@@ -193,13 +212,16 @@ async function defaultYoutubeSdkPort(): Promise<YoutubeSdkPort> {
   };
 
   return {
-    async listChannelUploads({ accessToken, limit }) {
+    async listChannelUploads({ accessToken, internalId, limit }) {
       const auth = makeClient(accessToken);
       const yt = google.youtube({ version: 'v3', auth });
       try {
+        const cleanInternal = typeof internalId === 'string' ? internalId.trim() : '';
         const ch = await yt.channels.list({
           part: ['contentDetails'],
-          mine: true,
+          ...(cleanInternal.startsWith('UC')
+            ? { id: [cleanInternal] }
+            : { mine: true }),
         });
         const uploadsId =
           ch.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
@@ -230,7 +252,9 @@ async function defaultYoutubeSdkPort(): Promise<YoutubeSdkPort> {
       } catch (err: any) {
         const status = Number(err?.code ?? err?.response?.status);
         if (status === 401) throw new ProviderSyncAuthError('youtube');
-        if (status === 429) throw new ProviderSyncRateLimitError('youtube', 300);
+        if (status === 429 || isYoutubeQuotaError(err)) {
+          throw new ProviderSyncRateLimitError('youtube', 900);
+        }
         throw err;
       }
     },
@@ -282,12 +306,14 @@ async function defaultYoutubeSdkPort(): Promise<YoutubeSdkPort> {
       } catch (err: any) {
         const status = Number(err?.code ?? err?.response?.status);
         if (status === 401) throw new ProviderSyncAuthError('youtube');
-        if (status === 429) throw new ProviderSyncRateLimitError('youtube', 300);
+        if (status === 429 || isYoutubeQuotaError(err)) {
+          throw new ProviderSyncRateLimitError('youtube', 900);
+        }
         throw err;
       }
     },
 
-    async getPerVideoAnalytics({ accessToken, videoIds }) {
+    async getPerVideoAnalytics({ accessToken, internalId, videoIds }) {
       const map = new Map<
         string,
         {
@@ -303,10 +329,14 @@ async function defaultYoutubeSdkPort(): Promise<YoutubeSdkPort> {
         const yta = google.youtubeAnalytics({ version: 'v2', auth });
         const endDate = new Date().toISOString().slice(0, 10);
         const startDate = '2020-01-01';
+        const cleanInternal = typeof internalId === 'string' ? internalId.trim() : '';
+        const channelTarget = cleanInternal.startsWith('UC')
+          ? `channel==${cleanInternal}`
+          : 'channel==MINE';
         for (let i = 0; i < videoIds.length; i += 40) {
           const chunk = videoIds.slice(i, i + 40);
           const res = await yta.reports.query({
-            ids: 'channel==MINE',
+            ids: channelTarget,
             startDate,
             endDate,
             dimensions: 'video',
@@ -347,16 +377,33 @@ export interface ProviderPostSyncAdaptersDeps {
 }
 
 export class ProviderPostSyncAdapters {
-  private readonly fetchFn: typeof fetch;
+  private readonly rawFetch: typeof fetch;
   private readonly telegramReader: TelegramPublicReader;
+  private readonly recentTelegramPreviewCache = new Map<
+    string,
+    { at: number; viewsByMsgId: Map<string, number | null> }
+  >();
 
   constructor(private readonly deps: ProviderPostSyncAdaptersDeps = {}) {
-    this.fetchFn = deps.fetchFn ?? fetch;
+    this.rawFetch = deps.fetchFn ?? fetch;
     this.telegramReader = new TelegramPublicReader({
-      fetchFn: this.fetchFn,
+      fetchFn: this.rawFetch,
       redis: deps.redis ?? null,
     });
   }
+
+  private readonly fetchFn = (
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Promise<Response> => {
+    if (this.deps.fetchFn) {
+      return this.rawFetch(input, init);
+    }
+    return this.rawFetch(input, {
+      ...init,
+      signal: init?.signal ?? AbortSignal.timeout(12_000),
+    });
+  };
 
   private async youtube(): Promise<YoutubeSdkPort> {
     return this.deps.youtubeSdk ?? defaultYoutubeSdkPort();
@@ -481,6 +528,7 @@ export class ProviderPostSyncAdapters {
     const perVideoAnalytics = sdk.getPerVideoAnalytics
       ? await sdk.getPerVideoAnalytics({
           accessToken: ctx.accessToken,
+          internalId: ctx.internalId,
           videoIds,
         })
       : new Map();
@@ -532,6 +580,7 @@ export class ProviderPostSyncAdapters {
     const perVideo = sdk.getPerVideoAnalytics
       ? await sdk.getPerVideoAnalytics({
           accessToken: ctx.accessToken,
+          internalId: ctx.internalId,
           videoIds,
         })
       : new Map();
@@ -573,17 +622,31 @@ export class ProviderPostSyncAdapters {
     mediaId: string,
     fallbackLikes: number | null = null,
     fallbackComments: number | null = null
-  ): Promise<RawPostMetricsReading> {
+  ): Promise<RawPostMetricsReading | null> {
     const metrics = emptyRawPostMetrics();
     metrics.likes = fallbackLikes;
     metrics.comments = fallbackComments;
     const response = await this.fetchFn(
       `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,reach,saved,likes,comments,shares&access_token=${encodeURIComponent(accessToken)}`
     );
-    const body: any = await response.json().catch(() => ({}));
-    if (response.status === 401 || response.status === 429 || body?.error?.code === 190) {
-      checkHttpStatus('instagram', response, body);
+    let body: any = await response.json().catch(() => ({}));
+    // Always enforce auth (190/401) and Meta rate-limit (4/17/32/429) checks before reading data.
+    checkHttpStatus('instagram', response, body);
+
+    if (response.status === 400 && body?.error?.code === 100) {
+      // Stories or certain legacy media types reject `shares` / `saved`; retry core `views,reach`.
+      const retryResp = await this.fetchFn(
+        `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,reach&access_token=${encodeURIComponent(accessToken)}`
+      );
+      body = await retryResp.json().catch(() => ({}));
+      checkHttpStatus('instagram', retryResp, body);
+      if (!retryResp.ok) {
+        return fallbackLikes !== null || fallbackComments !== null ? metrics : null;
+      }
+    } else if (!response.ok) {
+      return fallbackLikes !== null || fallbackComments !== null ? metrics : null;
     }
+
     for (const entry of body?.data ?? []) {
       const val = finiteIntOrNull(
         entry?.values?.[0]?.value ?? entry?.total_value?.value
@@ -629,13 +692,14 @@ export class ProviderPostSyncAdapters {
       if (!item?.id) continue;
       const likes = finiteIntOrNull(item.like_count);
       const comments = finiteIntOrNull(item.comments_count);
-      const metrics = await this.fetchSingleInstagramInsights(
-        host,
-        accessToken,
-        String(item.id),
-        likes,
-        comments
-      );
+      const metrics =
+        (await this.fetchSingleInstagramInsights(
+          host,
+          accessToken,
+          String(item.id),
+          likes,
+          comments
+        )) ?? emptyRawPostMetrics();
       const publishedAt = item.timestamp ? new Date(item.timestamp) : new Date();
       results.push({
         externalPostId: String(item.id),
@@ -661,10 +725,10 @@ export class ProviderPostSyncAdapters {
     const [accessToken] = ctx.accessToken.split('___');
     const out = new Map<string, RawPostMetricsReading>();
     for (const id of mediaIds) {
-      out.set(
-        id,
-        await this.fetchSingleInstagramInsights(host, accessToken, id)
-      );
+      const m = await this.fetchSingleInstagramInsights(host, accessToken, id);
+      if (m) {
+        out.set(id, m);
+      }
     }
     return out;
   }
@@ -739,7 +803,11 @@ export class ProviderPostSyncAdapters {
     accessToken: string,
     rawId: string
   ): Promise<string | null> {
-    if (!rawId.includes('v_pub_url')) return rawId;
+    if (rawId.startsWith('v_inbox_')) {
+      // Unpublished TikTok inbox uploads do not yet have a public numeric video_id.
+      return null;
+    }
+    if (!rawId.includes('~')) return rawId;
     const response = await this.fetchFn(
       'https://open.tiktokapis.com/v2/post/publish/status/fetch/',
       {
@@ -814,12 +882,13 @@ export class ProviderPostSyncAdapters {
   private async fetchSingleThreadInsights(
     accessToken: string,
     postId: string
-  ): Promise<RawPostMetricsReading> {
+  ): Promise<RawPostMetricsReading | null> {
     const response = await this.fetchFn(
       `https://graph.threads.net/v1.0/${encodeURIComponent(postId)}/insights?metric=views,likes,replies,reposts,quotes&access_token=${encodeURIComponent(accessToken)}`
     );
     const body: any = await response.json().catch(() => ({}));
     checkHttpStatus('threads', response, body);
+    if (!response.ok) return null;
     const m = emptyRawPostMetrics();
     let reposts: number | null = null;
     let quotes: number | null = null;
@@ -865,10 +934,11 @@ export class ProviderPostSyncAdapters {
     const results: ProviderImportedPost[] = [];
     for (const item of items) {
       if (!item?.id) continue;
-      const metrics = await this.fetchSingleThreadInsights(
-        ctx.accessToken,
-        String(item.id)
-      );
+      const metrics =
+        (await this.fetchSingleThreadInsights(
+          ctx.accessToken,
+          String(item.id)
+        )) ?? emptyRawPostMetrics();
       const publishedAt = item.timestamp ? new Date(item.timestamp) : new Date();
       const mediaType = String(item.media_type || '').toUpperCase();
       const format: ResultsFormat =
@@ -896,7 +966,8 @@ export class ProviderPostSyncAdapters {
   ): Promise<Map<string, RawPostMetricsReading>> {
     const out = new Map<string, RawPostMetricsReading>();
     for (const id of postIds) {
-      out.set(id, await this.fetchSingleThreadInsights(ctx.accessToken, id));
+      const m = await this.fetchSingleThreadInsights(ctx.accessToken, id);
+      if (m) out.set(id, m);
     }
     return out;
   }
@@ -922,6 +993,16 @@ export class ProviderPostSyncAdapters {
       username,
       limit
     );
+    if (!publicRead.reason && publicRead.posts.length) {
+      const previewMap = new Map<string, number | null>();
+      for (const p of publicRead.posts) {
+        previewMap.set(p.externalPostId, p.views);
+      }
+      this.recentTelegramPreviewCache.set(username.toLowerCase(), {
+        at: Date.now(),
+        viewsByMsgId: previewMap,
+      });
+    }
     if (!publicRead.posts.length) return [];
 
     const botMetricsMap = new Map<
@@ -987,13 +1068,25 @@ export class ProviderPostSyncAdapters {
 
     const publicViewsMap = new Map<string, number | null>();
     if (username) {
-      const preview = await this.telegramReader.readRecentChannelPosts(
-        username,
-        50
-      );
-      if (!preview.reason) {
-        for (const p of preview.posts) {
-          publicViewsMap.set(p.externalPostId, p.views);
+      const cacheKey = username.toLowerCase();
+      const cached = this.recentTelegramPreviewCache.get(cacheKey);
+      if (cached && Date.now() - cached.at <= 30_000) {
+        for (const [k, v] of cached.viewsByMsgId.entries()) {
+          publicViewsMap.set(k, v);
+        }
+      } else {
+        const preview = await this.telegramReader.readRecentChannelPosts(
+          username,
+          50
+        );
+        if (!preview.reason) {
+          for (const p of preview.posts) {
+            publicViewsMap.set(p.externalPostId, p.views);
+          }
+          this.recentTelegramPreviewCache.set(cacheKey, {
+            at: Date.now(),
+            viewsByMsgId: new Map(publicViewsMap),
+          });
         }
       }
       let embedLookups = 0;
@@ -1081,7 +1174,7 @@ export class ProviderPostSyncAdapters {
     const items: any[] = Array.isArray(body?.response?.items)
       ? body.response.items
       : [];
-    return items
+    const wallImported: ProviderImportedPost[] = items
       .filter((item) => item?.id !== undefined)
       .map((item) => {
         const postId = String(item.id);
@@ -1099,6 +1192,71 @@ export class ProviderPostSyncAdapters {
           metrics: this.extractVkMetrics(item),
         };
       });
+
+    // Also import standalone VK Videos & VK Clips (`video.get`) when token carries video scope
+    try {
+      const vidResp = await this.fetchFn(
+        `https://api.vk.ru/method/video.get?owner_id=${encodeURIComponent(ownerId)}&count=${Math.min(20, limit)}&v=5.251&access_token=${encodeURIComponent(ctx.accessToken)}`
+      );
+      const vidBody: any = await vidResp.json().catch(() => ({}));
+      if (vidBody?.error?.error_code === 5) {
+        checkHttpStatus('vk', vidResp, vidBody);
+      }
+      const wallVideoIds = new Set<string>();
+      for (const item of items) {
+        for (const att of item?.attachments ?? []) {
+          if (att?.type === 'video' && att.video?.id !== undefined) {
+            wallVideoIds.add(`video${att.video.owner_id ?? ownerId}_${att.video.id}`);
+          }
+        }
+      }
+      const vidItems: any[] = Array.isArray(vidBody?.response?.items)
+        ? vidBody.response.items
+        : [];
+      for (const v of vidItems) {
+        if (v?.id === undefined) continue;
+        const vidKey = `video${v.owner_id ?? ownerId}_${v.id}`;
+        if (wallVideoIds.has(vidKey)) continue;
+        const m = emptyRawPostMetrics();
+        m.views = finiteIntOrNull(v.views);
+        m.likes = finiteIntOrNull(v.likes?.count);
+        m.comments = finiteIntOrNull(v.comments);
+        m.shares = finiteIntOrNull(v.reposts?.count);
+        const isClip =
+          v.type === 'short_video' ||
+          (typeof v.duration === 'number' &&
+            v.duration > 0 &&
+            v.duration <= 180 &&
+            Number(v.height) > Number(v.width));
+        const ts = Number(v.date);
+        const publishedAt =
+          Number.isFinite(ts) && ts > 0 ? new Date(ts * 1_000) : new Date();
+        const title = typeof v.title === 'string' && v.title.trim() ? v.title.trim() : null;
+        const desc = typeof v.description === 'string' ? v.description : null;
+        wallImported.push({
+          externalPostId: vidKey,
+          format: isClip ? 'short_video' : 'long_video',
+          title: firstLineTitle(title || desc),
+          excerpt: truncateExcerpt(desc || title),
+          externalUrl: isClip
+            ? `https://vk.com/clip${v.owner_id ?? ownerId}_${v.id}`
+            : `https://vk.com/${vidKey}`,
+          publishedAt,
+          metrics: m,
+        });
+      }
+    } catch (err) {
+      if (
+        err instanceof ProviderSyncAuthError ||
+        err instanceof ProviderSyncRateLimitError
+      ) {
+        throw err;
+      }
+    }
+
+    return wallImported
+      .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
+      .slice(0, limit);
   }
 
   private async fetchVkMetrics(
@@ -1107,8 +1265,10 @@ export class ProviderPostSyncAdapters {
   ): Promise<Map<string, RawPostMetricsReading>> {
     const ownerId = String(ctx.internalId).trim();
     const out = new Map<string, RawPostMetricsReading>();
-    for (let i = 0; i < postIds.length; i += 50) {
-      const chunk = postIds.slice(i, i + 50);
+    const wallIds = postIds.filter((id) => !id.startsWith('video'));
+    const videoKeys = postIds.filter((id) => id.startsWith('video'));
+    for (let i = 0; i < wallIds.length; i += 50) {
+      const chunk = wallIds.slice(i, i + 50);
       const qualified = chunk
         .map((id) => (id.includes('_') ? id : `${ownerId}_${id}`))
         .join(',');
@@ -1129,6 +1289,37 @@ export class ProviderPostSyncAdapters {
         const reading = this.extractVkMetrics(item);
         if (chunk.includes(plainId)) out.set(plainId, reading);
         if (chunk.includes(fullId)) out.set(fullId, reading);
+      }
+    }
+    if (videoKeys.length > 0) {
+      const videosParam = videoKeys
+        .map((k) => k.replace(/^video/, ''))
+        .join(',');
+      try {
+        const vidResp = await this.fetchFn(
+          `https://api.vk.ru/method/video.get?videos=${encodeURIComponent(videosParam)}&v=5.251&access_token=${encodeURIComponent(ctx.accessToken)}`
+        );
+        const vidBody: any = await vidResp.json().catch(() => ({}));
+        if (vidBody?.error?.error_code === 5) {
+          checkHttpStatus('vk', vidResp, vidBody);
+        }
+        for (const v of vidBody?.response?.items ?? []) {
+          if (v?.id === undefined) continue;
+          const key = `video${v.owner_id ?? ownerId}_${v.id}`;
+          const m = emptyRawPostMetrics();
+          m.views = finiteIntOrNull(v.views);
+          m.likes = finiteIntOrNull(v.likes?.count);
+          m.comments = finiteIntOrNull(v.comments);
+          m.shares = finiteIntOrNull(v.reposts?.count);
+          out.set(key, m);
+        }
+      } catch (err) {
+        if (
+          err instanceof ProviderSyncAuthError ||
+          err instanceof ProviderSyncRateLimitError
+        ) {
+          throw err;
+        }
       }
     }
     return out;
@@ -1207,13 +1398,19 @@ export class ProviderPostSyncAdapters {
   ): Promise<Map<string, RawPostMetricsReading>> {
     const out = new Map<string, RawPostMetricsReading>();
     const orgUrn = `urn:li:organization:${ctx.internalId}`;
-    const sharesParam = postUrns
-      .filter((u) => u.includes('share') || u.includes('ugcPost'))
-      .map((u) => encodeURIComponent(u))
-      .join(',');
+    const shareUrns = postUrns
+      .filter((u) => u.includes(':share:'))
+      .map((u) => encodeURIComponent(u));
+    const ugcUrns = postUrns
+      .filter((u) => u.includes(':ugcPost:') || u.includes(':post:'))
+      .map((u) => encodeURIComponent(u));
 
-    if (sharesParam) {
-      const url = `https://api.linkedin.com/v2/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}&shares=List(${sharesParam})`;
+    const queryParts: string[] = [];
+    if (shareUrns.length) queryParts.push(`shares=List(${shareUrns.join(',')})`);
+    if (ugcUrns.length) queryParts.push(`ugcPosts=List(${ugcUrns.join(',')})`);
+
+    if (queryParts.length) {
+      const url = `https://api.linkedin.com/v2/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}&${queryParts.join('&')}`;
       const response = await this.fetchFn(url, {
         headers: {
           Authorization: `Bearer ${ctx.accessToken}`,

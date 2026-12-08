@@ -585,7 +585,7 @@ const resultsCopyEn: ResultsCopy = {
     tagsTitle: 'By workspace custom tags',
     tagsEmpty:
       'Tag posts or content pieces to compare your own topics without hardcoded rubrics.',
-    postsShort: (count) => `${count} posts`,
+    postsShort: (count) => `${count} ${count === 1 ? 'post' : 'posts'}`,
     medianShort: 'Median',
     aboveNormShort: 'Above norm',
     evergreenTitle: 'Republish candidates (60–90+ days)',

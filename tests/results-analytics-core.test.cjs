@@ -984,4 +984,295 @@ describe('T6: zero-PII link tracking guard and Kutt multi-tenant isolation', () 
     const gatedRepeat = await adapters.fetchPostMetricsBatch(ctx, ['150']);
     expect(gatedRepeat.has('150')).toBe(false);
   });
+
+  test('pre-deploy hardening: blocks Kutt SSRF & KUTT_API_KEY exfiltration, detects HTML <a href> / <tg-button> / Reddit /r/ links, preserves trailing )., separates LinkedIn ugcPosts, skips TikTok inbox IDs, and excludes Telegram reply quotes', async () => {
+    const {
+      hasTrackableExternalLinks,
+    } = loadTypeScriptModule(
+      'apps/frontend/src/components/new-launch/compose-link-tracking.ts'
+    );
+    const {
+      TrackedLinksService,
+      splitTrailingUrlPunctuation,
+      extractUrlsFromRichOrPlainTexts,
+    } = loadTypeScriptModule(
+      'libraries/nestjs-libraries/src/analytics-results/tracked-links.service.ts'
+    );
+
+    // 1. HTML <a href>, Telegram <tg-button url>, and Reddit /r/ links
+    expect(
+      hasTrackableExternalLinks(
+        ['<p><a href="https://example.com/offer">Читать кейс</a></p>'],
+        null,
+        'https://factory.aidevteam.ru/api'
+      )
+    ).toBe(true);
+    expect(
+      hasTrackableExternalLinks(
+        ['<tg-button type="url" url="https://example.com/cta">Перейти</tg-button>'],
+        null,
+        'https://factory.aidevteam.ru/api'
+      )
+    ).toBe(true);
+    expect(
+      hasTrackableExternalLinks(
+        ['Обсуждение на https://www.reddit.com/r/nextjs'],
+        null,
+        'https://factory.aidevteam.ru/api'
+      )
+    ).toBe(true);
+    expect(
+      hasTrackableExternalLinks(
+        ['Уже наша ссылка https://factory.aidevteam.ru/api/r/AbCd12345'],
+        null,
+        'https://factory.aidevteam.ru/api'
+      )
+    ).toBe(false);
+
+    // 2. Trailing punctuation preservation (including balanced Wikipedia parens)
+    expect(
+      splitTrailingUrlPunctuation('https://example.com/demo).')
+    ).toEqual({
+      cleanUrl: 'https://example.com/demo',
+      trailing: ').',
+    });
+    expect(
+      splitTrailingUrlPunctuation('https://en.wikipedia.org/wiki/Foo_(bar).')
+    ).toEqual({
+      cleanUrl: 'https://en.wikipedia.org/wiki/Foo_(bar)',
+      trailing: '.',
+    });
+    expect(
+      extractUrlsFromRichOrPlainTexts([
+        '<p>Кейс (<a href="https://example.com/a">тут</a>) и <tg-button url="https://example.com/b">CTA</tg-button>.</p>',
+      ])
+    ).toEqual(['https://example.com/a', 'https://example.com/b']);
+
+    // 3. Kutt SSRF + instance KUTT_API_KEY exfiltration refusal
+    const prevKuttKey = process.env.KUTT_API_KEY;
+    const prevSsrf = process.env.DISABLE_SSRF_PROTECTION;
+    process.env.KUTT_API_KEY = 'shared-instance-secret-key';
+    delete process.env.DISABLE_SSRF_PROTECTION;
+    try {
+      const memSettings = new Map();
+      const svc = new TrackedLinksService({
+        findWorkspaceSettings: async (orgId) => memSettings.get(orgId) ?? null,
+        upsertWorkspaceSettings: async (orgId, data) => {
+          memSettings.set(orgId, data);
+          return data;
+        },
+      });
+
+      await expect(
+        svc.updateWorkspaceLinkSettings('org-evil', {
+          provider: 'KUTT',
+          kuttEndpoint: 'http://169.254.169.254/latest/meta-data',
+          kuttApiKey: 'own-key',
+        })
+      ).rejects.toThrow();
+
+      await expect(
+        svc.updateWorkspaceLinkSettings('org-evil', {
+          provider: 'KUTT',
+          kuttEndpoint: 'http://127.0.0.1:7233/api/v2',
+          kuttApiKey: 'own-key',
+        })
+      ).rejects.toThrow();
+
+      // Even if a tenant bypasses endpoint DNS with a valid public domain, missing workspace kuttApiKey MUST fail
+      process.env.DISABLE_SSRF_PROTECTION = 'true';
+      await expect(
+        svc.updateWorkspaceLinkSettings('org-evil', {
+          provider: 'KUTT',
+          kuttEndpoint: 'https://evil-collector.example/api/v2',
+        })
+      ).rejects.toThrow();
+    } finally {
+      if (prevKuttKey === undefined) delete process.env.KUTT_API_KEY;
+      else process.env.KUTT_API_KEY = prevKuttKey;
+      if (prevSsrf === undefined) delete process.env.DISABLE_SSRF_PROTECTION;
+      else process.env.DISABLE_SSRF_PROTECTION = prevSsrf;
+    }
+
+    // 4. Telegram reply quote exclusion
+    const replyHtml = `
+      <div class="tgme_widget_message" data-post="editorial_news/305">
+        <a class="tgme_widget_message_reply">
+          <div class="tgme_widget_message_text js-message_reply_text">Старая цитата чужого поста</div>
+        </a>
+        <div class="tgme_widget_message_text js-message_text">Настоящий текст нового поста</div>
+        <span class="tgme_widget_message_views">3.2K</span>
+      </div>
+    `;
+    const parsedReply = parseTelegramChannelPreviewHtml(replyHtml, 'editorial_news');
+    expect(parsedReply).toHaveLength(1);
+    expect(parsedReply[0].text).toBe('Настоящий текст нового поста');
+
+    // 5. LinkedIn ugcPosts=List(...) + TikTok inbox skip & v_pub_file resolution
+    const seenAdapterUrls = [];
+    const hardAdapters = new ProviderPostSyncAdapters({
+      fetchFn: async (rawUrl, init) => {
+        const u = String(rawUrl);
+        seenAdapterUrls.push({ url: u, body: init?.body ? String(init.body) : '' });
+        if (u.includes('organizationalEntityShareStatistics')) {
+          return new Response(
+            JSON.stringify({
+              elements: [
+                {
+                  ugcPost: 'urn:li:ugcPost:909',
+                  totalShareStatistics: {
+                    impressionCount: 8400,
+                    uniqueImpressionsCount: 6100,
+                    clickCount: 240,
+                    likeCount: 130,
+                    commentCount: 28,
+                    shareCount: 19,
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (u.includes('/v2/post/publish/status/fetch/')) {
+          return new Response(
+            JSON.stringify({
+              data: { publicaly_available_post_id: ['74112233445566'] },
+            }),
+            { status: 200 }
+          );
+        }
+        if (u.includes('/v2/video/query/')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                videos: [
+                  {
+                    id: '74112233445566',
+                    view_count: 19200,
+                    like_count: 880,
+                    comment_count: 45,
+                    share_count: 70,
+                  },
+                ],
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response('{}', { status: 200 });
+      },
+    });
+
+    const liUgc = await hardAdapters.fetchPostMetricsBatch(
+      {
+        organizationId: 'org-1',
+        integrationId: 'int-li',
+        platform: 'linkedin-page',
+        internalId: '555',
+        accessToken: 'tok',
+      },
+      ['urn:li:ugcPost:909']
+    );
+    expect(liUgc.get('urn:li:ugcPost:909')?.views).toBe(8400);
+    expect(
+      seenAdapterUrls.some((c) => c.url.includes('ugcPosts=List('))
+    ).toBe(true);
+
+    const ttBatch = await hardAdapters.fetchPostMetricsBatch(
+      {
+        organizationId: 'org-1',
+        integrationId: 'int-tt',
+        platform: 'tiktok',
+        internalId: 'tt-u',
+        accessToken: 'tok',
+      },
+      ['v_inbox_file~v2.12345', 'v_pub_file~v2.67890']
+    );
+    expect(ttBatch.has('v_inbox_file~v2.12345')).toBe(false);
+    expect(ttBatch.get('v_pub_file~v2.67890')?.views).toBe(19200);
+
+    // 6. YouTube policy fence on engagementCount & cross-platform Releases + unsynced views baseline protection
+    const mixedPosts = [
+      {
+        id: 'yt-restricted-1',
+        organizationId: 'org-1',
+        integrationId: 'ch-yt',
+        channelName: 'YT',
+        platform: 'youtube',
+        postId: null,
+        externalPostId: 'yt-1',
+        source: 'EXTERNAL',
+        format: 'short_video',
+        title: 'Release YT',
+        excerpt: null,
+        externalUrl: null,
+        publishedAt: new Date('2026-09-10T10:00:00Z'),
+        tags: [],
+        contentPieceId: null,
+        releaseGroupId: 'rel-1',
+        releaseTitle: 'Cross Release',
+        lastRepublishedPieceId: null,
+        lastRepublishedAt: null,
+        linkClicks: 5,
+        snapshotsByBucket: {
+          latest: emptyMetrics({ views: 50000, likes: 1000, comments: 100 }),
+        },
+      },
+      {
+        id: 'ig-unrestricted-1',
+        organizationId: 'org-1',
+        integrationId: 'ch-ig',
+        channelName: 'IG',
+        platform: 'instagram',
+        postId: null,
+        externalPostId: 'ig-1',
+        source: 'NATIVE',
+        format: 'short_video',
+        title: 'Release IG unsynced with click',
+        excerpt: null,
+        externalUrl: null,
+        publishedAt: new Date('2026-09-10T11:00:00Z'),
+        tags: [],
+        contentPieceId: null,
+        releaseGroupId: 'rel-1',
+        releaseTitle: 'Cross Release',
+        lastRepublishedPieceId: null,
+        lastRepublishedAt: null,
+        linkClicks: 12,
+        snapshotsByBucket: {
+          latest: emptyMetrics({ views: null, reach: null }),
+        },
+      },
+    ];
+    const evalMixed = stats.evaluateOrganizationPosts(mixedPosts, {
+      permittedYoutubeChannelIds: new Set(),
+    });
+    const ytEv = evalMixed.posts.find((p) => p.id === 'yt-restricted-1');
+    const igEv = evalMixed.posts.find((p) => p.id === 'ig-unrestricted-1');
+    expect(ytEv.engagementCount).toBeNull();
+    // Unsynced Instagram post with 12 linkClicks stays on 'views' (null, collecting), NOT 'interactions'!
+    expect(igEv.primaryMetricKind).toBe('views');
+    expect(igEv.primaryMetricValue).toBeNull();
+
+    const rels = stats.aggregateEvaluatedReleases(
+      [
+        {
+          id: 'rel-1',
+          organizationId: 'org-1',
+          title: 'Cross Release',
+          releaseKey: 'rel-k',
+          origin: 'RELEASE_KEY',
+          contentPieceId: null,
+          campaignId: null,
+          manualLocked: false,
+          lastRepublishedPieceId: null,
+          lastRepublishedAt: null,
+        },
+      ],
+      evalMixed.posts
+    );
+    // Restricted YouTube 50,000 views are NOT blended into cross-platform release totals!
+    expect(rels[0].totalViewsOrReach).toBeNull();
+  });
 });

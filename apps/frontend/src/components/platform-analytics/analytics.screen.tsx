@@ -4,12 +4,15 @@ import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
+import { useUser } from '@contentfactory/frontend/components/layout/user.context';
+import { isOrganizationEditor } from '@contentfactory/nestjs-libraries/user/organization.roles';
+import { useToaster } from '@contentfactory/react/toaster/toaster';
 import { useInterfaceLanguage } from '@contentfactory/react/translation/use-interface-language';
 import {
   ResultsDashboardView,
   resolveResultsSurfaceState,
 } from './results.dashboard.view';
-import { resolveResultsLocale } from './results.copy';
+import { resolveResultsLocale, resultsCopyFor } from './results.copy';
 import type { EvergreenWindowMode } from './results.insights';
 import type { ResultsInspectorSelection } from './results.inspector';
 import type {
@@ -52,8 +55,12 @@ interface ReleasesApiResponse {
 export const AnalyticsScreen = () => {
   const fetch = useFetch();
   const router = useRouter();
+  const user = useUser();
+  const toaster = useToaster();
+  const canEdit = isOrganizationEditor(user?.role);
   const language = useInterfaceLanguage();
   const locale = resolveResultsLocale(language);
+  const copy = useMemo(() => resultsCopyFor(locale), [locale]);
 
   const [days, setDays] = useState<7 | 30 | 90>(30);
   const [mode, setMode] = useState<ResultsTableMode>('posts');
@@ -61,7 +68,7 @@ export const AnalyticsScreen = () => {
     useState<ResultsTableFiltersState>(INITIAL_FILTERS);
   const [evergreenWindow, setEvergreenWindow] =
     useState<EvergreenWindowMode>('60_90');
-  const [selection, setSelection] =
+  const [rawSelection, setRawSelection] =
     useState<ResultsInspectorSelection | null>(null);
 
   const [syncingChannelId, setSyncingChannelId] = useState<string | null>(null);
@@ -116,6 +123,20 @@ export const AnalyticsScreen = () => {
     fetchJson
   );
 
+  const hasTableFilter = Boolean(
+    filters.integrationId ||
+      filters.platform ||
+      filters.format ||
+      filters.tag ||
+      filters.verdict ||
+      filters.search.trim()
+  );
+
+  const unfilteredPostsSwr = useSWR<PostsApiResponse>(
+    hasTableFilter ? `/analytics/posts?days=${days}&limit=100` : null,
+    fetchJson
+  );
+
   const releasesSwr = useSWR<ReleasesApiResponse>(
     `/analytics/releases?${postsQueryString}`,
     fetchJson
@@ -126,28 +147,68 @@ export const AnalyticsScreen = () => {
     fetchJson
   );
 
+  const allWindowPosts =
+    unfilteredPostsSwr.data?.posts ?? postsSwr.data?.posts ?? [];
+
+  const selection = useMemo<ResultsInspectorSelection | null>(() => {
+    if (!rawSelection) return null;
+    if (rawSelection.kind === 'post') {
+      const fresh =
+        postsSwr.data?.posts.find((p) => p.id === rawSelection.post.id) ??
+        allWindowPosts.find((p) => p.id === rawSelection.post.id) ??
+        rawSelection.post;
+      return { kind: 'post', post: fresh };
+    }
+    const freshRelease =
+      releasesSwr.data?.releases.find(
+        (r) => r.id === rawSelection.release.id
+      ) ?? rawSelection.release;
+    return { kind: 'release', release: freshRelease };
+  }, [
+    allWindowPosts,
+    postsSwr.data?.posts,
+    rawSelection,
+    releasesSwr.data?.releases,
+  ]);
+
   const revalidateAll = useCallback(async () => {
     await Promise.all([
       overviewSwr.mutate(),
       postsSwr.mutate(),
+      unfilteredPostsSwr.mutate(),
       releasesSwr.mutate(),
       insightsSwr.mutate(),
     ]);
-  }, [overviewSwr, postsSwr, releasesSwr, insightsSwr]);
+  }, [
+    insightsSwr,
+    overviewSwr,
+    postsSwr,
+    releasesSwr,
+    unfilteredPostsSwr,
+  ]);
 
   const handleSyncChannel = useCallback(
     async (channelId: string) => {
       setSyncingChannelId(channelId);
       try {
-        await fetch(`/analytics/channels/${encodeURIComponent(channelId)}/sync`, {
-          method: 'POST',
-        });
+        const response = await fetch(
+          `/analytics/channels/${encodeURIComponent(channelId)}/sync`,
+          {
+            method: 'POST',
+          }
+        );
+        if (!response.ok) {
+          toaster.show(copy.states.errorTitle, 'warning');
+          return;
+        }
         await revalidateAll();
+      } catch {
+        toaster.show(copy.states.errorTitle, 'warning');
       } finally {
         setSyncingChannelId(null);
       }
     },
-    [fetch, revalidateAll]
+    [copy.states.errorTitle, fetch, revalidateAll, toaster]
   );
 
   const handleCreatePiece = useCallback(
@@ -163,21 +224,25 @@ export const AnalyticsScreen = () => {
             language: locale,
           }),
         });
-        if (response.ok) {
-          const created = (await response.json()) as {
-            pieceId?: string;
-            path?: string;
-          };
-          await revalidateAll();
-          if (created.path) {
-            router.push(created.path);
-          }
+        if (!response.ok) {
+          toaster.show(copy.states.errorTitle, 'warning');
+          return;
         }
+        const created = (await response.json()) as {
+          pieceId?: string;
+          path?: string;
+        };
+        await revalidateAll();
+        if (created.path) {
+          router.push(created.path);
+        }
+      } catch {
+        toaster.show(copy.states.errorTitle, 'warning');
       } finally {
         setCreatingPieceId(null);
       }
     },
-    [fetch, locale, revalidateAll, router]
+    [copy.states.errorTitle, fetch, locale, revalidateAll, router, toaster]
   );
 
   const handleMergePosts = useCallback(
@@ -188,35 +253,52 @@ export const AnalyticsScreen = () => {
     }) => {
       setMergingRelease(true);
       try {
-        await fetch('/analytics/releases/merge', {
+        const response = await fetch('/analytics/releases/merge', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(input),
         });
+        if (!response.ok) {
+          toaster.show(copy.states.errorTitle, 'warning');
+          return;
+        }
         await revalidateAll();
+      } catch {
+        toaster.show(copy.states.errorTitle, 'warning');
       } finally {
         setMergingRelease(false);
       }
     },
-    [fetch, revalidateAll]
+    [copy.states.errorTitle, fetch, revalidateAll, toaster]
   );
 
   const handleUnlinkPost = useCallback(
     async (trackedPostId: string) => {
       setUnlinkingPost(true);
       try {
-        await fetch('/analytics/releases/unlink', {
+        const response = await fetch('/analytics/releases/unlink', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ trackedPostId }),
         });
-        setSelection(null);
+        if (!response.ok) {
+          toaster.show(copy.states.errorTitle, 'warning');
+          return;
+        }
         await revalidateAll();
+        if (
+          rawSelection?.kind === 'release' &&
+          rawSelection.release.adaptations.length <= 1
+        ) {
+          setRawSelection(null);
+        }
+      } catch {
+        toaster.show(copy.states.errorTitle, 'warning');
       } finally {
         setUnlinkingPost(false);
       }
     },
-    [fetch, revalidateAll]
+    [copy.states.errorTitle, fetch, rawSelection, revalidateAll, toaster]
   );
 
   const isRestricted =
@@ -243,6 +325,7 @@ export const AnalyticsScreen = () => {
       onDaysChange={setDays}
       overview={overviewSwr.data ?? null}
       posts={postsSwr.data?.posts ?? []}
+      unfilteredPosts={allWindowPosts}
       releases={releasesSwr.data?.releases ?? []}
       mergeSuggestions={releasesSwr.data?.suggestions ?? []}
       insights={insightsSwr.data ?? null}
@@ -259,15 +342,15 @@ export const AnalyticsScreen = () => {
       evergreenWindow={evergreenWindow}
       onEvergreenWindowChange={setEvergreenWindow}
       selection={selection}
-      onSelectionChange={setSelection}
+      onSelectionChange={setRawSelection}
       syncingChannelId={syncingChannelId}
-      onSyncChannel={handleSyncChannel}
+      onSyncChannel={canEdit ? handleSyncChannel : undefined}
       creatingPieceId={creatingPieceId}
-      onCreatePiece={handleCreatePiece}
+      onCreatePiece={canEdit ? handleCreatePiece : undefined}
       mergingRelease={mergingRelease}
-      onMergePosts={handleMergePosts}
+      onMergePosts={canEdit ? handleMergePosts : undefined}
       unlinkingPost={unlinkingPost}
-      onUnlinkPost={handleUnlinkPost}
+      onUnlinkPost={canEdit ? handleUnlinkPost : undefined}
       onRetry={() => {
         void revalidateAll();
       }}

@@ -32,7 +32,10 @@ export function ResultsDailyTrendChart({
   emptyLabel: string;
   locale: 'ru' | 'en';
 }) {
-  if (!data.length) {
+  const hasAnySignal = data.some(
+    (d) => (d[metricKey] ?? 0) > 0 || d.postsPublished > 0
+  );
+  if (!data.length || !hasAnySignal) {
     return (
       <div className="flex h-[200px] items-center justify-center rounded-[8px] bg-cf-surface-subtle px-[16px] cf-body-sm text-cf-ink-muted">
         {emptyLabel}
@@ -40,10 +43,19 @@ export function ResultsDailyTrendChart({
     );
   }
 
-  const chartData = data.map((d) => ({
-    date: d.date.slice(5),
-    value: d[metricKey] ?? 0,
-  }));
+  const chartData = data.map((d) => {
+    const month = d.date.slice(5, 7);
+    const day = d.date.slice(8, 10);
+    return {
+      date:
+        month && day
+          ? locale === 'ru'
+            ? `${day}.${month}`
+            : `${month}-${day}`
+          : d.date.slice(5),
+      value: d[metricKey] ?? 0,
+    };
+  });
 
   return (
     <div
@@ -111,6 +123,7 @@ export function ResultsDailyTrendChart({
 export function ResultsTrajectorySparkline({
   trajectory,
   labels,
+  locale = 'ru',
 }: {
   trajectory: ResultsTrajectoryPoints;
   labels: {
@@ -120,6 +133,7 @@ export function ResultsTrajectorySparkline({
     d30: string;
     latest: string;
   };
+  locale?: 'ru' | 'en';
 }) {
   const rawPoints = [
     { step: labels.h24, value: trajectory.h24 },
@@ -132,7 +146,9 @@ export function ResultsTrajectorySparkline({
   if (rawPoints.length < 2) {
     return (
       <span className="cf-caption text-cf-ink-muted tabular-nums">
-        {rawPoints.length === 1 ? `${rawPoints[0].step}: ${rawPoints[0].value}` : '—'}
+        {rawPoints.length === 1
+          ? `${rawPoints[0].step}: ${formatMetricNumber(rawPoints[0].value, locale)}`
+          : '—'}
       </span>
     );
   }
@@ -164,6 +180,7 @@ export function ResultsTrajectorySparkline({
 export function ResultsInspectorCurveChart({
   trajectory,
   labels,
+  seriesLabel,
   locale,
 }: {
   trajectory: ResultsTrajectoryPoints;
@@ -174,6 +191,7 @@ export function ResultsInspectorCurveChart({
     d30: string;
     latest: string;
   };
+  seriesLabel?: string;
   locale: 'ru' | 'en';
 }) {
   const points = [
@@ -230,7 +248,10 @@ export function ResultsInspectorCurveChart({
               borderRadius: '8px',
               color: 'var(--cf-ink)',
             }}
-            formatter={(v: unknown) => [formatMetricNumber(Number(v), locale), '']}
+            formatter={(v: unknown) => [
+              formatMetricNumber(Number(v), locale),
+              seriesLabel ?? labels.latest,
+            ]}
           />
           <Line
             type="monotone"

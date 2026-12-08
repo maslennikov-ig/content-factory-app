@@ -16,18 +16,19 @@ import {
 } from './provider-post-sync.adapters';
 import {
   AnalyticsResultsRepository,
+  extractCampaignIdFromSettings,
   extractPieceIdFromSettings,
   extractReleaseKeyFromSettings,
   inferNativePostFormat,
 } from './results.repository';
 import { resolveAgeBucketsToWrite } from './results-statistics';
 import {
-  emptyRawPostMetrics,
   RESULTS_FORMATS,
   type RawPostMetricsReading,
   type ResultsFormat,
 } from './results.types';
-import type { RedisLike } from './telegram-public-reader';
+import { normalizeTelegramPublicUsername, type RedisLike } from './telegram-public-reader';
+import { TrackedLinksService } from './tracked-links.service';
 
 export const CHANNEL_INITIAL_BACKFILL_WORKFLOW_V1 =
   'channelInitialBackfillWorkflowV1';
@@ -107,7 +108,8 @@ export class ResultsSyncService {
     private readonly repo: AnalyticsResultsRepository,
     @Optional() private readonly integrationManager?: IntegrationManager,
     @Optional() private readonly refreshService?: RefreshIntegrationService,
-    @Optional() private readonly temporalService?: TemporalService
+    @Optional() private readonly temporalService?: TemporalService,
+    @Optional() private readonly trackedLinks?: TrackedLinksService
   ) {}
 
   setAdaptersForTest(adapters: ProviderPostSyncAdapters): void {
@@ -131,6 +133,47 @@ export class ResultsSyncService {
 
   private backoffKey(organizationId: string, integrationId: string): string {
     return `cf:analytics-sync:backoff:${organizationId}:${integrationId}`;
+  }
+
+  private emptyChannelCheckedKey(
+    organizationId: string,
+    integrationId: string
+  ): string {
+    return `cf:analytics-sync:checked:${organizationId}:${integrationId}`;
+  }
+
+  private async wasChannelCheckedRecently(
+    organizationId: string,
+    integrationId: string
+  ): Promise<boolean> {
+    if (!this.redis) return false;
+    try {
+      return Boolean(
+        await this.redis.get(
+          this.emptyChannelCheckedKey(organizationId, integrationId)
+        )
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private async markChannelChecked(
+    organizationId: string,
+    integrationId: string,
+    ttlSeconds = 4 * 3_600
+  ): Promise<void> {
+    if (!this.redis) return;
+    try {
+      await this.redis.set(
+        this.emptyChannelCheckedKey(organizationId, integrationId),
+        String(Date.now()),
+        'EX',
+        ttlSeconds
+      );
+    } catch {
+      // Best-effort Redis check stamp
+    }
   }
 
   private async isChannelRateLimited(
@@ -299,8 +342,24 @@ export class ResultsSyncService {
     await this.repo.reactivateHiddenChannelPosts(organizationId, integrationId);
 
     const activeIntegration = await this.ensureFreshToken(integration, now);
+    if (activeIntegration.refreshNeeded) {
+      return {
+        status: 'needs_reconnect',
+        importedCount: 0,
+        updatedSnapshots: 0,
+      };
+    }
     const adapters = this.buildAdapters();
     const platform = String(activeIntegration.providerIdentifier);
+    const isPublicTelegram =
+      platform === 'telegram' &&
+      Boolean(
+        normalizeTelegramPublicUsername(activeIntegration.internalId) ??
+          normalizeTelegramPublicUsername(activeIntegration.profile)
+      );
+    const expectsPrimaryViewsOrReach =
+      platform !== 'linkedin' &&
+      (platform !== 'telegram' || isPublicTelegram);
 
     // Step 1: Upsert native PUBLISHED posts of this channel
     const nativePosts = await this.repo.listNativePublishedPostsForChannel(
@@ -430,21 +489,38 @@ export class ResultsSyncService {
 
       // Step 4: Persist deduplicated time-bucketed snapshots (`24h | 72h | 7d | 30d | latest`)
       for (const row of trackedRows) {
-        const reading =
-          inlineReadings.get(row.externalPostId) ??
-          (platform === 'telegram' && row.externalPostId.startsWith('native:')
-            ? emptyRawPostMetrics()
-            : null);
+        if (row.externalPostId.startsWith('native:')) {
+          continue;
+        }
+        const reading = inlineReadings.get(row.externalPostId) ?? null;
         if (!reading) continue;
+
+        const hasPrimaryAttention =
+          reading.views !== null || reading.reach !== null;
+        const hasAnyCounter =
+          hasPrimaryAttention ||
+          reading.likes !== null ||
+          reading.comments !== null ||
+          reading.shares !== null ||
+          reading.saves !== null ||
+          reading.reactions !== null ||
+          reading.clicks !== null;
+        if (!hasAnyCounter) continue;
 
         const existingBuckets = new Set<string>(
           (row.snapshots ?? []).map((s: any) => String(s.ageBucket))
         );
-        const bucketsToWrite = resolveAgeBucketsToWrite(
+        const candidateBuckets = resolveAgeBucketsToWrite(
           new Date(row.publishedAt),
           now,
           existingBuckets
         );
+        // Never freeze immutable 24h/72h/7d/30d milestones with views: null on views-based platforms
+        // when a transient limit/cap prevented measuring views in this tick!
+        const bucketsToWrite =
+          expectsPrimaryViewsOrReach && !hasPrimaryAttention
+            ? candidateBuckets.filter((b) => b === 'latest')
+            : candidateBuckets;
 
         for (const bucket of bucketsToWrite) {
           await this.repo.upsertMetricSnapshot(
@@ -457,11 +533,13 @@ export class ResultsSyncService {
           updatedSnapshots += 1;
         }
 
-        await this.repo.touchTrackedPostLastSyncedAt(
-          organizationId,
-          row.id,
-          now
-        );
+        if (!expectsPrimaryViewsOrReach || hasPrimaryAttention) {
+          await this.repo.touchTrackedPostLastSyncedAt(
+            organizationId,
+            row.id,
+            now
+          );
+        }
       }
     };
 
@@ -534,6 +612,10 @@ export class ResultsSyncService {
       throw err;
     }
 
+    await this.markChannelChecked(organizationId, integrationId);
+    await this.trackedLinks
+      ?.refreshWorkspaceKuttLinks(organizationId, { now })
+      .catch(() => 0);
     await this.reconcileAutoReleaseGroups(organizationId);
     return { status: 'ok', importedCount, updatedSnapshots };
   }
@@ -613,7 +695,9 @@ export class ResultsSyncService {
 
       const explicitKey = extractReleaseKeyFromSettings(post.settings);
       const pieceInfo = pieceByPostId.get(post.id);
-      const campaignId = campaignByPostId.get(post.id);
+      const campaignId =
+        campaignByPostId.get(post.id) ??
+        extractCampaignIdFromSettings(post.settings);
       const multiPostGroup =
         post.group && (groupCounts.get(post.group) ?? 0) >= 2
           ? String(post.group)
@@ -679,6 +763,7 @@ export class ResultsSyncService {
     format?: string | null;
     releaseKey?: string | null;
     pieceId?: string | null;
+    campaignId?: string | null;
     now?: Date;
   }): Promise<{ releaseGroupId: string | null }> {
     const { organizationId, postId, integrationId, platform } = params;
@@ -689,7 +774,9 @@ export class ResultsSyncService {
       ? params.releaseKey.trim()
       : params.pieceId?.trim()
         ? `piece:${params.pieceId.trim()}`
-        : null;
+        : params.campaignId?.trim()
+          ? `campaign:${params.campaignId.trim()}`
+          : null;
     if (!canonicalKey) return { releaseGroupId: null };
 
     let pieceTitle: string | null = null;
@@ -709,11 +796,17 @@ export class ResultsSyncService {
       pieceTitle ||
       firstHeadingOrLine(post.title, post.content) ||
       canonicalKey;
+    const origin = params.releaseKey?.trim()
+      ? 'RELEASE_KEY'
+      : params.pieceId?.trim()
+        ? 'PIECE'
+        : 'CAMPAIGN';
     const release = await this.repo.upsertReleaseGroupByKey(organizationId, {
       releaseKey: canonicalKey,
       title,
-      origin: params.releaseKey?.trim() ? 'RELEASE_KEY' : 'PIECE',
+      origin,
       contentPieceId: verifiedPieceId,
+      campaignId: params.campaignId?.trim() || null,
     });
 
     // Never index DRAFT, QUEUE, or unconfirmed posts into active Results publications prematurely!
@@ -758,7 +851,21 @@ export class ResultsSyncService {
     reconnectNeededChannels: number;
   }> {
     const now = options.now ?? new Date();
-    const activeChannels = await this.repo.listGloballyEligibleSyncChannels(500);
+    const supportedProviders = [
+      'youtube',
+      'instagram',
+      'instagram-standalone',
+      'tiktok',
+      'threads',
+      'telegram',
+      'vk',
+      'linkedin-page',
+      'linkedin',
+    ];
+    const activeChannels = await this.repo.listGloballyEligibleSyncChannels(
+      500,
+      supportedProviders
+    );
 
     const adapters = this.buildAdapters();
     const eligible = activeChannels.filter((ch) =>
@@ -776,6 +883,9 @@ export class ResultsSyncService {
       );
 
       if (!latestTracked || !latestTracked.lastSyncedAt) {
+        if (await this.wasChannelCheckedRecently(ch.organizationId, ch.id)) {
+          continue;
+        }
         dueChannels.push({
           organizationId: ch.organizationId,
           integrationId: ch.id,

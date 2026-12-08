@@ -101,6 +101,22 @@ export function extractPieceIdFromSettings(
   return null;
 }
 
+export function extractCampaignIdFromSettings(
+  settingsRaw: string | null | undefined
+): string | null {
+  if (typeof settingsRaw !== 'string' || !settingsRaw.trim()) return null;
+  try {
+    const parsed = JSON.parse(settingsRaw);
+    const raw = parsed?._cfMcpMeta?.campaignId ?? null;
+    if (typeof raw === 'string' && raw.trim()) {
+      return raw.trim();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 @Injectable()
 export class AnalyticsResultsRepository {
   constructor(private readonly prisma: PrismaRepository<any>) {}
@@ -182,7 +198,10 @@ export class AnalyticsResultsRepository {
     });
   }
 
-  async listGloballyEligibleSyncChannels(limit = 500): Promise<
+  async listGloballyEligibleSyncChannels(
+    limit = 500,
+    supportedProviders?: readonly string[]
+  ): Promise<
     Array<{
       id: string;
       organizationId: string;
@@ -195,7 +214,11 @@ export class AnalyticsResultsRepository {
         disabled: false,
         inBetweenSteps: false,
         refreshNeeded: false,
+        ...(supportedProviders?.length
+          ? { providerIdentifier: { in: [...supportedProviders] } }
+          : {}),
       },
+      orderBy: { updatedAt: 'asc' },
       select: {
         id: true,
         organizationId: true,
@@ -256,6 +279,15 @@ export class AnalyticsResultsRepository {
 
     let hiddenPosts = 0;
     if (mode === 'purge' && externalPosts.length) {
+      if (this.db.analyticsTrackedLink) {
+        await this.db.analyticsTrackedLink.updateMany({
+          where: {
+            organizationId,
+            trackedPostId: { in: externalPosts.map((p: any) => p.id) },
+          },
+          data: { trackedPostId: null },
+        });
+      }
       const delPosts = await this.db.analyticsTrackedPost.deleteMany({
         where: {
           organizationId,
@@ -268,9 +300,19 @@ export class AnalyticsResultsRepository {
         where: { organizationId, integrationId, source: 'NATIVE' },
         data: { visibilityState: 'HIDDEN_DISCONNECTED' },
       });
+    } else if (mode === 'purge') {
+      const upd = await this.db.analyticsTrackedPost.updateMany({
+        where: { organizationId, integrationId, source: 'NATIVE' },
+        data: { visibilityState: 'HIDDEN_DISCONNECTED' },
+      });
+      hiddenPosts = upd?.count ?? 0;
     } else {
       const upd = await this.db.analyticsTrackedPost.updateMany({
-        where: { organizationId, integrationId },
+        where: {
+          organizationId,
+          integrationId,
+          source: 'EXTERNAL',
+        },
         data: { visibilityState: 'HIDDEN_DISCONNECTED' },
       });
       hiddenPosts = upd?.count ?? 0;
@@ -342,14 +384,28 @@ export class AnalyticsResultsRepository {
   async listTrackedPostsByNativeIds(
     organizationId: string,
     postIds: readonly string[]
-  ): Promise<Array<{ id: string; postId: string | null; externalPostId: string; format: string }>> {
+  ): Promise<
+    Array<{
+      id: string;
+      postId: string | null;
+      externalPostId: string;
+      format: string;
+      visibilityState?: string;
+    }>
+  > {
     if (!postIds.length || !this.db.analyticsTrackedPost) return [];
     return this.db.analyticsTrackedPost.findMany({
       where: {
         organizationId,
         postId: { in: [...postIds] },
       },
-      select: { id: true, postId: true, externalPostId: true, format: true },
+      select: {
+        id: true,
+        postId: true,
+        externalPostId: true,
+        format: true,
+        visibilityState: true,
+      },
     });
   }
 
@@ -1132,6 +1188,12 @@ export class AnalyticsResultsRepository {
         releaseDetached: true,
       },
     });
+    if (this.db.analyticsTrackedLink) {
+      await this.db.analyticsTrackedLink.updateMany({
+        where: { organizationId, trackedPostId },
+        data: { releaseGroupId: null },
+      });
+    }
   }
 
   async createRepublishedContentPiece(params: {
