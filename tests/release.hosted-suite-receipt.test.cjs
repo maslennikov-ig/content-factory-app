@@ -50,11 +50,11 @@ function setup(change = () => {}) {
     event: 'push', head_branch: 'main', head_sha: commit, repository: identity, head_repository: identity };
   const completed = { ...success, run_id: runId, run_attempt: 2, head_sha: commit };
   const jobs = { jobs: [{ ...completed, name: 'Full test suite (required)',
-    started_at: clock('10'), completed_at: clock('50') }, { ...completed, name: 'The suite, one year on' }] };
+    started_at: clock('10'), completed_at: clock('50') }, { ...completed, name: 'Docker-capable execution proofs (required)' }] };
   const artifact = { id: artifactId, name: 'full-suite-results', expired: false, created_at: clock('30'),
     workflow_run: { id: runId, head_sha: commit, head_branch: 'main', repository_id: 5, head_repository_id: 5 } };
   const verification = { commit, files: 1, coverageFiles: 1,
-    totals: { full: { ...totals, shards: 4 }, calendar: { ...totals, shards: 2 } } };
+    totals: { full: { ...totals, shards: 8 } } };
   const files = {
     'coverage/complete/verification.json': verification,
     'coverage/complete/coverage-final.json': { '/work/source.js': { path: '/work/source.js' } },
@@ -147,7 +147,8 @@ test.each([
   ['a skipped required job', ({ jobs }) => { jobs.jobs[0].conclusion = 'skipped'; }, 'Required job did not pass'],
   ['an artifact from a prior attempt', ({ artifact }) => { artifact.created_at = clock('01'); }, 'successful attempt'],
   ['a mismatching artifact hash', ({ artifact }) => { artifact.digest = `sha256:${'1'.repeat(64)}`; }, 'digest mismatch'],
-  ['missing calendar coverage', ({ verification }) => { delete verification.totals.calendar; }, 'calendar'],
+  ['wrong full shard count', ({ verification }) => { verification.totals.full.shards = 4; }, 'Incomplete full Jest population'],
+  ['malformed optional calendar totals', ({ verification }) => { verification.totals.calendar = { ...totals, shards: 2 }; }, 'Incomplete calendar Jest population'],
   ['failed Node tests', ({ files }) => { files['suite.log'] = log.replace('# fail 0', '# fail 1'); }, 'Node tests failed'],
 ])('refuses %s without a receipt', (_case, change, message) => {
   const fixture = setup(change);

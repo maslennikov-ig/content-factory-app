@@ -10,15 +10,18 @@ Build и CodeQL выполняются только в публичном `masle
 
 Build запускается при push в `main`, для PR и очереди слияния. Push обычной ветки
 не дублирует PR; новый запуск той же ветки отменяет устаревшую попытку этого workflow.
-Jest выполняется штатными независимыми частями (`--shard`): полный набор — в
-четырёх, календарный — в двух. Каждая получает собственные PostgreSQL/Redis.
-Сохраняются сбор покрытия, `--detectOpenHandles`, все тесты и их прежние лимиты.
-Обязательный `full-suite` сверяет файлы обеих групп с `jest --listTests`, отказывает
-при пропуске/дубле/ошибке/чужом коммите, объединяет покрытие через Istanbul и затем
-один раз выполняет Node/Python. Все три итоговые сводки по-прежнему обязательны.
-Имена обязательных проверок сохранены; `time-travel-suite` проходит только после
-успешной проверки полного календарного набора. Промежуточные данные хранятся сутки,
-объединённое покрытие и итог проверки — семь дней в `full-suite-results`.
+Jest выполняется штатными независимыми частями (`--shard`) в восьми параллельных
+заданиях с кэшированием `pnpm` store; каждое задание получает собственные
+PostgreSQL/Redis. Сохраняются сбор покрытия, `--detectOpenHandles`, все тесты и их
+прежние лимиты. Обязательный `full-suite` выполняет быстрый целевой прогон
+календарных и ретеншн-тестов со сдвигом `+400` дней, сверяет полный набор из 8
+шардов с `jest --listTests`, отказывает при пропуске/дубле/ошибке/чужом коммите,
+объединяет покрытие через Istanbul и затем один раз выполняет Node/Python. Все три
+итоговые сводки по-прежнему обязательны. Полный ночной и ручной прогон всего
+репозитория со сдвигом `+400` дней выполняется в четырёх шардах отдельным workflow
+`.github/workflows/time-travel.yml`, не удваивая ожидание каждого релиза. Имена
+обязательных проверок сохранены. Промежуточные данные хранятся сутки, объединённое
+покрытие и итог проверки — семь дней в `full-suite-results`.
 
 Локальный полный прогон запускается через
 [record-suite-receipt.sh](../../scripts/release/record-suite-receipt.sh).
@@ -32,11 +35,47 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 этого изолированного прогона.
 
 Замер после ускорения: полный публичный Build CI — **18:38 вместо 51:30**
-(−63,82%). Все прежние 821 файла сохранены; добавлены проверки объединения.
-Метрики покрытия прежнего кода совпали по всем четырём категориям.
+(−63,82%), а после перехода на 8 шардов с кэшем `pnpm` и выноса полного прогона
+`+400` дней в ночное расписание (`honey-slilxx`) основной Build занимает ~8–10 минут.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `580039c87f55`
+## Current release `61f3ba672539`
+
+The production container started on 9 December 2026 at 06:46:27 UTC. It serves
+public commit `61f3ba672539fe267d714741369918c989474e74` from private
+`13139860b93caecdf7286bbbedc12e62481f4974` (PR `#1326`), under registry digest
+`sha256:a0a9d06a48a8cb8454d07617aeebc54c7e3e8e549502c7cfe311cc39e91a90b1`.
+This release fixes the Results dashboard (`/analytics`) health alert layout and
+reduces cognitive load (`honey-fjyowv`): replaces the overflowing single-line
+`<Status>` pill around multi-sentence publication queue failure reasons with
+clean wrapping rows, right-aligned count badges, plain-language explanation, and
+a direct `Open calendar` (`/launches`) link; supplies `hintLabel` alongside
+`hint` on all four top KPI `<Metric>` cards so their `?` `<Hint>` triggers
+render; and moves permanent explanatory paragraphs across `PageHeader`, `Panel`
+headers, `ResultsTable`, `ResultsInsights`, and `ResultsInspectorPanel` into
+compact `?` `<Hint>` popovers.
+
+The hosted Build (attempt 2 after one cold-Stop checkpoint timing rerun) passed
+across 16,981 Jest tests in 968 suites (29 skipped suites, 331 skipped tests),
+374 Node tests (`# fail 0`), Python checks, Docker proofs, and the +400-day
+calendar run. CodeQL passed on the same commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48235912975)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48235913006).
+
+`check-postgres-role-isolation.sh` passed and read-only Prisma preflight
+(`schema-preflight.sh`) returned `sqlLines: 0` both before and after switching.
+All three PM2 processes (`backend`, `orchestrator`, `frontend`) are online with
+zero restarts, worker readiness returned `{"status":"ok"}`, and `/api/`,
+`/auth/login`, `/api/public/source`, `/api/public/source/version`
+(`61f3ba672539`), and `/api/public/source/archive` returned HTTP 200. The served
+AGPL source archive matched SHA-256
+`05374e7a36f6c615cce26814d30eef73f182c6a463d22bcb45d6f5b12647c360`
+(`16,906,439` bytes). `retain-host-artifacts.sh` removed `356533fac0b8` and kept
+`580039c87f55`
+(`sha256:f26b45a2a44637ca1a1d683fdd76d46c1a176fe3b6120520f09e5819fe49c412`)
+as the rollback target.
+
+## Previous release `580039c87f55`
 
 The production container started on 8 December 2026 at 17:53:44 UTC. It serves
 public commit `580039c87f55dff79518997e912e9e5aaceb1dbe` from private

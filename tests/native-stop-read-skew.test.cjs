@@ -5,7 +5,11 @@
 const { loadTypeScriptModule } = require('./helpers/load-ts-module.cjs');
 let cancellations = 0;
 let expectedCancellations = 0;
-const createRun = async () => ({cancel: async () => { cancellations++; }});
+let createRunCalls = [];
+const createRun = async (options) => {
+  createRunCalls.push(options);
+  return {cancel: async () => { cancellations++; }};
+};
 const { cancelNativeRunSnapshots } = loadTypeScriptModule('libraries/nestjs-libraries/src/chat/conductor/native-stop.ts', {
   '@mastra/core/mastra': {Mastra: class {}},
   '@mastra/core/agent/durable': {createDurableAgenticWorkflow: () => ({createRun,
@@ -36,7 +40,7 @@ function fixture(options = {}) {
   const run = () => cancelNativeRunSnapshots({getStore: async () => workflows}, binding, stillOwned);
   return {run, reads, stillOwned};
 }
-beforeEach(() => { cancellations = 0; expectedCancellations = 0; });
+beforeEach(() => { cancellations = 0; expectedCancellations = 0; createRunCalls = []; });
 afterEach(() => { jest.useRealTimers(); expect(cancellations).toBe(expectedCancellations); });
 
 test('one bounded fresh read recognizes SDK cleanup after root-null / stale nested-present observations', async () => {
@@ -103,10 +107,16 @@ test('a nested checkpoint can outlive the first fresh read while SDK cleanup is 
   expect(f.reads).toHaveLength(6);
 });
 
-test('same-owner SDK deletion after cancellation is a verified terminal result', async () => {
+test('same-owner SDK deletion after cancellation is a verified terminal result without inserting a pending checkpoint', async () => {
   expectedCancellations = 2;
   const f = fixture({pairs: [[snapshot(false), snapshot(true)], [null, null]]});
   await expect(f.run()).resolves.toBeUndefined();
+  expect(createRunCalls).toHaveLength(2);
+  for (const options of createRunCalls) {
+    expect(typeof options.shouldPersistSnapshot).toBe('function');
+    expect(options.shouldPersistSnapshot({ workflowStatus: 'pending', stepResults: {} })).toBe(false);
+    expect(options.shouldPersistSnapshot({ workflowStatus: 'canceled', stepResults: {} })).toBe(true);
+  }
 });
 
 test('a nonterminal checkpoint left by Run.cancel still refuses Stop', async () => {

@@ -80,7 +80,7 @@ def get_artifact(run_id, commit):
 
     # A failed-job retry can keep the suite already accepted for this run.
     suite = latest_job(SUITE_JOB)
-    latest_job("The suite, one year on")
+    latest_job("Docker-capable execution proofs (required)")
     started = datetime.fromisoformat(suite["started_at"])
     finished = datetime.fromisoformat(suite["completed_at"])
     repo_id = run["repository"]["id"]
@@ -122,11 +122,14 @@ def summaries(archive, commit, proof):
             and isinstance(expected, list) and all(isinstance(test, str) for test in expected)
             and len(expected) == len(set(expected)) == files
             and positive(verification["coverageFiles"]), "Incomplete discovery or coverage evidence.")
-    for mode, shards in (("full", 4), ("calendar", 2)):
+    counts = ("suites", "passedSuites", "pendingSuites", "tests", "passed", "pending", "todo", "shards")
+    require("full" in verification["totals"], "Incomplete full Jest population.")
+    for mode, expected_shards in (("full", 8), ("calendar", 4)):
+        if mode != "full" and mode not in verification["totals"]:
+            continue
         totals = verification["totals"][mode]
-        counts = ("suites", "passedSuites", "pendingSuites", "tests", "passed", "pending", "todo", "shards")
         require(all(type(totals[key]) is int and totals[key] >= 0 for key in counts)
-                and totals["shards"] == shards and totals["suites"] == files
+                and totals["shards"] == expected_shards and totals["suites"] == files
                 and totals["passedSuites"] + totals["pendingSuites"] == files
                 and totals["passedSuites"] > 0
                 and totals["passed"] > 0 and totals["passed"] + totals["pending"] + totals["todo"] == totals["tests"],

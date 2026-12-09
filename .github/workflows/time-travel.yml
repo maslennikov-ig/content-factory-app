@@ -1,0 +1,136 @@
+---
+name: Calendar Time-Travel
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Complete +400-day calendar sweep across the entire repository population.
+# Fast targeted clock/retention checks run on every push in build.yml; the
+# whole-repository sweep runs nightly and on demand here without doubling
+# per-release latency.
+jobs:
+  time-travel-shards:
+    if: github.repository == 'maslennikov-ig/content-factory-app'
+    name: Jest +400 days (${{ matrix.shard }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    services:
+      native-postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: cf-dev
+          POSTGRES_PASSWORD: cf-dev-pwd
+          POSTGRES_DB: cf-dev-db
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U cf-dev -d cf-dev-db"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      native-redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      CF_JEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      CF_TEST_PG_URL: postgresql://cf-dev:cf-dev-pwd@127.0.0.1:5433/cf-dev-db
+      CF_TEST_REDIS_URL: redis://127.0.0.1:6380
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm 10.6.1
+        uses: pnpm/action-setup@v2
+        with:
+          version: 10.6.1
+          run_install: false
+
+      - name: Use Node.js 22.23.2
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for editor geometry tests
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Prepare isolated research recovery images
+        run: |
+          docker pull postgres:16-alpine
+          docker pull redis:7-alpine
+
+      - name: Run the complete assigned calendar shard
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          set -o pipefail
+          mkdir -p coverage/shard
+          node scripts/ci/jest-shards.cjs record calendar "$CF_JEST_SHARD" coverage/shard
+          pnpm run test:time-travel 400 --coverage=false --shard="$CF_JEST_SHARD" --json --outputFile=coverage/shard/results.json 2>&1 | tee coverage/shard/suite.log
+
+      - name: Keep native calendar results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calendar-suite-shard-${{ matrix.shard }}
+          path: coverage/shard/
+          if-no-files-found: error
+          retention-days: 1
+
+  time-travel-suite:
+    if: always() && github.repository == 'maslennikov-ig/content-factory-app'
+    name: The suite, one year on
+    needs: [time-travel-shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require verified calendar membership and all shards
+        env:
+          CALENDAR_RESULT: ${{ needs.time-travel-shards.result }}
+        run: test "$CALENDAR_RESULT" = success
+
+      - name: Install pnpm 10.6.1
+        uses: pnpm/action-setup@v2
+        with:
+          version: 10.6.1
+          run_install: false
+
+      - name: Use Node.js 22.23.2
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'calendar-suite-shard-*'
+          path: coverage/shards
+
+      - name: Discover the complete test population
+        run: pnpm exec jest --listTests --json --runInBand > coverage/expected-tests.json
+
+      - name: Verify complete calendar population
+        run: node scripts/ci/jest-shards.cjs aggregate --calendar-only coverage/shards coverage/expected-tests.json coverage/calendar-complete

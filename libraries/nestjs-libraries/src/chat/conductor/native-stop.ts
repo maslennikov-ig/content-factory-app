@@ -259,6 +259,9 @@ export async function cancelNativeRunSnapshots(
     const definitions = cancellationWorkflows(storage);
     await (await (index === 0 ? definitions.root : definitions.nested).createRun({
       runId: binding.runId,
+      // Never synthesize a blank pending snapshot when background SDK abort
+      // deleted the checkpoint between readCheckpoints() and createRun().
+      shouldPersistSnapshot: ({ workflowStatus }) => workflowStatus !== 'pending',
     })).cancel();
   }
   // Run.cancel can swallow storage failures. Under the unchanged fence every

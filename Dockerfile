@@ -29,13 +29,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN npm --no-update-notifier --no-fund --global install pnpm@10.6.1
 
 WORKDIR /app
-COPY . /app
+
+# Cache pnpm installation, native addons, and Prisma engine generation across
+# ordinary code releases whenever dependency manifests and schema are unchanged.
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
+COPY apps/backend/package.json ./apps/backend/package.json
+COPY apps/commands/package.json ./apps/commands/package.json
+COPY apps/extension/package.json ./apps/extension/package.json
+COPY apps/frontend/package.json ./apps/frontend/package.json
+COPY apps/orchestrator/package.json ./apps/orchestrator/package.json
+COPY apps/sdk/package.json ./apps/sdk/package.json
+COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma ./libraries/nestjs-libraries/src/database/prisma/schema.prisma
 
 RUN pnpm install --frozen-lockfile
 # pnpm intentionally skips dependency install scripts. The operator's offline
 # migrate diff needs Prisma's matching native schema engine in the final image.
 RUN node node_modules/@prisma/engines/scripts/postinstall.js \
  && echo '431f23f13da76244d6cffe1b7a8d80f544e0812eed009492cf545f220d88a4b2  node_modules/@prisma/engines/schema-engine-debian-openssl-3.0.x' | sha256sum --check
+
+COPY . /app
 RUN NODE_OPTIONS="--max-old-space-size=4096" pnpm run build
 
 

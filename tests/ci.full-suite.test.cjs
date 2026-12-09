@@ -6,6 +6,7 @@ const YAML = require('yaml');
 
 const root = path.resolve(__dirname, '..');
 const workflowPath = path.join(root, '.github/workflows/build.yml');
+const calendarWorkflowPath = path.join(root, '.github/workflows/time-travel.yml');
 const guardPath = path.join(root, 'scripts/ci/assert-suite-halves.cjs');
 
 /**
@@ -20,13 +21,17 @@ const guardPath = path.join(root, 'scripts/ci/assert-suite-halves.cjs');
  */
 
 const workflow = YAML.parse(fs.readFileSync(workflowPath, 'utf8'));
+const calendarWorkflow = YAML.parse(fs.readFileSync(calendarWorkflowPath, 'utf8'));
 const job = workflow.jobs['full-suite'];
 const runSteps = (job?.steps ?? []).filter((step) => typeof step.run === 'string');
 const runText = runSteps.map((step) => step.run).join('\n');
 
 describe('hosted CI ownership', () => {
-  test('every Build job runs only on the published tree, before runner allocation', () => {
-    for (const current of Object.values(workflow.jobs)) {
+  test('every Build and Calendar Time-Travel job runs only on the published tree, before runner allocation', () => {
+    for (const current of [
+      ...Object.values(workflow.jobs),
+      ...Object.values(calendarWorkflow.jobs),
+    ]) {
       expect([
         "github.repository == 'maslennikov-ig/content-factory-app'",
         "always() && github.repository == 'maslennikov-ig/content-factory-app'",
@@ -34,18 +39,26 @@ describe('hosted CI ownership', () => {
     }
   });
 
-  test('branch updates use PR checks once, main and merge queue remain covered', () => {
+  test('branch updates use PR checks once, main and merge queue remain covered, and 8 shards run in parallel', () => {
     expect(workflow.on.push.branches).toEqual(['main']);
     expect(workflow.on).toHaveProperty('pull_request');
     expect(workflow.on).toHaveProperty('merge_group');
+    expect(workflow.jobs['full-suite-shards'].strategy.matrix.shard).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8,
+    ]);
     expect(workflow.concurrency).toEqual({
       group: '${{ github.workflow }}-${{ github.ref }}',
       'cancel-in-progress': true,
     });
   });
 
-  test('calendar execution has the same bounded job budget as the full suite', () => {
-    expect(workflow.jobs['time-travel-suite']['timeout-minutes'])
+  test('scheduled full calendar execution has the same bounded job budget as the full suite', () => {
+    expect(Array.isArray(calendarWorkflow.on.schedule)).toBe(true);
+    expect(calendarWorkflow.on).toHaveProperty('workflow_dispatch');
+    expect(calendarWorkflow.jobs['time-travel-shards'].strategy.matrix.shard).toEqual([
+      1, 2, 3, 4,
+    ]);
+    expect(calendarWorkflow.jobs['time-travel-suite']['timeout-minutes'])
       .toBe(workflow.jobs['full-suite']['timeout-minutes']);
   });
 });
@@ -64,11 +77,12 @@ describe('the full-suite CI job', () => {
     expect(scripts['test:node']).toMatch(/^node --test --test-concurrency=1 /);
     expect(scripts['test:python']).toMatch(/^python3 -m unittest /);
     expect(runText).toContain('jest --listTests --json');
-    expect(runText).toContain('jest-shards.cjs aggregate');
+    expect(runText).toContain('pnpm run test:time-travel 400 --coverage=false --runTestsByPath');
+    expect(runText).toContain('jest-shards.cjs aggregate --full-only');
     expect(runText).toContain('&& pnpm run test:node && pnpm run test:python');
-    expect(job.needs).toEqual(['full-suite-shards', 'time-travel-shards']);
+    expect(job.needs).toEqual(['full-suite-shards']);
     expect(job.if).toMatch(/^always\(\) && /);
-    expect(runText).toContain('test "$FULL_RESULT" = success && test "$CALENDAR_RESULT" = success');
+    expect(runText).toContain('test "$FULL_RESULT" = success');
   });
 
   test('pipes into tee under pipefail, so tee cannot swallow a red run', () => {
@@ -103,21 +117,30 @@ describe('the full-suite CI job', () => {
 
   test.each(['failure', 'cancelled', 'skipped'])('a %s shard makes the required gate fail', (status) => {
     const gate = job.steps.find((step) => step.name === 'Require every shard to pass');
-    for (const variable of ['FULL_RESULT', 'CALENDAR_RESULT']) {
-      const result = spawnSync('bash', ['-e', '-c', gate.run], {
-        env: { ...process.env, FULL_RESULT: 'success', CALENDAR_RESULT: 'success', [variable]: status },
-      });
-      expect(result.status).not.toBe(0);
-    }
+    const fullResult = spawnSync('bash', ['-e', '-c', gate.run], {
+      env: { ...process.env, FULL_RESULT: status },
+    });
+    expect(fullResult.status).not.toBe(0);
+
+    const calendarGate = calendarWorkflow.jobs['time-travel-suite'].steps.find(
+      (step) => step.name === 'Require verified calendar membership and all shards'
+    );
+    const calendarResult = spawnSync('bash', ['-e', '-c', calendarGate.run], {
+      env: { ...process.env, CALENDAR_RESULT: status },
+    });
+    expect(calendarResult.status).not.toBe(0);
   });
 });
 
-describe.each(['full-suite-shards', 'time-travel-shards'])('%s browser execution prerequisites', (jobName) => {
+describe.each([
+  ['full-suite-shards', workflow.jobs['full-suite-shards']],
+  ['time-travel-shards', calendarWorkflow.jobs['time-travel-shards']],
+])('%s browser execution prerequisites', (_jobName, targetJob) => {
   test('prepares every image used by the offline research restart probe', () => {
     const probe = fs.readFileSync(path.join(root, 'tests/helpers/agent-research-efficiency.probe.cjs'), 'utf8');
     const images = [...probe.matchAll(/'--pull=never',\s*'([^']+)'/g)].map((match) => match[1]);
     expect(images.length).toBeGreaterThan(0);
-    const steps = workflow.jobs[jobName].steps;
+    const steps = targetJob.steps;
     const execute = steps.findIndex((step) => /pnpm run test:jest|pnpm run test:time-travel 400/.test(step.run ?? ''));
     const prepared = steps.slice(0, execute).filter((step) => !step.if && !step['continue-on-error'])
       .flatMap((step) => [...(step.run ?? '').matchAll(/^\s*docker pull\s+(\S+)\s*$/gm)].map((match) => match[1]));
@@ -125,7 +148,7 @@ describe.each(['full-suite-shards', 'time-travel-shards'])('%s browser execution
   });
 
   test('installs locked Chromium after dependencies and before the complete Jest run', () => {
-    const current = workflow.jobs[jobName];
+    const current = targetJob;
     const steps = current.steps;
     const dependencies = steps.findIndex((step) => /pnpm install --frozen-lockfile/.test(step.run ?? ''));
     const browser = steps.findIndex((step) => /^pnpm exec playwright install --with-deps chromium$/.test(step.run ?? ''));

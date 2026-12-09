@@ -29,7 +29,8 @@ function record(mode, shard, directory, commit = shaOf()) {
   }));
 }
 
-function collect(input, expected, commit, root, { fullOnly = false } = {}) {
+function collect(input, expected, commit, root, { fullOnly = false, calendarOnly = false } = {}) {
+  assert(!(fullOnly && calendarOnly), 'Conflicting collection modes');
   const normalize = (file, base) => {
     const relative = path.relative(base, file).split(path.sep).join('/');
     assert(relative && !relative.startsWith('../') && !path.isAbsolute(relative), 'Test outside checkout');
@@ -37,7 +38,7 @@ function collect(input, expected, commit, root, { fullOnly = false } = {}) {
   };
   const wanted = new Set(expected.map((file) => normalize(file, root)));
   assert(wanted.size > 0 && wanted.size === expected.length, 'Invalid discovery manifest');
-  const groups = fullOnly ? { full: [] } : { full: [], calendar: [] };
+  const groups = fullOnly ? { full: [] } : calendarOnly ? { calendar: [] } : { full: [], calendar: [] };
   for (const entry of fs.readdirSync(input, { withFileTypes: true })) {
     assert(entry.isDirectory(), 'Unexpected artifact entry');
     const directory = path.join(input, entry.name);
@@ -102,17 +103,25 @@ function summary(full) {
   ];
 }
 
-function aggregate(input, manifest, output, { fullOnly = false, commit = shaOf() } = {}) {
-  const { coverage, totals, files } = collect(input, read(manifest), commit, process.cwd(), { fullOnly });
+function aggregate(input, manifest, output, { fullOnly = false, calendarOnly = false, commit = shaOf() } = {}) {
+  const { coverage, totals, files } = collect(input, read(manifest), commit, process.cwd(), { fullOnly, calendarOnly });
   fs.mkdirSync(output, { recursive: true });
-  const context = createContext({ dir: output, coverageMap: coverage });
-  // Same report formats as Jest's defaults, now for the complete combined run.
-  for (const name of ['json', 'lcov', 'text', 'clover']) reports.create(name).execute(context);
+  if (!calendarOnly) {
+    const context = createContext({ dir: output, coverageMap: coverage });
+    // Same report formats as Jest's defaults, now for the complete combined run.
+    for (const name of ['json', 'lcov', 'text', 'clover']) reports.create(name).execute(context);
+  }
   fs.writeFileSync(path.join(output, 'verification.json'), JSON.stringify({
     commit, files, totals, coverageFiles: coverage.files().length,
   }, null, 2));
-  console.log(summary(totals.full).join('\n'));
-  if (!fullOnly) console.log(`Calendar: ${totals.calendar.passed} passed; exact ${files}-file membership verified in both modes.`);
+  if (totals.full) console.log(summary(totals.full).join('\n'));
+  if (totals.calendar) {
+    console.log(
+      totals.full
+        ? `Calendar: ${totals.calendar.passed} passed; exact ${files}-file membership verified in both modes.`
+        : `Calendar: ${totals.calendar.passed} passed; exact ${files}-file membership verified.`
+    );
+  }
 }
 
 const releaseFlags = ['--coverage', '--detectOpenHandles', '--reporters=default', '--reporters=jest-junit'];
@@ -302,7 +311,17 @@ async function main() {
   const [action, ...args] = process.argv.slice(2);
   assert(['record', 'aggregate', 'run', 'verify-local'].includes(action));
   if (action === 'record') record(...args);
-  else if (action === 'aggregate') aggregate(...args);
+  else if (action === 'aggregate') {
+    const flags = new Set(args.filter((arg) => arg.startsWith('--')));
+    const positional = args.filter((arg) => !arg.startsWith('--'));
+    for (const flag of flags) {
+      assert(['--full-only', '--calendar-only'].includes(flag), `Unknown aggregate flag: ${flag}`);
+    }
+    aggregate(positional[0], positional[1], positional[2], {
+      fullOnly: flags.has('--full-only'),
+      calendarOnly: flags.has('--calendar-only'),
+    });
+  }
   else if (action === 'verify-local') console.log(verifyLocal(...args).join('\n'));
   else process.exitCode = await run(args);
 }

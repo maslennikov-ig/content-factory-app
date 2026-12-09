@@ -33,7 +33,7 @@ set -eu
 printf '%s\\n' "$*" >>"$CF_TEST_EVENTS"
 case "$1 $2" in
  'context show') echo default ;;
- 'context inspect') echo unix:///var/run/docker.sock ;;
+ 'context inspect') echo "\${CF_TEST_ENDPOINT:-unix:///var/run/docker.sock}" ;;
  'buildx inspect') printf 'Driver: %s\\nEndpoint: default\\n' "\${CF_TEST_DRIVER:-docker}" ;;
  'image inspect') printf 'sha256:%064d\\n' 1 ;;
  'run --rm')
@@ -71,12 +71,16 @@ test('WSL free disk is ignored; the daemon filesystem gates the build', () => {
   expect(s.events()).not.toMatch(/prune|ssh|push|login/);
 });
 
-test('enough daemon headroom allows exactly the requested local runtime build', () => {
+test('enough daemon headroom allows exactly the requested local runtime build on unix socket and Windows named pipe', () => {
   const s = sandbox();
   expect(s.run(true).status).toBe(0);
   expect(s.events()).toContain('build --target runtime -t content-factory-next:candidate -f Dockerfile .');
   expect(s.events().indexOf('check-suite-receipt.sh')).toBeLessThan(s.events().indexOf('build --target'));
   expect(s.events().indexOf('make-source-archive.sh')).toBeLessThan(s.events().indexOf('build --target'));
+
+  const winPipe = sandbox({ CF_TEST_ENDPOINT: 'npipe:////./pipe/dockerDesktopLinuxEngine' });
+  expect(winPipe.run(true).status).toBe(0);
+  expect(winPipe.events()).toContain('build --target runtime -t content-factory-next:candidate -f Dockerfile .');
 });
 
 test.each([

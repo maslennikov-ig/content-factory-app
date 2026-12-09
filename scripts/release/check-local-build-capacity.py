@@ -30,7 +30,10 @@ def measure(helper_image: str) -> dict[str, object]:
     context = docker("context", "show")
     endpoint = docker("context", "inspect", context, "--format", "{{.Endpoints.docker.Host}}")
     effective_endpoint = endpoint if os.environ.get("DOCKER_CONTEXT") else os.environ.get("DOCKER_HOST", endpoint)
-    if not effective_endpoint.startswith("unix://"):
+    if not (
+        effective_endpoint.startswith("unix://")
+        or effective_endpoint.startswith("npipe:////./pipe/")
+    ):
         raise ValueError("Remote or unsupported Docker endpoint; local capacity is unknown")
     builder = docker("buildx", "inspect")
     if field(builder, "Driver") != ["docker"] or field(builder, "Endpoint") != [context]:

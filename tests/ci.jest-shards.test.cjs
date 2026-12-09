@@ -49,13 +49,19 @@ test('combines disjoint complete native results and adds overlapping coverage co
   expect(result.coverage.fileCoverageFor(path.join(f.root, 'sum.cjs')).s[0]).toBe(2);
 });
 
-test('explicit local full-only collection never changes the default calendar requirement', () => {
+test('explicit local full-only and scheduled calendar-only collection enforce their respective populations', () => {
   const f = fixture();
   for (const index of [1, 2]) fs.rmSync(path.join(f.input, `calendar-${index}`), {recursive:true});
   expect(() => collect(f.input, f.expected, SHA, f.root)).toThrow(/Missing calendar/);
   const result = collect(f.input, f.expected, SHA, f.root, {fullOnly:true});
   expect(result.totals.full.passed).toBe(2);
   expect(result.totals.calendar).toBeUndefined();
+
+  const c = fixture();
+  for (const index of [1, 2]) fs.rmSync(path.join(c.input, `full-${index}`), {recursive:true});
+  const calResult = collect(c.input, c.expected, SHA, c.root, {calendarOnly:true});
+  expect(calResult.totals.calendar.passed).toBe(2);
+  expect(calResult.totals.full).toBeUndefined();
 });
 
 test.each([
