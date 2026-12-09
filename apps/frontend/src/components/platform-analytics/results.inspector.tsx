@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@contentfactory/react/form/button';
 import { ButtonLink } from '@contentfactory/react/form/button-link';
 import { Select } from '@contentfactory/react/form/select';
+import { Hint } from '@contentfactory/react/layout';
 import { PlatformBadge } from '@contentfactory/react/platform/platform.badge';
 import {
   AssistantContextAction,
@@ -214,7 +215,15 @@ export function ResultsInspectorPanel({
 
       {primaryPost ? (
         <div className="border-t border-cf-border pt-[16px]">
-          <SectionLabel as="h4">{copy.inspector.trajectoryTitle}</SectionLabel>
+          <div className="flex min-w-0 items-center gap-[4px]">
+            <SectionLabel as="h4">{copy.inspector.trajectoryTitle}</SectionLabel>
+            <Hint
+              label={copy.hintFor(copy.inspector.trajectoryTitle)}
+              className="shrink-0"
+            >
+              {copy.inspector.trajectoryHint}
+            </Hint>
+          </div>
           <div className="mt-[12px]">
             <ResultsInspectorCurveChart
               trajectory={primaryPost.trajectory}
@@ -359,7 +368,15 @@ export function ResultsInspectorPanel({
 
       {selection.kind === 'post' && (onMergePosts || onUnlinkPost) ? (
         <div className="border-t border-cf-border pt-[16px]">
-          <SectionLabel as="h4">{copy.inspector.releaseLinkTitle}</SectionLabel>
+          <div className="flex min-w-0 items-center gap-[4px]">
+            <SectionLabel as="h4">{copy.inspector.releaseLinkTitle}</SectionLabel>
+            <Hint
+              label={copy.hintFor(copy.inspector.releaseLinkTitle)}
+              className="shrink-0"
+            >
+              {copy.inspector.releaseLinkHint}
+            </Hint>
+          </div>
           {selection.post.releaseGroupId && onUnlinkPost ? (
             <div className="mt-[12px]">
               <Button

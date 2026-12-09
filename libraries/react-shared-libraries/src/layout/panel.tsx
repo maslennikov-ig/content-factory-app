@@ -1,5 +1,6 @@
 import { FC, HTMLAttributes, ReactNode } from 'react';
 import { clsx } from 'clsx';
+import { Hint } from './hint';
 
 export type PanelContentPadding = 'default' | 'compact' | 'snug' | 'roomy' | 'none';
 
@@ -32,6 +33,10 @@ export type PanelProps = {
   contentPadding?: PanelContentPadding;
   /** Section heading rendered inside the panel's own header row. */
   title?: ReactNode;
+  /** Optional `?` Hint rendered beside `title` instead of a full subtitle line. */
+  hint?: ReactNode;
+  /** Accessible name for the `?` Hint button when `hint` is set. */
+  hintLabel?: string;
   description?: ReactNode;
   actions?: ReactNode;
   /**
@@ -60,6 +65,8 @@ export const Panel: FC<PanelProps> = ({
   contentClassName,
   contentPadding = 'default',
   title,
+  hint,
+  hintLabel,
   description,
   actions,
   as = 'section',
@@ -78,7 +85,17 @@ export const Panel: FC<PanelProps> = ({
       {(title || actions || description) && (
         <header className="flex flex-wrap items-start gap-[12px] px-[20px] pt-[16px] pb-[12px] border-b border-cf-border">
           <div className="flex-1 min-w-0">
-            {title && <h3 className="cf-heading-md text-cf-ink">{title}</h3>}
+            {title &&
+              (hint && hintLabel ? (
+                <div className="flex min-w-0 items-center gap-[4px]">
+                  <h3 className="cf-heading-md text-cf-ink">{title}</h3>
+                  <Hint label={hintLabel} className="shrink-0">
+                    {hint}
+                  </Hint>
+                </div>
+              ) : (
+                <h3 className="cf-heading-md text-cf-ink">{title}</h3>
+              ))}
             {description && (
               <p className="mt-[4px] cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
                 {description}

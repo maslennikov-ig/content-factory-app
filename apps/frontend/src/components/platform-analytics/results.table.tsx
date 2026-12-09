@@ -33,7 +33,6 @@ import {
   formatMetricNumber,
   formatPercentValue,
   formatPlatformDisplayName,
-  formatRatePer1k,
   formatShortDate,
   type EvaluatedResultsPost,
   type EvaluatedResultsRelease,
@@ -412,15 +411,9 @@ export function ResultsPerformanceTable({
               <span className="cf-label-sm tabular-nums text-cf-ink">
                 {formatMetricNumber(p.engagementCount, locale)}
               </span>
-              {p.saveRatePer1k !== null ||
-              p.shareRatePer1k !== null ||
-              p.engagementRate !== null ? (
+              {p.engagementRate !== null ? (
                 <span className="cf-caption tabular-nums text-cf-ink-muted">
-                  {p.saveRatePer1k !== null
-                    ? `S ${formatRatePer1k(p.saveRatePer1k)}`
-                    : p.shareRatePer1k !== null
-                      ? `R ${formatRatePer1k(p.shareRatePer1k)}`
-                      : `ER ${formatPercentValue(p.engagementRate)}`}
+                  ER {formatPercentValue(p.engagementRate)}
                 </span>
               ) : null}
             </div>
@@ -513,6 +506,8 @@ export function ResultsPerformanceTable({
     <Panel
       as="section"
       title={copy.table.sectionTitle}
+      hint={copy.table.sectionHint}
+      hintLabel={copy.hintFor(copy.table.sectionTitle)}
       actions={
         <Segmented
           label={copy.table.modeLabel}

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@contentfactory/react/form/button';
 import { ButtonLink } from '@contentfactory/react/form/button-link';
-import { PageHeader, Panel } from '@contentfactory/react/layout';
+import { Hint, PageHeader, Panel } from '@contentfactory/react/layout';
 import { PlatformBadge } from '@contentfactory/react/platform/platform.badge';
 import {
   AssistantContextAction,
@@ -216,7 +216,6 @@ export function ResultsDashboardView({
         data-results-state="loading"
         className="flex min-h-0 flex-1 flex-col gap-[24px] bg-cf-canvas cf-page-pad text-cf-ink"
       >
-        <PageHeader description={t.description} />
         <SkeletonRows rows={6} label={t.states.loadingLabel} />
       </section>
     );
@@ -230,7 +229,6 @@ export function ResultsDashboardView({
         data-results-state="restricted"
         className="flex min-h-0 flex-1 flex-col gap-[24px] bg-cf-canvas cf-page-pad text-cf-ink"
       >
-        <PageHeader description={t.description} />
         <RestrictedState
           title={t.states.restrictedTitle}
           reason={t.states.restrictedDescription}
@@ -247,7 +245,6 @@ export function ResultsDashboardView({
         data-results-state="error"
         className="flex min-h-0 flex-1 flex-col gap-[24px] bg-cf-canvas cf-page-pad text-cf-ink"
       >
-        <PageHeader description={t.description} />
         <ErrorState
           title={t.states.errorTitle}
           description={t.states.errorDescription}
@@ -271,7 +268,6 @@ export function ResultsDashboardView({
         data-results-state="empty"
         className="flex min-h-0 flex-1 flex-col gap-[24px] bg-cf-canvas cf-page-pad text-cf-ink"
       >
-        <PageHeader description={t.description} />
         <EmptyState
           title={t.states.emptyNoChannelsTitle}
           description={t.states.emptyNoChannelsDescription}
@@ -293,7 +289,6 @@ export function ResultsDashboardView({
         data-results-state="disabled"
         className="flex min-h-0 flex-1 flex-col gap-[24px] bg-cf-canvas cf-page-pad text-cf-ink"
       >
-        <PageHeader description={t.description} />
         <EmptyState
           title={t.states.disabledTitle}
           description={t.states.disabledDescription}
@@ -361,7 +356,6 @@ export function ResultsDashboardView({
         className="flex min-w-0 flex-1 flex-col gap-[24px] cf-page-pad"
       >
         <PageHeader
-          description={t.description}
           actions={
             <div className="flex flex-wrap items-center gap-[12px]">
               <Segmented
@@ -376,6 +370,9 @@ export function ResultsDashboardView({
                   { value: '90', label: t.periods[90] },
                 ]}
               />
+              <Hint label={t.hintFor(t.title)} className="shrink-0">
+                {t.description}
+              </Hint>
               {assistantWorkspace ? (
                 <AssistantContextAction
                   context={{
@@ -400,29 +397,52 @@ export function ResultsDashboardView({
           >
             <Disclosure
               summary={
-                <span className="inline-flex flex-wrap items-center gap-[8px]">
+                <span className="flex min-w-0 flex-wrap items-center gap-[8px]">
                   <Status tone="warning" density="dense">
                     {t.health.summary(
                       overview.health.failedPostsCount,
                       problemChannelsCount
                     )}
                   </Status>
+                  <span className="cf-body-sm text-cf-ink-muted">
+                    {t.health.summaryActionNote(
+                      overview.health.failedPostsCount,
+                      problemChannelsCount
+                    )}
+                  </span>
                 </span>
               }
             >
               <div className="mt-[12px] flex flex-col gap-[12px] cf-body-sm">
                 {overview.health.failureReasons.length > 0 ? (
                   <div>
-                    <p className="cf-label-md text-cf-ink">
-                      {t.health.failedPostsTitle}
-                    </p>
-                    <ul className="mt-[4px] flex flex-wrap gap-[8px]">
+                    <div className="flex min-w-0 items-center gap-[4px]">
+                      <p className="cf-label-md text-cf-ink">
+                        {t.health.failedPostsTitle}
+                      </p>
+                      <Hint
+                        label={t.hintFor(t.health.failedPostsTitle)}
+                        className="shrink-0"
+                      >
+                        {t.health.failedPostsHint}
+                      </Hint>
+                    </div>
+                    <ul className="mt-[8px] flex flex-col gap-[8px]">
                       {overview.health.failureReasons.map((item) => (
-                        <li key={item.reason}>
-                          <Status tone="danger" density="dense">
+                        <li
+                          key={item.reason}
+                          className="flex items-start justify-between gap-[12px] rounded-[8px] border border-cf-border bg-cf-surface-subtle px-[12px] py-[8px]"
+                        >
+                          <span className="min-w-0 flex-1 break-words cf-body-sm text-cf-ink [text-wrap:pretty]">
                             {t.health.failureReasonLabels[item.reason] ??
-                              item.reason}{' '}
-                            · {item.count}
+                              item.reason}
+                          </span>
+                          <Status
+                            tone="danger"
+                            density="dense"
+                            className="shrink-0"
+                          >
+                            {item.count}
                           </Status>
                         </li>
                       ))}
@@ -456,14 +476,26 @@ export function ResultsDashboardView({
                   </div>
                 ) : null}
 
-                <div>
-                  <ButtonLink
-                    href="/channels"
-                    variant="secondary"
-                    density="dense"
-                  >
-                    {t.health.openChannelsCta}
-                  </ButtonLink>
+                <div className="flex flex-wrap items-center gap-[8px]">
+                  {overview.health.failedPostsCount > 0 ? (
+                    <ButtonLink
+                      href="/launches"
+                      variant="secondary"
+                      density="dense"
+                    >
+                      {t.health.openCalendarCta}
+                    </ButtonLink>
+                  ) : null}
+                  {problemChannelsCount > 0 ||
+                  overview.health.failedPostsCount === 0 ? (
+                    <ButtonLink
+                      href="/channels"
+                      variant="secondary"
+                      density="dense"
+                    >
+                      {t.health.openChannelsCta}
+                    </ButtonLink>
+                  ) : null}
                 </div>
               </div>
             </Disclosure>
@@ -479,6 +511,7 @@ export function ResultsDashboardView({
             label={t.kpis.attentionLabel}
             value={formatMetricNumber(overview.totals.viewsOrReach, locale)}
             hint={t.kpis.attentionHint}
+            hintLabel={t.hintFor(t.kpis.attentionLabel)}
             note={audienceNote}
             data-results-kpi="attention"
           />
@@ -486,24 +519,29 @@ export function ResultsDashboardView({
             label={t.kpis.engagementsLabel}
             value={formatMetricNumber(overview.totals.engagements, locale)}
             hint={t.kpis.engagementsHint}
-            note={t.kpis.engagementsNote}
+            hintLabel={t.hintFor(t.kpis.engagementsLabel)}
             data-results-kpi="engagements"
           />
           <Metric
             label={t.kpis.clicksLabel}
             value={formatMetricNumber(overview.totals.linkClicks, locale)}
             hint={t.kpis.clicksHint}
-            note={t.kpis.clicksNote}
+            hintLabel={t.hintFor(t.kpis.clicksLabel)}
             data-results-kpi="clicks"
           />
           <Metric
             label={t.kpis.hitShareLabel}
             value={formatPercentValue(overview.totals.aboveNormShare)}
             hint={t.kpis.hitShareHint}
-            note={t.kpis.hitShareNote(
-              overview.totals.aboveNormPosts,
-              comparableCount
-            )}
+            hintLabel={t.hintFor(t.kpis.hitShareLabel)}
+            note={
+              comparableCount > 0
+                ? t.kpis.hitShareNote(
+                    overview.totals.aboveNormPosts,
+                    comparableCount
+                  )
+                : undefined
+            }
             data-results-kpi="hit-share"
           />
         </div>
@@ -513,7 +551,8 @@ export function ResultsDashboardView({
           <Panel
             as="section"
             title={t.chart.title}
-            description={t.chart.description}
+            hint={t.chart.description}
+            hintLabel={t.hintFor(t.chart.title)}
             actions={
               <Segmented
                 label={t.chart.metricModeLabel}
@@ -540,6 +579,8 @@ export function ResultsDashboardView({
           <Panel
             as="section"
             title={t.channels.title}
+            hint={t.channels.hint}
+            hintLabel={t.hintFor(t.channels.title)}
             actions={
               <ButtonLink href="/channels" variant="secondary" density="dense">
                 {t.channels.connectCta}
@@ -573,6 +614,14 @@ export function ResultsDashboardView({
                             status={ch.status}
                             label={t.channels.statusLabels[ch.status]}
                           />
+                          {ch.baselineStatus !== 'ready' ? (
+                            <Hint
+                              label={t.hintFor(ch.name)}
+                              className="shrink-0"
+                            >
+                              {t.channels.baselineHints[ch.baselineStatus]}
+                            </Hint>
+                          ) : null}
                         </div>
                         <p className="mt-[4px] cf-caption text-cf-ink-muted tabular-nums">
                           {ch.followers !== null
@@ -580,21 +629,18 @@ export function ResultsDashboardView({
                                 ch.followers,
                                 locale
                               )}${followersDelta ? ` (${followersDelta})` : ''} · `
-                            : ''}
-                          {ch.periodViewsOrReach !== null
-                            ? `${t.channels.attentionLabel}: ${formatMetricNumber(
-                                ch.periodViewsOrReach,
-                                locale
-                              )} · `
-                            : ch.periodInteractions !== null
-                              ? `${t.channels.interactionsLabel}: ${formatMetricNumber(
-                                  ch.periodInteractions,
+                            : ch.periodViewsOrReach !== null
+                              ? `${t.channels.attentionLabel}: ${formatMetricNumber(
+                                  ch.periodViewsOrReach,
                                   locale
                                 )} · `
-                              : ''}
+                              : ch.periodInteractions !== null
+                                ? `${t.channels.interactionsLabel}: ${formatMetricNumber(
+                                    ch.periodInteractions,
+                                    locale
+                                  )} · `
+                                : ''}
                           {t.channels.postsCount(ch.publishedCount)}
-                          {' · '}
-                          {t.channels.baselineLabels[ch.baselineStatus]}
                         </p>
                       </div>
                     </div>

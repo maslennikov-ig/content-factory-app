@@ -36,7 +36,42 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 Метрики покрытия прежнего кода совпали по всем четырём категориям.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `356533fac0b8`
+## Current release `580039c87f55`
+
+The production container started on 8 December 2026 at 17:53:44 UTC. It serves
+public commit `580039c87f55dff79518997e912e9e5aaceb1dbe` from private
+`b02545a2b563ca5555a8f518efbf931c218647de` (PR `#1324`), under registry digest
+`sha256:f26b45a2a44637ca1a1d683fdd76d46c1a176fe3b6120520f09e5819fe49c412`.
+This release fixes three responsive and navigation UX issues (`honey-2w8eym`):
+makes the mobile navigation drawer dismissable via a full-viewport backdrop
+overlay and an explicit header close button alongside `Escape`, opens the
+primary workspace `Tools` group (`workMenu` including `Results` `/analytics`) by
+default under a bounded `24dvh` recent-chat list while preserving manual
+collapse across chat switches, and replaces the narrow-screen 12–13 item
+vertical Settings menu with a compact single-row `Select` section switcher so
+active settings content renders immediately above the fold.
+
+The hosted Build passed on attempt 1 across 16,979 Jest tests in 967 suites
+(29 skipped suites, 331 skipped tests), 374 Node tests (`# fail 0`), Python
+checks, Docker proofs, and the +400-day calendar run. CodeQL passed on the same
+commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48111264105)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48111263717).
+
+`check-postgres-role-isolation.sh` passed and read-only Prisma preflight
+(`schema-preflight.sh`) returned `sqlLines: 0` both before and after switching.
+All three PM2 processes (`backend`, `orchestrator`, `frontend`) are online with
+zero restarts, worker readiness returned `{"status":"ok"}`, and `/api/`,
+`/auth/login`, `/api/public/source`, `/api/public/source/version`
+(`580039c87f55`), and `/api/public/source/archive` returned HTTP 200. The served
+AGPL source archive matched SHA-256
+`5d00fcf757ac3f2d56285af1179a95d7f6d32908a3908d4adf6a63a03fe88d5c`
+(`16,902,376` bytes). `retain-host-artifacts.sh` removed `82ebc28fcddb` and kept
+`356533fac0b8`
+(`sha256:b7fe09a4239ea9f509540bf527f48835b8d1c7bf3edf3a2829e63e008ec76292`)
+as the rollback target.
+
+## Previous release `356533fac0b8`
 
 The production container started on 8 December 2026 at 15:32:38 UTC. It serves
 public commit `356533fac0b8b341a2f6ade4ec6a0a4430e6f9bc` from private

@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@contentfactory/react/form/button';
-import { Panel } from '@contentfactory/react/layout';
+import { Hint, Panel } from '@contentfactory/react/layout';
 import { PlatformBadge } from '@contentfactory/react/platform/platform.badge';
 import {
   AssistantContextAction,
@@ -72,21 +72,25 @@ function EvergreenCandidateRow({
         <p className="line-clamp-2 break-words cf-body-md text-cf-ink">
           {displayTitle}
         </p>
-        <p className="mt-[4px] cf-body-sm text-cf-ink-muted">
-          {copy.insights.recommendationLabels[candidate.recommendation]} ·{' '}
-          {copy.table.columns.attention}:{' '}
-          <span className="cf-label-sm tabular-nums text-cf-ink">
-            {formatMetricNumber(post.primaryMetricValue, locale)}
+        <div className="mt-[4px] flex flex-wrap items-center gap-[4px] cf-body-sm text-cf-ink-muted">
+          <span>
+            {copy.table.columns.attention}:{' '}
+            <span className="cf-label-sm tabular-nums text-cf-ink">
+              {formatMetricNumber(post.primaryMetricValue, locale)}
+            </span>
           </span>
           {post.engagementRate !== null ? (
-            <>
-              {' · ER '}
+            <span>
+              {'· ER '}
               <span className="cf-label-sm tabular-nums text-cf-ink">
                 {formatPercentValue(post.engagementRate)}
               </span>
-            </>
+            </span>
           ) : null}
-        </p>
+          <Hint label={copy.hintFor(displayTitle)} className="shrink-0">
+            {copy.insights.recommendationLabels[candidate.recommendation]}
+          </Hint>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-[8px]">
@@ -159,7 +163,8 @@ export function ResultsInsightsSection({
       <Panel
         as="section"
         title={copy.insights.sectionTitle}
-        description={copy.insights.sectionDescription}
+        hint={copy.insights.sectionDescription}
+        hintLabel={copy.hintFor(copy.insights.sectionTitle)}
         className="min-w-0 lg:col-span-5"
         contentClassName="flex flex-col gap-[20px]"
       >
@@ -220,7 +225,15 @@ export function ResultsInsightsSection({
         </div>
 
         <div className="border-t border-cf-border pt-[16px]">
-          <SectionLabel as="h3">{copy.insights.tagsTitle}</SectionLabel>
+          <div className="flex min-w-0 items-center gap-[4px]">
+            <SectionLabel as="h3">{copy.insights.tagsTitle}</SectionLabel>
+            <Hint
+              label={copy.hintFor(copy.insights.tagsTitle)}
+              className="shrink-0"
+            >
+              {copy.insights.tagsHint}
+            </Hint>
+          </div>
           {insights.tags.length === 0 ? (
             <p className="mt-[8px] cf-body-sm text-cf-ink-muted">
               {copy.insights.tagsEmpty}
@@ -280,7 +293,8 @@ export function ResultsInsightsSection({
       <Panel
         as="section"
         title={copy.insights.evergreenTitle}
-        description={copy.insights.evergreenDescription}
+        hint={copy.insights.evergreenDescription}
+        hintLabel={copy.hintFor(copy.insights.evergreenTitle)}
         actions={
           <Segmented
             label={copy.insights.windowLabel}
@@ -297,10 +311,15 @@ export function ResultsInsightsSection({
         data-results-section="evergreen"
       >
         <div>
-          <SectionLabel as="h3">{copy.insights.provenHitsTitle}</SectionLabel>
-          <p className="mt-[4px] cf-body-sm text-cf-ink-muted">
-            {copy.insights.provenHitsDescription}
-          </p>
+          <div className="flex min-w-0 items-center gap-[4px]">
+            <SectionLabel as="h3">{copy.insights.provenHitsTitle}</SectionLabel>
+            <Hint
+              label={copy.hintFor(copy.insights.provenHitsTitle)}
+              className="shrink-0"
+            >
+              {copy.insights.provenHitsDescription}
+            </Hint>
+          </div>
           {insights.evergreen.provenHits.length === 0 ? (
             <p className="mt-[12px] rounded-[8px] bg-cf-surface-subtle p-[12px] cf-body-sm text-cf-ink-muted">
               {copy.insights.evergreenEmpty}
@@ -323,10 +342,15 @@ export function ResultsInsightsSection({
         </div>
 
         <div className="border-t border-cf-border pt-[16px]">
-          <SectionLabel as="h3">{copy.insights.underReachedTitle}</SectionLabel>
-          <p className="mt-[4px] cf-body-sm text-cf-ink-muted">
-            {copy.insights.underReachedDescription}
-          </p>
+          <div className="flex min-w-0 items-center gap-[4px]">
+            <SectionLabel as="h3">{copy.insights.underReachedTitle}</SectionLabel>
+            <Hint
+              label={copy.hintFor(copy.insights.underReachedTitle)}
+              className="shrink-0"
+            >
+              {copy.insights.underReachedDescription}
+            </Hint>
+          </div>
           {insights.evergreen.highEngagementLowReach.length === 0 ? (
             <p className="mt-[12px] rounded-[8px] bg-cf-surface-subtle p-[12px] cf-body-sm text-cf-ink-muted">
               {copy.insights.evergreenEmpty}

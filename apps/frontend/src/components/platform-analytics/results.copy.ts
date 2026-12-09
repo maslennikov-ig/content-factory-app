@@ -14,17 +14,24 @@ export const resolveResultsLocale = (language?: string | null): ResultsLocale =>
     ? 'ru'
     : 'en';
 
+const UNCONFIRMED_PUBLICATION_MESSAGE_RU =
+  'Результат публикации не подтверждён. Проверьте публикацию в канале; автоматическая повторная отправка заблокирована.';
+
 export interface ResultsCopy {
   title: string;
   description: string;
+  hintFor: (subject: string) => string;
   discussPeriodLabel: string;
   periodLabel: string;
   periods: Record<7 | 30 | 90, string>;
   health: {
     summary: (failedPosts: number, problemChannels: number) => string;
+    summaryActionNote: (failedPosts: number, problemChannels: number) => string;
     failedPostsTitle: string;
+    failedPostsHint: string;
     reconnectChannelsTitle: string;
     disabledChannelsTitle: string;
+    openCalendarCta: string;
     openChannelsCta: string;
     failureReasonLabels: Record<string, string>;
   };
@@ -54,6 +61,7 @@ export interface ResultsCopy {
   };
   channels: {
     title: string;
+    hint: string;
     connectCta: string;
     syncCta: string;
     syncingLabel: string;
@@ -64,9 +72,11 @@ export interface ResultsCopy {
     postsCount: (count: number) => string;
     statusLabels: Record<ResultsChannelStripItem['status'], string>;
     baselineLabels: Record<ResultsBaselineStatus, string>;
+    baselineHints: Record<Exclude<ResultsBaselineStatus, 'ready'>, string>;
   };
   table: {
     sectionTitle: string;
+    sectionHint: string;
     caption: string;
     modeLabel: string;
     modePosts: string;
@@ -113,6 +123,7 @@ export interface ResultsCopy {
     formatsTitle: string;
     formatsEmpty: string;
     tagsTitle: string;
+    tagsHint: string;
     tagsEmpty: string;
     postsShort: (count: number) => string;
     medianShort: string;
@@ -140,6 +151,7 @@ export interface ResultsCopy {
     show: string;
     closeAction: string;
     trajectoryTitle: string;
+    trajectoryHint: string;
     trajectoryBuckets: {
       h24: string;
       h72: string;
@@ -163,6 +175,7 @@ export interface ResultsCopy {
     avgWatchPercent: string;
     releaseComparisonTitle: string;
     releaseLinkTitle: string;
+    releaseLinkHint: string;
     unlinkFromReleaseCta: string;
     unlinkingLabel: string;
     mergeWithSuggestionCta: (title: string) => string;
@@ -194,7 +207,8 @@ export interface ResultsCopy {
 const resultsCopyRu: ResultsCopy = {
   title: 'Результаты',
   description:
-    'Кросс-платформенный пульс каналов, норма каждой площадки, склейка выпусков и кандидаты на повтор.',
+    'Сводные показатели всех подключённых каналов за выбранный период: сравнения с медианной нормой каждого канала, кросс-платформенные выпуски и зрелые посты для перезапуска.',
+  hintFor: (subject) => `Подсказка: ${subject}`,
   discussPeriodLabel: 'Разобрать с ИИ-ассистентом',
   periodLabel: 'Период',
   periods: {
@@ -205,13 +219,25 @@ const resultsCopyRu: ResultsCopy = {
   health: {
     summary: (failedPosts, problemChannels) => {
       const parts: string[] = [];
-      if (failedPosts > 0) parts.push(`Ошибок отправки: ${failedPosts}`);
-      if (problemChannels > 0) parts.push(`Каналов требуют внимания: ${problemChannels}`);
+      if (failedPosts > 0) parts.push(`Не вышли по расписанию: ${failedPosts}`);
+      if (problemChannels > 0) parts.push(`Нужен вход в канал: ${problemChannels}`);
       return parts.join(' · ');
     },
-    failedPostsTitle: 'Сбои очереди публикаций за период',
-    reconnectChannelsTitle: 'Нужно переподключить токен доступа',
-    disabledChannelsTitle: 'Отключённые каналы',
+    summaryActionNote: (failedPosts, problemChannels) => {
+      if (failedPosts > 0 && problemChannels > 0) {
+        return 'Проверьте посты в Календаре и доступ к каналам';
+      }
+      if (failedPosts > 0) {
+        return 'Проверьте эти посты в Календаре';
+      }
+      return 'Обновите подключение в Каналах';
+    },
+    failedPostsTitle: 'Посты со сбоем отправки',
+    failedPostsHint:
+      'Запланированные публикации за выбранный период, у которых соцсеть вернула ошибку или не подтвердила выход. Нажмите «Открыть календарь», чтобы посмотреть эти посты и при необходимости отправить повторно.',
+    reconnectChannelsTitle: 'Нужно переподключить доступ',
+    disabledChannelsTitle: 'Выключенные каналы',
+    openCalendarCta: 'Открыть календарь',
     openChannelsCta: 'Открыть каналы',
     failureReasonLabels: {
       auth_expired: 'Истёк или отозван доступ к каналу',
@@ -219,41 +245,47 @@ const resultsCopyRu: ResultsCopy = {
       media_invalid: 'Формат или размер медиа отклонены площадкой',
       network_timeout: 'Сетевой таймаут площадки',
       unknown_error: 'Неизвестная ошибка публикации',
+      unconfirmed_delivery:
+        'Площадка не подтвердила выход поста — проверьте канал вручную (автоповтор остановлен, чтобы не создать дубль)',
+      [UNCONFIRMED_PUBLICATION_MESSAGE_RU]:
+        'Площадка не подтвердила выход поста — проверьте канал вручную (автоповтор остановлен, чтобы не создать дубль)',
     },
   },
   kpis: {
     attentionLabel: 'Просмотры и охват',
     attentionHint:
-      'Сумма подтверждённых просмотров (или охвата, если просмотры не отдаются) по всем публикациям периода. Неизвестные метрики не подменяются нулём.',
-    attentionNote: (postsCount) => `Публикаций за период: ${postsCount}`,
+      'Сумма подтверждённых просмотров (или охвата, если площадка не отдаёт просмотры) по всем публикациям периода. Неизвестные метрики не подменяются нулём.',
+    attentionNote: (postsCount) => `Постов: ${postsCount}`,
     engagementsLabel: 'Вовлечения',
     engagementsHint:
-      'Сумма лайков, реакций, комментариев, репостов и сохранений по публикациям выбранного окна.',
+      'Сумма лайков, реакций, комментариев, репостов и сохранений по публикациям выбранного периода.',
     engagementsNote: 'Реакции, сохранения, репосты и комментарии',
     clicksLabel: 'Переходы по ссылкам',
     clicksHint:
-      'Агрегированные клики по коротким и UTM-ссылкам организации без сбора IP, cookies и персональных данных.',
+      'Клики по коротким и UTM-ссылкам организации без сбора IP, cookies и персональных данных.',
     clicksNote: 'Короткие и UTM-ссылки пространства',
     hitShareLabel: 'Выше нормы канала',
     hitShareHint:
-      'Доля публикаций, набравших ≥ 2× от медианы последних 15–30 сопоставимых постов того же канала и формата.',
+      'Доля публикаций, набравших от 2× медианы последних 15–30 сопоставимых постов того же канала и формата (расчёт включается от 5 постов на канал).',
     hitShareNote: (aboveNorm, total) =>
-      total > 0 ? `${aboveNorm} из ${total} оценённых постов` : 'Копим от 5 постов на канал',
+      total > 0 ? `${aboveNorm} из ${total} постов` : '',
     audienceDeltaFormat: (total, delta) =>
       delta ? `Аудитория: ${total} (${delta})` : `Аудитория: ${total}`,
   },
   chart: {
     title: 'Динамика по дням',
-    description: 'Распределение просмотров, вовлечений и переходов по датам выхода.',
+    description:
+      'Суммарные просмотры, вовлечения или переходы по ссылкам, сгруппированные по дате выхода публикаций.',
     metricModeLabel: 'Показатель графика',
     viewsSeries: 'Просмотры',
     interactionsSeries: 'Вовлечения',
     clicksSeries: 'Переходы',
-    emptySeries: 'За выбранный период нет точек для построения графика.',
+    emptySeries: 'За выбранный период нет данных для графика.',
   },
   channels: {
-    title: 'Подключённые каналы',
-    connectCta: 'Подключить канал',
+    title: 'Каналы',
+    hint: 'Подключённые площадки организации, прирост подписчиков за период и ручной запуск синхронизации свежих публикаций.',
+    connectCta: 'Подключить',
     syncCta: 'Обновить',
     syncingLabel: 'Синхронизация канала',
     reconnectCta: 'Переподключить',
@@ -270,35 +302,43 @@ const resultsCopyRu: ResultsCopy = {
     baselineLabels: {
       ready: 'Норма рассчитана',
       collecting: 'Копим базу (<5)',
-      policy_restricted: 'Сырые счётчики YT',
+      policy_restricted: 'Счётчики YT',
+    },
+    baselineHints: {
+      collecting:
+        'Для расчёта медианной нормы канала нужно минимум 5 сопоставимых публикаций.',
+      policy_restricted:
+        'Показаны точные счётчики YouTube; расчётные индексы включаются после подтверждения политики YouTube для канала.',
     },
   },
   table: {
-    sectionTitle: 'Что заходит и не заходит',
+    sectionTitle: 'Публикации',
+    sectionHint:
+      'Сравнение каждого поста или кросс-платформенного выпуска с медианной нормой своего канала и формата, кривая набора за первые 30 дней и вовлечённость.',
     caption: 'Таблица результатов публикаций и кросс-платформенных выпусков',
     modeLabel: 'Режим таблицы',
-    modePosts: 'Все публикации',
-    modeReleases: 'По выпускам',
+    modePosts: 'Посты',
+    modeReleases: 'Выпуски',
     platformFilterLabel: 'Площадка',
     formatFilterLabel: 'Формат',
-    verdictFilterLabel: 'Индекс к норме',
-    tagFilterLabel: 'Тег организации',
+    verdictFilterLabel: 'К норме',
+    tagFilterLabel: 'Тег',
     channelFilterLabel: 'Канал',
     searchPlaceholder: 'Поиск по заголовку, тексту или тегу…',
     searchLabel: 'Поиск публикаций',
     allPlatforms: 'Все площадки',
     allFormats: 'Все форматы',
-    allVerdicts: 'Любой результат',
+    allVerdicts: 'Все',
     allTags: 'Все теги',
     allChannels: 'Все каналы',
-    resetFilters: 'Сбросить фильтры',
+    resetFilters: 'Сбросить',
     columns: {
       publication: 'Публикация',
-      release: 'Выпуск (тема)',
-      verdict: 'К норме канала',
-      attention: 'Просмотры / охват',
-      trajectory: 'Набор 24ч → 30д',
-      engagement: 'Отклик и глубина',
+      release: 'Выпуск',
+      verdict: 'К норме',
+      attention: 'Просмотры',
+      trajectory: '24ч → 30д',
+      engagement: 'Отклик',
       clicks: 'Клики',
       actions: 'Детали',
     },
@@ -306,7 +346,7 @@ const resultsCopyRu: ResultsCopy = {
     collapseRelease: 'Свернуть адаптации выпуска',
     adaptationsCount: (count) => `Площадок: ${count}`,
     privateTelegramViewsHint:
-      'Для приватного Telegram-канала Bot API не отдаёт просмотры (остаются —), учитываются реакции, комментарии и клики по ссылкам.',
+      'Для приватного Telegram-канала Bot API не отдаёт просмотры (остаются —); учитываются реакции, комментарии и клики по ссылкам.',
     youtubePolicyHint:
       'Доступны точные счётчики YouTube; производные индексы включаются после подтверждения политики YouTube для канала.',
     collectingBaselineHint: (sampleSize) =>
@@ -315,7 +355,7 @@ const resultsCopyRu: ResultsCopy = {
     openExternalAction: 'Открыть пост',
     emptyFilteredTitle: 'По выбранным фильтрам публикаций нет',
     emptyFilteredDescription:
-      'Смените период, площадку или сбросьте фильтр вердикта, чтобы увидеть остальные публикации.',
+      'Смените период или сбросьте фильтры, чтобы увидеть остальные публикации.',
   },
   verdicts: {
     viral: 'Суперзалёт',
@@ -334,41 +374,41 @@ const resultsCopyRu: ResultsCopy = {
     story: 'История',
   },
   insights: {
-    sectionTitle: 'Форматы, теги и кандидаты на повтор',
+    sectionTitle: 'Форматы и теги',
     sectionDescription:
-      'Какие форматы и собственные теги пространства стабильно пробивают медиану, и что пора перезапустить.',
-    formatsTitle: 'По форматам площадок',
-    formatsEmpty: 'Появится после первых публикаций с метриками.',
-    tagsTitle: 'По тегам организации',
-    tagsEmpty:
-      'Добавьте собственные теги к постам или заготовкам, чтобы сравнивать темы без захардкоженных рубрик.',
+      'Какие форматы площадок и теги вашей команды показывают наибольший медианный охват и чаще пробивают норму канала.',
+    formatsTitle: 'Форматы',
+    formatsEmpty: 'Пока нет публикаций с метриками.',
+    tagsTitle: 'Теги',
+    tagsHint:
+      'Добавляйте собственные теги к постам и заготовкам, чтобы сравнивать темы и рубрики по медианному охвату.',
+    tagsEmpty: 'Теги пока не добавлены.',
     postsShort: (count) => `${count} публ.`,
     medianShort: 'Медиана',
     aboveNormShort: 'Выше нормы',
-    evergreenTitle: 'Кандидаты на повтор (60–90+ дней)',
+    evergreenTitle: 'Кандидаты на повтор',
     evergreenDescription:
-      'Публикации старше 60 дней, которые ещё не перезапускались в последние 45 дней.',
-    windowLabel: 'Окно возраста',
-    window60to90: '60–90 дней',
-    window60Plus: 'Все старше 60 дней',
-    provenHitsTitle: 'Проверенные хиты (≥ 2× нормы)',
+      'Публикации старше 60 дней, которые не перезапускались в последние 45 дней и подходят для новой упаковки.',
+    windowLabel: 'Возраст постов',
+    window60to90: '60–90 дн.',
+    window60Plus: '60+ дн.',
+    provenHitsTitle: 'Проверенные хиты',
     provenHitsDescription:
-      'Сильный охват и попадание в аудиторию: переупакуйте в другой формат или выпустите повторно.',
+      'Набрали от 2× нормы канала: можно переупаковать в другой формат или выпустить повторно.',
     underReachedTitle: 'Сильный отклик при малом охвате',
     underReachedDescription:
-      'Охват ниже медианы канала, но сохранения, репосты или ER в верхних 25%: перезапустите с новым хуком или обложкой.',
-    evergreenEmpty:
-      'Пока нет зрелых публикаций старше 60 дней в этой категории.',
-    ageBadge: (days) => `${days} дн. назад`,
+      'Охват ниже медианы канала, но сохранения, репосты или вовлечённость попали в верхние 25%: перезапустите с новым хуком или обложкой.',
+    evergreenEmpty: 'Пока нет подходящих публикаций старше 60 дней.',
+    ageBadge: (days) => `${days} дн.`,
     bucketLabels: {
       proven_hit: 'Проверенный хит',
       high_engagement_low_reach: 'Топ-25% вовлечения',
     },
     recommendationLabels: {
-      repackage_format: 'Переупаковать в новый формат',
-      relaunch_new_hook: 'Перезапустить с новым хуком',
+      repackage_format: 'Переупакуйте в другой формат или выпустите повторно',
+      relaunch_new_hook: 'Перезапустите с новым заголовком или обложкой',
     },
-    createPieceCta: 'Создать заготовку по мотивам',
+    createPieceCta: 'В заготовку',
     creatingPieceLabel: 'Создаём заготовку',
   },
   inspector: {
@@ -377,7 +417,9 @@ const resultsCopyRu: ResultsCopy = {
     hide: 'Скрыть карточку разбора',
     show: 'Показать карточку разбора',
     closeAction: 'Закрыть',
-    trajectoryTitle: 'Кривая набора внимания',
+    trajectoryTitle: 'Динамика набора',
+    trajectoryHint:
+      'Снимки просмотров или охвата через 24 часа, 72 часа, 7 дней и 30 дней после публикации.',
     trajectoryBuckets: {
       h24: '24ч',
       h72: '72ч',
@@ -385,7 +427,7 @@ const resultsCopyRu: ResultsCopy = {
       d30: '30д',
       latest: 'Сейчас',
     },
-    metricsTitle: 'Точные метрики площадки',
+    metricsTitle: 'Метрики площадки',
     views: 'Просмотры',
     reach: 'Охват',
     likes: 'Лайки',
@@ -399,8 +441,10 @@ const resultsCopyRu: ResultsCopy = {
     er: 'Вовлечённость (ER)',
     avgWatchDuration: 'Среднее удержание (сек)',
     avgWatchPercent: 'Доля досмотра',
-    releaseComparisonTitle: 'Сравнение площадок внутри выпуска',
-    releaseLinkTitle: 'Склейка в кросс-платформенный выпуск',
+    releaseComparisonTitle: 'Площадки внутри выпуска',
+    releaseLinkTitle: 'Связь с выпуском',
+    releaseLinkHint:
+      'Объединяет адаптации одной темы из разных каналов, чтобы считать суммарный охват и отклик выпуска.',
     unlinkFromReleaseCta: 'Отсоединить от выпуска',
     unlinkingLabel: 'Отсоединяем публикацию',
     mergeWithSuggestionCta: (title) => `Объединить с «${title}»`,
@@ -408,28 +452,28 @@ const resultsCopyRu: ResultsCopy = {
     mergeTargetLabel: 'Объединить с другой публикацией',
     mergeTargetPlaceholder: 'Выберите публикацию другого канала…',
     mergeConfirmCta: 'Склеить в выпуск',
-    openPieceCta: 'Открыть исходную заготовку',
-    createPieceCta: 'Создать заготовку по мотивам',
+    openPieceCta: 'Открыть заготовку',
+    createPieceCta: 'В заготовку',
     creatingPieceLabel: 'Создаём заготовку',
   },
   states: {
     loadingLabel: 'Загружаем результаты каналов',
     emptyNoChannelsTitle: 'Подключите первый канал, чтобы увидеть результаты',
     emptyNoChannelsDescription:
-      'Контент-завод автоматически подтянет последние 30–50 публикаций канала, рассчитает норму и покажет, какие темы и форматы заходят выше медианы.',
+      'Мы подтянем последние 30–50 публикаций, рассчитаем норму канала и покажем, что заходит лучше.',
     emptyConnectChannelCta: 'Подключить канал',
-    emptyNoPostsTitle: 'В подключённых каналах пока нет публикаций за период',
+    emptyNoPostsTitle: 'Нет публикаций за выбранный период',
     emptyNoPostsDescription:
-      'Запустите синхронизацию канала или выберите окно 90 дней, чтобы загрузить архив вышедших постов.',
-    disabledTitle: 'Все подключённые каналы сейчас выключены или требуют входа',
+      'Обновите канал или переключите период на 90 дней.',
+    disabledTitle: 'Подключённые каналы выключены или требуют входа',
     disabledDescription:
-      'Переподключите доступ в разделе «Каналы» — внешние метрики отключённых каналов скрыты до восстановления доступа.',
+      'Восстановите доступ в разделе «Каналы», чтобы снова видеть метрики.',
     errorTitle: 'Не удалось загрузить результаты',
     errorDescription:
-      'Проверьте соединение и повторите запрос — сохранённые снепшоты не пострадали.',
-    restrictedTitle: 'Доступ к результатам этого пространства ограничен',
+      'Проверьте соединение и повторите запрос — сохранённые данные не пострадали.',
+    restrictedTitle: 'Доступ к результатам ограничен',
     restrictedDescription:
-      'Войдите в рабочее пространство с действующим членством, чтобы просматривать аналитику каналов.',
+      'Войдите в рабочее пространство с действующим членством, чтобы просматривать результаты.',
     retryCta: 'Попробовать снова',
   },
 };
@@ -437,7 +481,8 @@ const resultsCopyRu: ResultsCopy = {
 const resultsCopyEn: ResultsCopy = {
   title: 'Results',
   description:
-    'Cross-platform channel pulse, per-channel baselines, unified releases, and evergreen republish candidates.',
+    'Cross-platform channel pulse, per-channel median baselines, unified releases, and evergreen republish candidates.',
+  hintFor: (subject) => `Hint: ${subject}`,
   discussPeriodLabel: 'Analyze with AI assistant',
   periodLabel: 'Period',
   periods: {
@@ -452,9 +497,21 @@ const resultsCopyEn: ResultsCopy = {
       if (problemChannels > 0) parts.push(`Channels needing action: ${problemChannels}`);
       return parts.join(' · ');
     },
-    failedPostsTitle: 'Publishing queue failures in period',
-    reconnectChannelsTitle: 'Access token reconnect required',
+    summaryActionNote: (failedPosts, problemChannels) => {
+      if (failedPosts > 0 && problemChannels > 0) {
+        return 'Inspect posts in Calendar and channel access';
+      }
+      if (failedPosts > 0) {
+        return 'Inspect affected posts in Calendar';
+      }
+      return 'Reconnect channel access in Channels';
+    },
+    failedPostsTitle: 'Failed publications',
+    failedPostsHint:
+      'Scheduled posts in the selected window that returned a platform error or did not receive delivery confirmation. Open Calendar to inspect or retry them.',
+    reconnectChannelsTitle: 'Access reconnect required',
     disabledChannelsTitle: 'Disabled channels',
+    openCalendarCta: 'Open calendar',
     openChannelsCta: 'Manage channels',
     failureReasonLabels: {
       auth_expired: 'Channel authorization expired or revoked',
@@ -462,13 +519,17 @@ const resultsCopyEn: ResultsCopy = {
       media_invalid: 'Media format or size rejected by platform',
       network_timeout: 'Platform network timeout',
       unknown_error: 'Unknown publishing error',
+      unconfirmed_delivery:
+        'Platform did not confirm delivery — check the channel manually (auto-retry paused to prevent duplicates)',
+      [UNCONFIRMED_PUBLICATION_MESSAGE_RU]:
+        'Platform did not confirm delivery — check the channel manually (auto-retry paused to prevent duplicates)',
     },
   },
   kpis: {
     attentionLabel: 'Views and reach',
     attentionHint:
       'Sum of verified views (or reach when views are not provided) across publications in the period. Unknown metrics stay — rather than 0.',
-    attentionNote: (postsCount) => `Publications in period: ${postsCount}`,
+    attentionNote: (postsCount) => `Posts: ${postsCount}`,
     engagementsLabel: 'Engagements',
     engagementsHint:
       'Total likes, reactions, comments, shares, and saves earned by publications in the selected window.',
@@ -479,9 +540,9 @@ const resultsCopyEn: ResultsCopy = {
     clicksNote: 'Workspace short and UTM links',
     hitShareLabel: 'Above channel norm',
     hitShareHint:
-      'Share of publications reaching ≥ 2× the median of the latest 15–30 comparable posts on the same channel and format.',
+      'Share of publications reaching ≥ 2× the median of the latest 15–30 comparable posts on the same channel and format (activates at 5+ posts).',
     hitShareNote: (aboveNorm, total) =>
-      total > 0 ? `${aboveNorm} of ${total} scored posts` : 'Collecting 5+ posts per channel',
+      total > 0 ? `${aboveNorm} of ${total} posts` : '',
     audienceDeltaFormat: (total, delta) =>
       delta ? `Audience: ${total} (${delta})` : `Audience: ${total}`,
   },
@@ -495,8 +556,9 @@ const resultsCopyEn: ResultsCopy = {
     emptySeries: 'No data points available in the selected window.',
   },
   channels: {
-    title: 'Connected channels',
-    connectCta: 'Connect channel',
+    title: 'Channels',
+    hint: 'Connected workspace accounts, follower delta for the selected window, and on-demand recent post sync.',
+    connectCta: 'Connect',
     syncCta: 'Sync',
     syncingLabel: 'Syncing channel',
     reconnectCta: 'Reconnect',
@@ -513,35 +575,43 @@ const resultsCopyEn: ResultsCopy = {
     baselineLabels: {
       ready: 'Baseline ready',
       collecting: 'Collecting (<5)',
-      policy_restricted: 'Raw YT counters',
+      policy_restricted: 'YT counters',
+    },
+    baselineHints: {
+      collecting:
+        'At least 5 comparable channel posts are required to compute a median baseline.',
+      policy_restricted:
+        'Raw YouTube counters are shown; derived ratios unlock when a YouTube amendment grant is active.',
     },
   },
   table: {
-    sectionTitle: 'What outperforms and what underperforms',
+    sectionTitle: 'Publications',
+    sectionHint:
+      'Ranks every publication or cross-platform release against its own channel and format median, alongside the 24h → 30d trajectory and engagement rate.',
     caption: 'Ranked publications and cross-platform releases table',
     modeLabel: 'Table mode',
-    modePosts: 'All publications',
-    modeReleases: 'By releases',
+    modePosts: 'Posts',
+    modeReleases: 'Releases',
     platformFilterLabel: 'Platform',
     formatFilterLabel: 'Format',
-    verdictFilterLabel: 'Channel norm index',
-    tagFilterLabel: 'Workspace tag',
+    verdictFilterLabel: 'Vs norm',
+    tagFilterLabel: 'Tag',
     channelFilterLabel: 'Channel',
     searchPlaceholder: 'Search title, hook, or tag…',
     searchLabel: 'Search publications',
     allPlatforms: 'All platforms',
     allFormats: 'All formats',
-    allVerdicts: 'Any verdict',
+    allVerdicts: 'All',
     allTags: 'All tags',
     allChannels: 'All channels',
-    resetFilters: 'Reset filters',
+    resetFilters: 'Reset',
     columns: {
       publication: 'Publication',
-      release: 'Release (topic)',
-      verdict: 'Vs channel norm',
-      attention: 'Views / reach',
-      trajectory: '24h → 30d curve',
-      engagement: 'Depth & response',
+      release: 'Release',
+      verdict: 'Vs norm',
+      attention: 'Views',
+      trajectory: '24h → 30d',
+      engagement: 'Response',
       clicks: 'Clicks',
       actions: 'Details',
     },
@@ -577,41 +647,41 @@ const resultsCopyEn: ResultsCopy = {
     story: 'Story',
   },
   insights: {
-    sectionTitle: 'Formats, workspace tags, and evergreen queue',
+    sectionTitle: 'Formats and tags',
     sectionDescription:
-      'See which formats and custom workspace tags beat channel medians, and pick proven posts ready for a second life.',
-    formatsTitle: 'By platform format',
-    formatsEmpty: 'Appears once publications with metrics are synced.',
-    tagsTitle: 'By workspace custom tags',
-    tagsEmpty:
-      'Tag posts or content pieces to compare your own topics without hardcoded rubrics.',
+      'Compare platform formats and workspace tags by median reach and share of posts outperforming channel norms.',
+    formatsTitle: 'Formats',
+    formatsEmpty: 'No publications with synced metrics yet.',
+    tagsTitle: 'Tags',
+    tagsHint:
+      'Tag posts or content pieces to compare your topics by median reach and hit rate.',
+    tagsEmpty: 'No tags added yet.',
     postsShort: (count) => `${count} ${count === 1 ? 'post' : 'posts'}`,
     medianShort: 'Median',
     aboveNormShort: 'Above norm',
-    evergreenTitle: 'Republish candidates (60–90+ days)',
+    evergreenTitle: 'Republish candidates',
     evergreenDescription:
       'Publications at least 60 days old that have not been relaunched in the past 45 days.',
-    windowLabel: 'Age window',
-    window60to90: '60–90 days',
-    window60Plus: 'All 60+ days',
-    provenHitsTitle: 'Proven hits (≥ 2× channel norm)',
+    windowLabel: 'Post age',
+    window60to90: '60–90d',
+    window60Plus: '60+d',
+    provenHitsTitle: 'Proven hits',
     provenHitsDescription:
-      'Strong reach and resonance: repackage into another format or schedule an evergreen rerun.',
+      'Reached ≥ 2× channel norm: repackage into another format or schedule an evergreen rerun.',
     underReachedTitle: 'Strong response, low reach',
     underReachedDescription:
       'Below-median reach, but saves, shares, or ER landed in the top 25% of the channel: relaunch with a sharper hook or cover.',
-    evergreenEmpty:
-      'No mature 60+ day publications qualify for this bucket yet.',
-    ageBadge: (days) => `${days}d ago`,
+    evergreenEmpty: 'No mature 60+ day publications qualify yet.',
+    ageBadge: (days) => `${days}d`,
     bucketLabels: {
       proven_hit: 'Proven hit',
       high_engagement_low_reach: 'Top-25% response',
     },
     recommendationLabels: {
-      repackage_format: 'Repackage into new format',
-      relaunch_new_hook: 'Relaunch with stronger hook',
+      repackage_format: 'Repackage into another format or rerun',
+      relaunch_new_hook: 'Relaunch with a sharper hook or cover',
     },
-    createPieceCta: 'Create piece from post',
+    createPieceCta: 'Create piece',
     creatingPieceLabel: 'Creating piece',
   },
   inspector: {
@@ -620,7 +690,9 @@ const resultsCopyEn: ResultsCopy = {
     hide: 'Hide inspector panel',
     show: 'Show inspector panel',
     closeAction: 'Close',
-    trajectoryTitle: 'Attention trajectory',
+    trajectoryTitle: 'Trajectory',
+    trajectoryHint:
+      'Views or reach snapshots recorded 24h, 72h, 7d, and 30d after publication.',
     trajectoryBuckets: {
       h24: '24h',
       h72: '72h',
@@ -628,7 +700,7 @@ const resultsCopyEn: ResultsCopy = {
       d30: '30d',
       latest: 'Latest',
     },
-    metricsTitle: 'Exact platform counters',
+    metricsTitle: 'Platform counters',
     views: 'Views',
     reach: 'Reach',
     likes: 'Likes',
@@ -642,8 +714,10 @@ const resultsCopyEn: ResultsCopy = {
     er: 'Engagement rate',
     avgWatchDuration: 'Avg watch duration (s)',
     avgWatchPercent: 'Avg view percentage',
-    releaseComparisonTitle: 'Cross-platform release comparison',
-    releaseLinkTitle: 'Cross-platform release grouping',
+    releaseComparisonTitle: 'Platforms in release',
+    releaseLinkTitle: 'Release link',
+    releaseLinkHint:
+      'Groups adaptations of the same topic across channels to aggregate total reach and response.',
     unlinkFromReleaseCta: 'Unlink from release',
     unlinkingLabel: 'Unlinking publication',
     mergeWithSuggestionCta: (title) => `Merge with “${title}”`,
@@ -651,25 +725,25 @@ const resultsCopyEn: ResultsCopy = {
     mergeTargetLabel: 'Merge with another publication',
     mergeTargetPlaceholder: 'Select a post from another channel…',
     mergeConfirmCta: 'Merge into release',
-    openPieceCta: 'Open source piece',
-    createPieceCta: 'Create piece from post',
+    openPieceCta: 'Open piece',
+    createPieceCta: 'Create piece',
     creatingPieceLabel: 'Creating piece',
   },
   states: {
     loadingLabel: 'Loading channel results',
     emptyNoChannelsTitle: 'Connect your first channel to see results',
     emptyNoChannelsDescription:
-      'Content Factory imports the latest 30–50 channel publications automatically, calculates your channel median, and highlights what outperforms.',
+      'We import your latest 30–50 posts automatically, compute channel baselines, and highlight what outperforms.',
     emptyConnectChannelCta: 'Connect channel',
-    emptyNoPostsTitle: 'No publications found in the selected window',
+    emptyNoPostsTitle: 'No publications in the selected window',
     emptyNoPostsDescription:
-      'Trigger a channel sync or switch to 90 days to inspect earlier publications.',
+      'Sync a channel or switch to 90 days to inspect earlier posts.',
     disabledTitle: 'Connected channels are paused or need reconnection',
     disabledDescription:
-      'Reconnect channel access in Channels — external metrics for disconnected accounts stay hidden until access is restored.',
+      'Restore channel access in Channels to resume metrics.',
     errorTitle: 'Could not load results',
     errorDescription:
-      'Check your connection and try again — stored metric snapshots remain intact.',
+      'Check your connection and try again — stored snapshots remain intact.',
     restrictedTitle: 'Results access is restricted',
     restrictedDescription:
       'Sign in with active workspace membership to view channel results.',
