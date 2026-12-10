@@ -1276,3 +1276,454 @@ describe('T6: zero-PII link tracking guard and Kutt multi-tenant isolation', () 
     expect(rels[0].totalViewsOrReach).toBeNull();
   });
 });
+
+describe('Near-real-time adaptive analytics sync, jitter guard, locking, and workspace sync', () => {
+  const syncMod = loadTypeScriptModule(
+    'libraries/nestjs-libraries/src/analytics-results/results-sync.service.ts',
+    {
+      'p-limit': () => (fn) => fn(),
+      'nestjs-temporal-core': { TemporalService: class {} },
+      '@contentfactory/nestjs-libraries/integrations/integration.manager': {
+        IntegrationManager: class {},
+      },
+      '@contentfactory/nestjs-libraries/integrations/analytics.snapshot.service':
+        { AnalyticsSnapshotService: class {} },
+      '@contentfactory/nestjs-libraries/integrations/refresh.integration.service':
+        { RefreshIntegrationService: class {} },
+      '@contentfactory/nestjs-libraries/redis/redis.service': { ioRedis: null },
+      './tracked-links.service': { TrackedLinksService: class {} },
+    }
+  );
+  const {
+    ResultsSyncService,
+    isChannelDueForAdaptiveSync,
+    isPostDueForMetricRefresh,
+  } = syncMod;
+  const resultsModel = loadTypeScriptModule(
+    'apps/frontend/src/components/platform-analytics/results.model.ts'
+  );
+
+  test('isChannelDueForAdaptiveSync and isPostDueForMetricRefresh eliminate 4h->8h jitter skips and enforce hot/fresh/mature tiers', () => {
+    // Regression: channel synced at 09:30:00.128Z checked at 13:30:00.050Z (or 2h fresh tier at 11:30:00.050Z,
+    // 30m hot tier at 10:00:00.050Z, 24h idle tier at +23h 59m 59s) MUST be due despite sub-second drift.
+    const baseSync = new Date('2026-12-10T09:30:00.128Z');
+
+    // Hot tier (< 6h post age): skipped at 15m, due at 25m–30m (even 78ms early)
+    const hotPostPub = new Date('2026-12-10T09:00:00.000Z');
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: hotPostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: new Date('2026-12-10T09:45:00.000Z').getTime(),
+      })
+    ).toBe(false);
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: hotPostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: new Date('2026-12-10T10:00:00.050Z').getTime(),
+      })
+    ).toBe(true);
+
+    // Fresh tier (6h..72h post age): skipped at 60m, due at 110m–120m (even 78ms early)
+    const freshPostPub = new Date('2026-12-09T12:00:00.000Z');
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: freshPostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: new Date('2026-12-10T10:30:00.000Z').getTime(),
+      })
+    ).toBe(false);
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: freshPostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: new Date('2026-12-10T11:30:00.050Z').getTime(),
+      })
+    ).toBe(true);
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: freshPostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: new Date('2026-12-10T13:30:00.050Z').getTime(),
+      })
+    ).toBe(true);
+
+    // Mature tier (72h..30d post age): skipped at 12h, due at 20h
+    const maturePostPub = new Date('2026-12-01T09:00:00.000Z');
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: maturePostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: baseSync.getTime() + 12 * 60 * 60 * 1_000,
+      })
+    ).toBe(false);
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: maturePostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: baseSync.getTime() + 20 * 60 * 60 * 1_000,
+      })
+    ).toBe(true);
+
+    // Idle tier (> 30d post age): due at 23h 59m 59s (24h with 15m jitter guard)
+    const oldPostPub = new Date('2026-10-01T09:00:00.000Z');
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: { publishedAt: oldPostPub, lastSyncedAt: baseSync },
+        checkedAtMs: null,
+        nowMs: baseSync.getTime() + 24 * 60 * 60 * 1_000 - 1_000,
+      })
+    ).toBe(true);
+
+    // Unsynced post: new post published AFTER checkedAtMs is immediately due;
+    // unmeasurable post published BEFORE checkedAtMs stays throttled for ~4h.
+    const checkedAtMs = new Date('2026-12-10T09:30:00.000Z').getTime();
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: {
+          publishedAt: new Date('2026-12-10T09:45:00.000Z'),
+          lastSyncedAt: null,
+        },
+        checkedAtMs,
+        nowMs: new Date('2026-12-10T10:00:00.000Z').getTime(),
+      })
+    ).toBe(true);
+    expect(
+      isChannelDueForAdaptiveSync({
+        latestTracked: {
+          publishedAt: new Date('2026-12-10T08:00:00.000Z'),
+          lastSyncedAt: null,
+        },
+        checkedAtMs,
+        nowMs: new Date('2026-12-10T10:00:00.000Z').getTime(),
+      })
+    ).toBe(false);
+
+    // Per-post metric refresh helper matches hot/fresh/mature tiers
+    expect(
+      isPostDueForMetricRefresh({
+        ageMs: 2 * 60 * 60 * 1_000,
+        sinceLastSyncMs: 25 * 60 * 1_000,
+        hasLatest: true,
+      })
+    ).toBe(true);
+    expect(
+      isPostDueForMetricRefresh({
+        ageMs: 2 * 60 * 60 * 1_000,
+        sinceLastSyncMs: 15 * 60 * 1_000,
+        hasLatest: true,
+      })
+    ).toBe(false);
+    expect(
+      isPostDueForMetricRefresh({
+        ageMs: 24 * 60 * 60 * 1_000,
+        sinceLastSyncMs: 110 * 60 * 1_000,
+        hasLatest: true,
+      })
+    ).toBe(true);
+  });
+
+  test('syncWorkspaceChannels handles onlyStale vs manual cooldown, and syncChannel enforces in-flight Redis lock', async () => {
+    const baseNow = new Date('2026-12-10T12:00:00.000Z');
+    const memoryStore = new Map();
+    const redis = {
+      async get(key) {
+        return memoryStore.has(key) ? memoryStore.get(key) : null;
+      },
+      async set(key, value, ...rest) {
+        if (rest.includes('NX') && memoryStore.has(key)) return null;
+        memoryStore.set(key, String(value));
+        return 'OK';
+      },
+      async del(key) {
+        memoryStore.delete(key);
+        return 1;
+      },
+    };
+
+    const integrations = [
+      {
+        id: 'ch-stale',
+        organizationId: 'org-1',
+        providerIdentifier: 'tiktok',
+        internalId: 'tt-1',
+        token: 'tok-1',
+        profile: '@stale',
+        disabled: false,
+        deletedAt: null,
+        inBetweenSteps: false,
+        refreshNeeded: false,
+      },
+      {
+        id: 'ch-fresh',
+        organizationId: 'org-1',
+        providerIdentifier: 'tiktok',
+        internalId: 'tt-2',
+        token: 'tok-2',
+        profile: '@fresh',
+        disabled: false,
+        deletedAt: null,
+        inBetweenSteps: false,
+        refreshNeeded: false,
+      },
+      {
+        id: 'ch-empty-checked',
+        organizationId: 'org-1',
+        providerIdentifier: 'telegram',
+        internalId: '-100123456',
+        token: 'tg-tok',
+        profile: null,
+        disabled: false,
+        deletedAt: null,
+        inBetweenSteps: false,
+        refreshNeeded: false,
+      },
+    ];
+
+    const latestByChannel = new Map([
+      [
+        'ch-stale',
+        {
+          publishedAt: new Date('2026-12-10T10:00:00.000Z'),
+          lastSyncedAt: new Date('2026-12-10T11:30:00.000Z'), // 30m ago -> stale
+        },
+      ],
+      [
+        'ch-fresh',
+        {
+          publishedAt: new Date('2026-12-10T11:00:00.000Z'),
+          lastSyncedAt: new Date('2026-12-10T11:55:00.000Z'), // 5m ago -> fresh
+        },
+      ],
+      ['ch-empty-checked', null],
+    ]);
+
+    // Pre-mark empty private Telegram channel as checked 10m ago
+    memoryStore.set(
+      'cf:analytics-sync:checked:org-1:ch-empty-checked',
+      String(baseNow.getTime() - 10 * 60 * 1_000)
+    );
+
+    const syncedCalls = [];
+    let releaseFirstSync;
+    let firstSyncStarted;
+    const firstSyncGate = new Promise((resolve) => {
+      releaseFirstSync = resolve;
+    });
+    const firstSyncEntered = new Promise((resolve) => {
+      firstSyncStarted = resolve;
+    });
+    let holdFirstSync = false;
+
+    const fakeRepo = {
+      async listOrganizationIntegrations() {
+        return integrations;
+      },
+      async findIntegrationForOrg(orgId, id) {
+        return integrations.find((i) => i.id === id && i.organizationId === orgId) ?? null;
+      },
+      async findLatestTrackedPostForChannel(_orgId, id) {
+        return latestByChannel.get(id) ?? null;
+      },
+      async reactivateHiddenChannelPosts() {},
+      async listNativePublishedPostsForChannel() {
+        return [];
+      },
+      async listActiveTrackedPostsForChannelSync() {
+        return [];
+      },
+      async loadAutoReleaseReconciliationInputs() {
+        return {
+          trackedWithNative: [],
+          posts: [],
+          derivations: [],
+          campaignItems: [],
+          piecesById: new Map(),
+        };
+      },
+    };
+
+    const fakeAdapters = {
+      supportsExternalImport: () => true,
+      supportsMetricSync: () => true,
+      async listRecentPosts(ctx) {
+        syncedCalls.push(ctx.integrationId);
+        if (holdFirstSync && ctx.integrationId === 'ch-stale') {
+          firstSyncStarted();
+          await firstSyncGate;
+        }
+        return [];
+      },
+      async fetchPostMetricsBatch() {
+        return new Map();
+      },
+    };
+
+    const captureCalls = [];
+    const fakeSnapshots = {
+      async captureOne(integration, capturedAt) {
+        captureCalls.push({ integration, capturedAt });
+        return 1;
+      },
+    };
+    const service = new ResultsSyncService(
+      fakeRepo,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      fakeSnapshots
+    );
+    service.setRedisForTest(redis);
+    service.setAdaptersForTest(fakeAdapters);
+
+    // 1. onlyStale: true syncs only ch-stale, skipping ch-fresh (< 15m) and ch-empty-checked
+    const staleRes = await service.syncWorkspaceChannels('org-1', {
+      onlyStale: true,
+      now: baseNow,
+    });
+    expect(staleRes).toMatchObject({
+      status: 'ok',
+      evaluatedChannels: 3,
+      syncedChannels: 1,
+      skippedChannels: 2,
+      alreadySyncingChannels: 0,
+    });
+    expect(syncedCalls).toEqual(['ch-stale']);
+    expect(captureCalls).toHaveLength(1);
+    expect(captureCalls[0].integration).toMatchObject({
+      id: 'ch-stale',
+      providerIdentifier: 'tiktok',
+    });
+    expect(captureCalls[0].capturedAt).toEqual(baseNow);
+
+    // 2. Manual sync (onlyStale: false) immediately after respects 60s cooldown for ch-stale
+    syncedCalls.length = 0;
+    const manualRes = await service.syncWorkspaceChannels('org-1', {
+      onlyStale: false,
+      now: new Date(baseNow.getTime() + 10_000),
+    });
+    expect(manualRes.skippedChannels).toBe(1); // ch-stale on 60s cooldown
+    expect(manualRes.syncedChannels).toBe(2); // ch-fresh + ch-empty-checked
+    expect(syncedCalls).toEqual(['ch-fresh', 'ch-empty-checked']);
+
+    // 3. Concurrency lock prevents overlapping syncChannel calls and releases lock afterwards
+    syncedCalls.length = 0;
+    holdFirstSync = true;
+    const inFlight = service.syncChannel('org-1', 'ch-stale', { now: baseNow });
+    await firstSyncEntered;
+
+    const concurrent = await service.syncChannel('org-1', 'ch-stale', {
+      now: baseNow,
+    });
+    expect(concurrent).toEqual({
+      status: 'already_syncing',
+      importedCount: 0,
+      updatedSnapshots: 0,
+    });
+    expect(syncedCalls).toEqual(['ch-stale']);
+
+    releaseFirstSync();
+    const firstDone = await inFlight;
+    expect(firstDone.status).toBe('ok');
+
+    // Lock is released so subsequent call runs cleanly
+    holdFirstSync = false;
+    const afterUnlock = await service.syncChannel('org-1', 'ch-stale', {
+      now: baseNow,
+    });
+    expect(afterUnlock.status).toBe('ok');
+    expect(syncedCalls).toEqual(['ch-stale', 'ch-stale']);
+  });
+
+  test('Temporal post-metrics schedule runs every 30 minutes on main queue', () => {
+    const scheduleRegister = fs.readFileSync(
+      path.join(
+        ROOT,
+        'libraries/nestjs-libraries/src/temporal/post.metrics.schedule.register.v1.ts'
+      ),
+      'utf8'
+    );
+    expect(scheduleRegister).toContain("taskQueue: 'main'");
+    expect(scheduleRegister).toContain('postMetricsScheduledSyncWorkflowV1');
+    expect(scheduleRegister).toContain('{ minute: 0 }, { minute: 30 }');
+  });
+
+  test('frontend results.model formats relative sync freshness and detects stale connected channels', () => {
+    const refNow = new Date('2026-12-10T15:00:00.000Z');
+    expect(
+      resultsModel.formatRelativeSyncTime(
+        '2026-12-10T14:59:30.000Z',
+        'ru',
+        refNow
+      )
+    ).toBe('только что');
+    expect(
+      resultsModel.formatRelativeSyncTime(
+        '2026-12-10T14:59:30.000Z',
+        'en',
+        refNow
+      )
+    ).toBe('just now');
+    expect(
+      resultsModel.formatRelativeSyncTime(
+        '2026-12-10T14:42:00.000Z',
+        'ru',
+        refNow
+      )
+    ).toBe('18 мин назад');
+    expect(
+      resultsModel.formatRelativeSyncTime(
+        '2026-12-10T14:42:00.000Z',
+        'en',
+        refNow
+      )
+    ).toBe('18m ago');
+    expect(
+      resultsModel.formatRelativeSyncTime(
+        '2026-12-10T12:00:00.000Z',
+        'ru',
+        refNow
+      )
+    ).toBe('3 ч назад');
+    expect(
+      resultsModel.formatRelativeSyncTime(
+        '2026-12-10T12:00:00.000Z',
+        'en',
+        refNow
+      )
+    ).toBe('3h ago');
+    expect(
+      resultsModel.formatRelativeSyncTime('2026-12-08T12:00:00.000Z', 'en', refNow)
+    ).toBe('12/08');
+    expect(resultsModel.formatRelativeSyncTime(null, 'ru', refNow)).toBeNull();
+    expect(
+      resultsModel.formatRelativeSyncTime('invalid', 'ru', refNow)
+    ).toBeNull();
+
+    expect(
+      resultsModel.hasStaleConnectedChannel(
+        [
+          { status: 'connected', lastSyncedAt: '2026-12-10T14:50:00.000Z' },
+          { status: 'disabled', lastSyncedAt: null },
+        ],
+        refNow.getTime()
+      )
+    ).toBe(false);
+    expect(
+      resultsModel.hasStaleConnectedChannel(
+        [
+          { status: 'connected', lastSyncedAt: '2026-12-10T14:40:00.000Z' },
+        ],
+        refNow.getTime()
+      )
+    ).toBe(true);
+    expect(
+      resultsModel.hasStaleConnectedChannel(
+        [{ status: 'connected', lastSyncedAt: null }],
+        refNow.getTime()
+      )
+    ).toBe(true);
+  });
+});

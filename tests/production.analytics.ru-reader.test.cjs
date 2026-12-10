@@ -38,7 +38,7 @@ const overviewWithFailures = {
   },
 };
 
-const render = (locale) =>
+const render = (locale, extraProps = {}) =>
   renderToStaticMarkup(
     React.createElement(view.ResultsDashboardView, {
       state: 'default',
@@ -48,29 +48,41 @@ const render = (locale) =>
       posts: scene.fixture.posts,
       releases: scene.fixture.releases,
       insights: scene.fixture.insights,
+      ...extraProps,
     })
   );
 
 describe('results dashboard speaks the reader language', () => {
   test('ru: KPIs, verdicts and failure classifications are Russian without English leaks', () => {
-    const markup = render('ru');
+    const markup = render('ru', {
+      onSyncAll: () => {},
+    });
     expect(markup).toContain('Просмотры и охват');
     expect(markup).toContain('Вовлечения');
     expect(markup).toContain('Выше нормы канала');
     expect(markup).toContain('Суперзалёт');
     expect(markup).toContain('Сетевой таймаут площадки');
     expect(markup).toContain('Истёк или отозван доступ к каналу');
+    expect(markup).toContain('Обновить всё');
+    expect(markup).toContain('data-results-sync-freshness');
+    expect(markup).toContain('Обновлено');
     expect(markup).not.toContain('Views and reach');
     expect(markup).not.toContain('Platform network timeout');
+    expect(markup).not.toContain('Sync all');
+    expect(markup).not.toContain('Updated ');
     // Unmapped provider-verbatim messages remain unchanged.
     expect(markup).toContain('Rate limit exceeded');
   });
 
   test('en: classifications and copy resolve to English sentences', () => {
-    const markup = render('en');
+    const markup = render('en', {
+      onSyncAll: () => {},
+    });
     expect(markup).toContain('Views and reach');
     expect(markup).toContain('Platform network timeout');
     expect(markup).toContain('Channel authorization expired or revoked');
+    expect(markup).toContain('Sync all');
+    expect(markup).toContain('Updated ');
     expect(copyMod.resultsCopyFor('en').health.failureReasonLabels.unknown_error).toBe(
       'Unknown publishing error'
     );

@@ -35,7 +35,9 @@ import {
 import {
   formatMetricNumber,
   formatPercentValue,
+  formatRelativeSyncTime,
   formatSignedDelta,
+  getLatestChannelSyncAt,
   resolveResultsSurfaceState,
   type EvaluatedResultsPost,
   type EvaluatedResultsRelease,
@@ -110,6 +112,9 @@ export interface ResultsDashboardViewProps {
   onSelectionChange?: (next: ResultsInspectorSelection | null) => void;
   syncingChannelId?: string | null;
   onSyncChannel?: (channelId: string) => void;
+  syncingAll?: boolean;
+  autoSyncing?: boolean;
+  onSyncAll?: () => void;
   creatingPieceId?: string | null;
   onCreatePiece?: (target: {
     trackedPostId?: string;
@@ -151,6 +156,9 @@ export function ResultsDashboardView({
   onSelectionChange,
   syncingChannelId,
   onSyncChannel,
+  syncingAll,
+  autoSyncing,
+  onSyncAll,
   creatingPieceId,
   onCreatePiece,
   mergingRelease,
@@ -347,6 +355,13 @@ export function ResultsDashboardView({
         ? t.chart.interactionsSeries
         : t.chart.clicksSeries;
 
+  const latestSyncedAt = getLatestChannelSyncAt(overview.channels);
+  const relativeSyncText = formatRelativeSyncTime(
+    latestSyncedAt,
+    locale,
+    overview.period.to
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-cf-canvas text-cf-ink lg:flex-row">
       <section
@@ -358,6 +373,28 @@ export function ResultsDashboardView({
         <PageHeader
           actions={
             <div className="flex flex-wrap items-center gap-[12px]">
+              {autoSyncing || relativeSyncText ? (
+                <span
+                  className="cf-caption text-cf-ink-muted tabular-nums"
+                  data-results-sync-freshness=""
+                >
+                  {autoSyncing
+                    ? t.channels.autoSyncingLabel
+                    : t.channels.lastUpdatedFormat(relativeSyncText!)}
+                </span>
+              ) : null}
+              {onSyncAll ? (
+                <Button
+                  variant="secondary"
+                  density="dense"
+                  loading={Boolean(syncingAll)}
+                  loadingLabel={t.channels.syncingAllLabel}
+                  disabled={Boolean(syncingChannelId)}
+                  onClick={onSyncAll}
+                >
+                  {t.channels.syncAllCta}
+                </Button>
+              ) : null}
               <Segmented
                 label={t.periodLabel}
                 value={String(days) as '7' | '30' | '90'}
@@ -661,6 +698,7 @@ export function ResultsDashboardView({
                           density="dense"
                           loading={isSyncing}
                           loadingLabel={t.channels.syncingLabel}
+                          disabled={Boolean(syncingAll)}
                           onClick={() => onSyncChannel(ch.id)}
                         >
                           {t.channels.syncCta}

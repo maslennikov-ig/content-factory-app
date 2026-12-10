@@ -6,14 +6,7 @@ export const postMetricsAdaptiveSyncScheduleIdV1 =
   'post-metrics-adaptive-sync-v1';
 
 const scheduleSpec = {
-  calendars: [
-    { hour: 1, minute: 30 },
-    { hour: 5, minute: 30 },
-    { hour: 9, minute: 30 },
-    { hour: 13, minute: 30 },
-    { hour: 17, minute: 30 },
-    { hour: 21, minute: 30 },
-  ],
+  calendars: [{ minute: 0 }, { minute: 30 }],
   timezone: 'UTC',
 };
 

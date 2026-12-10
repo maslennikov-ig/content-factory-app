@@ -23,6 +23,7 @@ import {
   ResultsInsightsQueryDto,
   ResultsOverviewQueryDto,
   ResultsPostsQueryDto,
+  SyncWorkspaceChannelsDto,
   UnlinkReleasePostDto,
   UpdateWorkspaceLinkSettingsDto,
 } from '@contentfactory/nestjs-libraries/dtos/analytics/results.analytics.dto';
@@ -113,6 +114,17 @@ export class AnalyticsController {
     @Body() body: CreateTrackedLinkDto
   ) {
     return this._trackedLinks.createTrackedLink(org.id, body);
+  }
+
+  @Post('/channels/sync-all')
+  @CheckPolicies([AuthorizationActions.Update, Sections.EDITOR])
+  async syncAllChannelsNow(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: SyncWorkspaceChannelsDto = {}
+  ) {
+    return this._resultsSync.syncWorkspaceChannels(org.id, {
+      onlyStale: Boolean(body?.onlyStale),
+    });
   }
 
   @Post('/channels/:integrationId/sync')

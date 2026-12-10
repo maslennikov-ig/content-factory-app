@@ -703,4 +703,25 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       return [];
     }
   }
+
+  async analyticsSnapshot(id: string, accessToken: string) {
+    const { client, youtube } = await clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+    const cleanId = typeof id === 'string' ? id.trim() : '';
+    const res = await youtube(client).channels.list({
+      part: ['statistics'],
+      ...(cleanId.startsWith('UC') ? { id: [cleanId] } : { mine: true }),
+    });
+    const stats = res.data.items?.[0]?.statistics;
+    if (!stats || stats.hiddenSubscriberCount) {
+      return [];
+    }
+    const raw = stats.subscriberCount;
+    const count =
+      raw === null || raw === undefined || raw === '' ? Number.NaN : Number(raw);
+    if (!Number.isFinite(count) || count < 0) {
+      return [];
+    }
+    return [{ metric: 'Subscribers', value: Math.round(count) }];
+  }
 }

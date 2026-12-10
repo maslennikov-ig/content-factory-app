@@ -140,7 +140,7 @@ describe('integration analytics snapshots', () => {
     ).toEqual(live);
   });
 
-  test('upserts one UTC snapshot per capable integration and isolates failures', async () => {
+  test('upserts one UTC snapshot per capable integration via captureOne and isolates failures', async () => {
     const upsert = jest.fn().mockResolvedValue({});
     const prisma = {
       integration: {
@@ -207,6 +207,39 @@ describe('integration analytics snapshots', () => {
       },
       update: { value: 123 },
     });
+
+    await expect(
+      service.captureOne(
+        {
+          id: 'provider-without-snapshots',
+          internalId: 'channel-c',
+          providerIdentifier: 'unsupported',
+          token: 'token',
+        },
+        new Date('2026-08-13T23:45:00.000Z')
+      )
+    ).resolves.toBe(0);
+  });
+
+  test('tiktok and youtube providers expose analyticsSnapshot for live follower tracking', () => {
+    const tiktokSrc = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        '../libraries/nestjs-libraries/src/integrations/social/tiktok.provider.ts'
+      ),
+      'utf8'
+    );
+    const youtubeSrc = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        '../libraries/nestjs-libraries/src/integrations/social/youtube.provider.ts'
+      ),
+      'utf8'
+    );
+    expect(tiktokSrc).toMatch(/async analyticsSnapshot\s*\(/);
+    expect(tiktokSrc).toContain("metric: 'Followers'");
+    expect(youtubeSrc).toMatch(/async analyticsSnapshot\s*\(/);
+    expect(youtubeSrc).toContain("metric: 'Subscribers'");
   });
 
   test('keeps a provider day that cannot be parsed off the time axis', () => {
@@ -331,7 +364,22 @@ const { AnalyticsScheduleRegisterV1, analyticsSnapshotScheduleIdV1 } =
     }
   );
 
-describe('the daily analytics schedule', () => {
+describe('the 2-hour analytics snapshot schedule', () => {
+  const expectedCalendars = [
+    { hour: 0, minute: 15 },
+    { hour: 2, minute: 15 },
+    { hour: 4, minute: 15 },
+    { hour: 6, minute: 15 },
+    { hour: 8, minute: 15 },
+    { hour: 10, minute: 15 },
+    { hour: 12, minute: 15 },
+    { hour: 14, minute: 15 },
+    { hour: 16, minute: 15 },
+    { hour: 18, minute: 15 },
+    { hour: 20, minute: 15 },
+    { hour: 22, minute: 15 },
+  ];
+
   const createTemporal = (create) => {
     const update = jest.fn().mockResolvedValue(undefined);
     const getHandle = jest.fn(() => ({ update }));
@@ -353,7 +401,7 @@ describe('the daily analytics schedule', () => {
     delete process.env.RUN_CRON;
   });
 
-  test('registers a daily UTC schedule that never overlaps itself', async () => {
+  test('registers a 2-hour UTC schedule that never overlaps itself', async () => {
     const create = jest.fn().mockResolvedValue({});
     const { temporal } = createTemporal(create);
 
@@ -362,7 +410,7 @@ describe('the daily analytics schedule', () => {
     const [[options]] = create.mock.calls;
     expect(options).toMatchObject({
       scheduleId: analyticsSnapshotScheduleIdV1,
-      spec: { calendars: [{ hour: 0, minute: 15 }], timezone: 'UTC' },
+      spec: { calendars: expectedCalendars, timezone: 'UTC' },
       policies: { overlap: 'SKIP' },
       action: {
         type: 'startWorkflow',
@@ -383,7 +431,7 @@ describe('the daily analytics schedule', () => {
     const [[updateFn]] = update.mock.calls;
     expect(updateFn({ state: { paused: false } })).toMatchObject({
       state: { paused: false },
-      spec: { calendars: [{ hour: 0, minute: 15 }], timezone: 'UTC' },
+      spec: { calendars: expectedCalendars, timezone: 'UTC' },
       policies: { overlap: 'SKIP' },
     });
   });

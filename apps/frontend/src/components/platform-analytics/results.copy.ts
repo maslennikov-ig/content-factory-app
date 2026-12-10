@@ -65,6 +65,11 @@ export interface ResultsCopy {
     connectCta: string;
     syncCta: string;
     syncingLabel: string;
+    syncAllCta: string;
+    syncingAllLabel: string;
+    autoSyncingLabel: string;
+    lastUpdatedFormat: (relative: string) => string;
+    syncAllRateLimitedToast: string;
     reconnectCta: string;
     followersLabel: string;
     attentionLabel: string;
@@ -288,6 +293,12 @@ const resultsCopyRu: ResultsCopy = {
     connectCta: 'Подключить',
     syncCta: 'Обновить',
     syncingLabel: 'Синхронизация канала',
+    syncAllCta: 'Обновить всё',
+    syncingAllLabel: 'Обновление всех каналов',
+    autoSyncingLabel: 'Обновляем данные…',
+    lastUpdatedFormat: (relative) => `Обновлено ${relative}`,
+    syncAllRateLimitedToast:
+      'Часть площадок временно ограничила запросы — обновим позже',
     reconnectCta: 'Переподключить',
     followersLabel: 'Подписчики',
     attentionLabel: 'Просмотры',
@@ -561,6 +572,12 @@ const resultsCopyEn: ResultsCopy = {
     connectCta: 'Connect',
     syncCta: 'Sync',
     syncingLabel: 'Syncing channel',
+    syncAllCta: 'Sync all',
+    syncingAllLabel: 'Syncing all channels',
+    autoSyncingLabel: 'Refreshing data…',
+    lastUpdatedFormat: (relative) => `Updated ${relative}`,
+    syncAllRateLimitedToast:
+      'Some platforms temporarily rate-limited sync — will retry later',
     reconnectCta: 'Reconnect',
     followersLabel: 'Followers',
     attentionLabel: 'Views',

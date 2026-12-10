@@ -1274,6 +1274,29 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  async analyticsSnapshot(_id: string, accessToken: string) {
+    const response = await fetch(
+      'https://open.tiktokapis.com/v2/user/info/?fields=follower_count',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
+    if (!response.ok) {
+      throw new Error(`TikTok follower snapshot failed: HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    const raw = data?.data?.user?.follower_count;
+    const count =
+      raw === null || raw === undefined || raw === '' ? Number.NaN : Number(raw);
+    if (!Number.isFinite(count) || count < 0) {
+      return [];
+    }
+    return [{ metric: 'Followers', value: Math.round(count) }];
+  }
+
   async missing(
     id: string,
     accessToken: string

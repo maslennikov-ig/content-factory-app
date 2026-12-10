@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
@@ -15,13 +15,14 @@ import {
 import { resolveResultsLocale, resultsCopyFor } from './results.copy';
 import type { EvergreenWindowMode } from './results.insights';
 import type { ResultsInspectorSelection } from './results.inspector';
-import type {
-  EvaluatedResultsPost,
-  EvaluatedResultsRelease,
-  ReleaseMergeSuggestion,
-  ResultsFormat,
-  ResultsInsightsModel,
-  ResultsOverviewResponse,
+import {
+  hasStaleConnectedChannel,
+  type EvaluatedResultsPost,
+  type EvaluatedResultsRelease,
+  type ReleaseMergeSuggestion,
+  type ResultsFormat,
+  type ResultsInsightsModel,
+  type ResultsOverviewResponse,
 } from './results.model';
 import type {
   ResultsTableFiltersState,
@@ -72,6 +73,9 @@ export const AnalyticsScreen = () => {
     useState<ResultsInspectorSelection | null>(null);
 
   const [syncingChannelId, setSyncingChannelId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [autoSyncing, setAutoSyncing] = useState(false);
+  const autoSyncAttemptedRef = useRef(false);
   const [creatingPieceId, setCreatingPieceId] = useState<string | null>(null);
   const [mergingRelease, setMergingRelease] = useState(false);
   const [unlinkingPost, setUnlinkingPost] = useState(false);
@@ -211,6 +215,76 @@ export const AnalyticsScreen = () => {
     [copy.states.errorTitle, fetch, revalidateAll, toaster]
   );
 
+  const handleSyncAll = useCallback(async () => {
+    setSyncingAll(true);
+    try {
+      const response = await fetch('/analytics/channels/sync-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ onlyStale: false }),
+      });
+      if (!response.ok) {
+        toaster.show(copy.states.errorTitle, 'warning');
+        return;
+      }
+      const data = (await response.json().catch(() => null)) as {
+        rateLimitedChannels?: number;
+      } | null;
+      if ((data?.rateLimitedChannels ?? 0) > 0) {
+        toaster.show(copy.channels.syncAllRateLimitedToast, 'warning');
+      }
+      await revalidateAll();
+    } catch {
+      toaster.show(copy.states.errorTitle, 'warning');
+    } finally {
+      setSyncingAll(false);
+    }
+  }, [
+    copy.channels.syncAllRateLimitedToast,
+    copy.states.errorTitle,
+    fetch,
+    revalidateAll,
+    toaster,
+  ]);
+
+  useEffect(() => {
+    if (!canEdit || !overviewSwr.data || autoSyncAttemptedRef.current) {
+      return;
+    }
+    const refMs = Date.parse(overviewSwr.data.period.to) || Date.now();
+    if (!hasStaleConnectedChannel(overviewSwr.data.channels, refMs)) {
+      return;
+    }
+    autoSyncAttemptedRef.current = true;
+    let cancelled = false;
+    setAutoSyncing(true);
+    void (async () => {
+      try {
+        const response = await fetch('/analytics/channels/sync-all', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ onlyStale: true }),
+        });
+        if (!response.ok || cancelled) return;
+        const data = (await response.json().catch(() => null)) as {
+          syncedChannels?: number;
+        } | null;
+        if (!cancelled && (data?.syncedChannels ?? 0) > 0) {
+          await revalidateAll();
+        }
+      } catch {
+        // Silent background refresh on visit; keep existing snapshot data without warning toast
+      } finally {
+        if (!cancelled) {
+          setAutoSyncing(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canEdit, fetch, overviewSwr.data, revalidateAll]);
+
   const handleCreatePiece = useCallback(
     async (target: { trackedPostId?: string; releaseGroupId?: string }) => {
       const busyKey = target.trackedPostId || target.releaseGroupId || 'busy';
@@ -345,6 +419,9 @@ export const AnalyticsScreen = () => {
       onSelectionChange={setRawSelection}
       syncingChannelId={syncingChannelId}
       onSyncChannel={canEdit ? handleSyncChannel : undefined}
+      syncingAll={syncingAll}
+      autoSyncing={autoSyncing}
+      onSyncAll={canEdit ? handleSyncAll : undefined}
       creatingPieceId={creatingPieceId}
       onCreatePiece={canEdit ? handleCreatePiece : undefined}
       mergingRelease={mergingRelease}

@@ -16,6 +16,49 @@ export class AnalyticsSnapshotService {
     private readonly integrationManager: IntegrationManager
   ) {}
 
+  async captureOne(
+    integration: {
+      id: string;
+      internalId: string;
+      providerIdentifier: string;
+      token: string;
+    },
+    now = new Date()
+  ): Promise<number> {
+    const provider = this.integrationManager.getSocialIntegration(
+      integration.providerIdentifier
+    );
+    if (!provider?.analyticsSnapshot) return 0;
+
+    const bucket = utcAnalyticsDay(now);
+    const values = await provider.analyticsSnapshot(
+      integration.internalId,
+      integration.token
+    );
+    let collected = 0;
+    for (const item of values) {
+      if (!Number.isFinite(item.value)) continue;
+      await this.prisma.integrationAnalyticsSnapshot.upsert({
+        where: {
+          integrationId_metric_bucket: {
+            integrationId: integration.id,
+            metric: item.metric,
+            bucket,
+          },
+        },
+        create: {
+          integrationId: integration.id,
+          metric: item.metric,
+          value: Math.round(item.value),
+          bucket,
+        },
+        update: { value: Math.round(item.value) },
+      });
+      collected += 1;
+    }
+    return collected;
+  }
+
   async captureAll(now = new Date()) {
     const integrations = await this.prisma.integration.findMany({
       where: {
@@ -31,41 +74,12 @@ export class AnalyticsSnapshotService {
         token: true,
       },
     });
-    const bucket = utcAnalyticsDay(now);
     let collected = 0;
     let failed = 0;
 
     for (const integration of integrations) {
-      const provider = this.integrationManager.getSocialIntegration(
-        integration.providerIdentifier
-      );
-      if (!provider?.analyticsSnapshot) continue;
-
       try {
-        const values = await provider.analyticsSnapshot(
-          integration.internalId,
-          integration.token
-        );
-        for (const item of values) {
-          if (!Number.isFinite(item.value)) continue;
-          await this.prisma.integrationAnalyticsSnapshot.upsert({
-            where: {
-              integrationId_metric_bucket: {
-                integrationId: integration.id,
-                metric: item.metric,
-                bucket,
-              },
-            },
-            create: {
-              integrationId: integration.id,
-              metric: item.metric,
-              value: Math.round(item.value),
-              bucket,
-            },
-            update: { value: Math.round(item.value) },
-          });
-          collected += 1;
-        }
+        collected += await this.captureOne(integration, now);
       } catch (error) {
         failed += 1;
         this.logger.warn(

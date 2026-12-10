@@ -36,6 +36,7 @@ export interface TelegramPublicPostEntry {
 export interface RedisLike {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ...args: any[]): Promise<unknown>;
+  del?(key: string): Promise<unknown>;
 }
 
 /**

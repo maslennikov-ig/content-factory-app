@@ -294,6 +294,68 @@ export function formatRatePer1k(rate: number | null | undefined): string {
   return `${rate.toFixed(1)}/1k`;
 }
 
+export const RESULTS_STALE_AFTER_MS = 15 * 60 * 1_000;
+
+export function getLatestChannelSyncAt(
+  channels: readonly ResultsChannelStripItem[]
+): string | null {
+  let latestMs = Number.NEGATIVE_INFINITY;
+  let latestIso: string | null = null;
+  for (const ch of channels) {
+    if (!ch.lastSyncedAt) continue;
+    const ms = Date.parse(ch.lastSyncedAt);
+    if (Number.isFinite(ms) && ms > latestMs) {
+      latestMs = ms;
+      latestIso = ch.lastSyncedAt;
+    }
+  }
+  return latestIso;
+}
+
+export function hasStaleConnectedChannel(
+  channels: readonly ResultsChannelStripItem[],
+  nowMs: number,
+  staleAfterMs = RESULTS_STALE_AFTER_MS
+): boolean {
+  return channels.some((ch) => {
+    if (ch.status !== 'connected') return false;
+    if (!ch.lastSyncedAt) return true;
+    const syncedMs = Date.parse(ch.lastSyncedAt);
+    if (!Number.isFinite(syncedMs)) return true;
+    return nowMs - syncedMs >= staleAfterMs;
+  });
+}
+
+export function formatRelativeSyncTime(
+  iso: string | null | undefined,
+  locale: 'ru' | 'en' = 'ru',
+  referenceNow?: Date | string | null
+): string | null {
+  if (!iso) return null;
+  const dtMs = Date.parse(iso);
+  if (!Number.isFinite(dtMs)) return null;
+  const refMs =
+    referenceNow instanceof Date
+      ? referenceNow.getTime()
+      : typeof referenceNow === 'string'
+        ? Date.parse(referenceNow)
+        : Date.now();
+  if (!Number.isFinite(refMs)) return null;
+  const diffMs = Math.max(0, refMs - dtMs);
+  if (diffMs < 60_000) {
+    return locale === 'ru' ? 'только что' : 'just now';
+  }
+  if (diffMs < 3_600_000) {
+    const mins = Math.floor(diffMs / 60_000);
+    return locale === 'ru' ? `${mins} мин назад` : `${mins}m ago`;
+  }
+  if (diffMs < 86_400_000) {
+    const hrs = Math.floor(diffMs / 3_600_000);
+    return locale === 'ru' ? `${hrs} ч назад` : `${hrs}h ago`;
+  }
+  return formatShortDate(iso, locale);
+}
+
 export function formatShortDate(
   iso: string,
   locale: 'ru' | 'en' = 'ru'

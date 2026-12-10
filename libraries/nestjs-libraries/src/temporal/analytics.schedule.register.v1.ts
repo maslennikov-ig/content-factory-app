@@ -6,7 +6,20 @@ export const analyticsSnapshotScheduleIdV1 =
   'integration-analytics-snapshots-v1';
 
 const scheduleSpec = {
-  calendars: [{ hour: 0, minute: 15 }],
+  calendars: [
+    { hour: 0, minute: 15 },
+    { hour: 2, minute: 15 },
+    { hour: 4, minute: 15 },
+    { hour: 6, minute: 15 },
+    { hour: 8, minute: 15 },
+    { hour: 10, minute: 15 },
+    { hour: 12, minute: 15 },
+    { hour: 14, minute: 15 },
+    { hour: 16, minute: 15 },
+    { hour: 18, minute: 15 },
+    { hour: 20, minute: 15 },
+    { hour: 22, minute: 15 },
+  ],
   timezone: 'UTC',
 };
 

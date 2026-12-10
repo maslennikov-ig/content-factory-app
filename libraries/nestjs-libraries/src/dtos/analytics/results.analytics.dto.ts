@@ -187,6 +187,12 @@ export class CreateTrackedLinkDto {
   utmContent?: string;
 }
 
+export class SyncWorkspaceChannelsDto {
+  @IsOptional()
+  @IsBoolean()
+  onlyStale?: boolean;
+}
+
 export class UpdateWorkspaceLinkSettingsDto {
   @IsIn(['BUILTIN', 'KUTT'])
   provider!: 'BUILTIN' | 'KUTT';

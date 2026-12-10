@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import pLimit from 'p-limit';
 import { TemporalService } from 'nestjs-temporal-core';
 import { IntegrationManager } from '@contentfactory/nestjs-libraries/integrations/integration.manager';
+import { AnalyticsSnapshotService } from '@contentfactory/nestjs-libraries/integrations/analytics.snapshot.service';
 import { RefreshIntegrationService } from '@contentfactory/nestjs-libraries/integrations/refresh.integration.service';
 import {
   hasSeparateRefreshToken,
@@ -35,11 +36,88 @@ export const CHANNEL_INITIAL_BACKFILL_WORKFLOW_V1 =
 export const POST_METRICS_SCHEDULED_SYNC_WORKFLOW_V1 =
   'postMetricsScheduledSyncWorkflowV1';
 
+const HOT_POST_WINDOW_MS = 6 * 60 * 60 * 1_000; // < 6h
+const HOT_SYNC_INTERVAL_MS = 30 * 60 * 1_000; // 30m
+const HOT_SYNC_JITTER_MS = 5 * 60 * 1_000; // effective 25m
 const FRESH_POST_WINDOW_MS = 72 * 60 * 60 * 1_000; // < 72h
-const FRESH_SYNC_INTERVAL_MS = 4 * 60 * 60 * 1_000; // 4h
+const FRESH_SYNC_INTERVAL_MS = 2 * 60 * 60 * 1_000; // 2h
+const FRESH_SYNC_JITTER_MS = 10 * 60 * 1_000; // effective 110m
 const MATURE_POST_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000; // <= 30d
 const MATURE_SYNC_INTERVAL_MS = 20 * 60 * 60 * 1_000; // ~1x/day
+const IDLE_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1_000; // 24h
+const IDLE_SYNC_JITTER_MS = 15 * 60 * 1_000; // effective 23h 45m
+const EMPTY_CHANNEL_RECHECK_MS = 4 * 60 * 60 * 1_000 - 15 * 60 * 1_000; // 3h 45m
+const DEFAULT_STALE_ON_VISIT_MS = 15 * 60 * 1_000; // 15m
+const MANUAL_SYNC_COOLDOWN_MS = 60 * 1_000; // 60s
+const CHANNEL_SYNC_LOCK_TTL_SECONDS = 90;
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1_000;
+
+export function isChannelDueForAdaptiveSync(input: {
+  latestTracked: { publishedAt: Date; lastSyncedAt: Date | null } | null;
+  checkedAtMs: number | null;
+  nowMs: number;
+}): boolean {
+  const { latestTracked, checkedAtMs, nowMs } = input;
+  if (!latestTracked) {
+    return (
+      checkedAtMs === null ||
+      nowMs - checkedAtMs >= EMPTY_CHANNEL_RECHECK_MS
+    );
+  }
+  const publishedMs = new Date(latestTracked.publishedAt).getTime();
+  if (!latestTracked.lastSyncedAt) {
+    // Sync newly published posts on the very next 30m tick even if the channel was checked recently,
+    // while keeping unmeasurable posts (e.g. private Telegram, TikTok v_inbox_) on the ~4h throttle.
+    return (
+      checkedAtMs === null ||
+      checkedAtMs < publishedMs ||
+      nowMs - checkedAtMs >= EMPTY_CHANNEL_RECHECK_MS
+    );
+  }
+  const postAgeMs = nowMs - publishedMs;
+  const sinceSyncMs =
+    nowMs - new Date(latestTracked.lastSyncedAt).getTime();
+  if (postAgeMs <= HOT_POST_WINDOW_MS) {
+    return sinceSyncMs >= HOT_SYNC_INTERVAL_MS - HOT_SYNC_JITTER_MS;
+  }
+  if (postAgeMs <= FRESH_POST_WINDOW_MS) {
+    return sinceSyncMs >= FRESH_SYNC_INTERVAL_MS - FRESH_SYNC_JITTER_MS;
+  }
+  if (postAgeMs <= MATURE_POST_WINDOW_MS) {
+    return sinceSyncMs >= MATURE_SYNC_INTERVAL_MS;
+  }
+  return sinceSyncMs >= IDLE_SYNC_INTERVAL_MS - IDLE_SYNC_JITTER_MS;
+}
+
+export function isPostDueForMetricRefresh(input: {
+  ageMs: number;
+  sinceLastSyncMs: number;
+  hasLatest: boolean;
+  forceImport?: boolean;
+}): boolean {
+  if (!input.hasLatest || input.forceImport) {
+    return true;
+  }
+  if (
+    input.ageMs <= HOT_POST_WINDOW_MS &&
+    input.sinceLastSyncMs >= HOT_SYNC_INTERVAL_MS - HOT_SYNC_JITTER_MS
+  ) {
+    return true;
+  }
+  if (
+    input.ageMs <= FRESH_POST_WINDOW_MS &&
+    input.sinceLastSyncMs >= FRESH_SYNC_INTERVAL_MS - FRESH_SYNC_JITTER_MS
+  ) {
+    return true;
+  }
+  if (
+    input.ageMs <= MATURE_POST_WINDOW_MS &&
+    input.sinceLastSyncMs >= MATURE_SYNC_INTERVAL_MS
+  ) {
+    return true;
+  }
+  return false;
+}
 
 function cleanExcerpt(
   content: string | null | undefined,
@@ -93,7 +171,8 @@ export interface SyncChannelResult {
     | 'skipped_inactive'
     | 'rate_limited'
     | 'needs_reconnect'
-    | 'not_found';
+    | 'not_found'
+    | 'already_syncing';
   importedCount: number;
   updatedSnapshots: number;
   reason?: string;
@@ -103,20 +182,27 @@ export interface SyncChannelResult {
 export class ResultsSyncService {
   private readonly logger = new Logger(ResultsSyncService.name);
   private customAdapters?: ProviderPostSyncAdapters;
+  private customRedis?: RedisLike | null;
 
   constructor(
     private readonly repo: AnalyticsResultsRepository,
     @Optional() private readonly integrationManager?: IntegrationManager,
     @Optional() private readonly refreshService?: RefreshIntegrationService,
     @Optional() private readonly temporalService?: TemporalService,
-    @Optional() private readonly trackedLinks?: TrackedLinksService
+    @Optional() private readonly trackedLinks?: TrackedLinksService,
+    @Optional() private readonly analyticsSnapshots?: AnalyticsSnapshotService
   ) {}
 
   setAdaptersForTest(adapters: ProviderPostSyncAdapters): void {
     this.customAdapters = adapters;
   }
 
+  setRedisForTest(redis: RedisLike | null): void {
+    this.customRedis = redis;
+  }
+
   private get redis(): RedisLike | null {
+    if (this.customRedis !== undefined) return this.customRedis;
     return (ioRedis as unknown as RedisLike) ?? null;
   }
 
@@ -142,37 +228,83 @@ export class ResultsSyncService {
     return `cf:analytics-sync:checked:${organizationId}:${integrationId}`;
   }
 
-  private async wasChannelCheckedRecently(
+  private channelSyncLockKey(
     organizationId: string,
     integrationId: string
-  ): Promise<boolean> {
-    if (!this.redis) return false;
+  ): string {
+    return `cf:analytics-sync:lock:${organizationId}:${integrationId}`;
+  }
+
+  private async getChannelCheckedAt(
+    organizationId: string,
+    integrationId: string
+  ): Promise<number | null> {
+    if (!this.redis) return null;
     try {
-      return Boolean(
-        await this.redis.get(
-          this.emptyChannelCheckedKey(organizationId, integrationId)
-        )
+      const raw = await this.redis.get(
+        this.emptyChannelCheckedKey(organizationId, integrationId)
       );
+      if (!raw) return null;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : null;
     } catch {
-      return false;
+      return null;
     }
   }
 
   private async markChannelChecked(
     organizationId: string,
     integrationId: string,
+    nowMs: number,
     ttlSeconds = 4 * 3_600
   ): Promise<void> {
     if (!this.redis) return;
     try {
       await this.redis.set(
         this.emptyChannelCheckedKey(organizationId, integrationId),
-        String(Date.now()),
+        String(nowMs),
         'EX',
         ttlSeconds
       );
     } catch {
       // Best-effort Redis check stamp
+    }
+  }
+
+  private async acquireChannelSyncLock(
+    organizationId: string,
+    integrationId: string
+  ): Promise<boolean> {
+    if (!this.redis) return true;
+    try {
+      const acquired = await this.redis.set(
+        this.channelSyncLockKey(organizationId, integrationId),
+        '1',
+        'EX',
+        CHANNEL_SYNC_LOCK_TTL_SECONDS,
+        'NX'
+      );
+      return (
+        acquired === 'OK' ||
+        acquired === ('1' as any) ||
+        acquired === (true as any)
+      );
+    } catch {
+      return true;
+    }
+  }
+
+  private async releaseChannelSyncLock(
+    organizationId: string,
+    integrationId: string
+  ): Promise<void> {
+    if (!this.redis?.del) return;
+    try {
+      await this.redis.del(
+        this.channelSyncLockKey(organizationId, integrationId)
+      );
+    } catch {
+      // Best-effort Redis lock release
     }
   }
 
@@ -339,285 +471,334 @@ export class ResultsSyncService {
       return { status: 'rate_limited', importedCount: 0, updatedSnapshots: 0 };
     }
 
-    await this.repo.reactivateHiddenChannelPosts(organizationId, integrationId);
-
-    const activeIntegration = await this.ensureFreshToken(integration, now);
-    if (activeIntegration.refreshNeeded) {
-      return {
-        status: 'needs_reconnect',
-        importedCount: 0,
-        updatedSnapshots: 0,
-      };
-    }
-    const adapters = this.buildAdapters();
-    const platform = String(activeIntegration.providerIdentifier);
-    const isPublicTelegram =
-      platform === 'telegram' &&
-      Boolean(
-        normalizeTelegramPublicUsername(activeIntegration.internalId) ??
-          normalizeTelegramPublicUsername(activeIntegration.profile)
-      );
-    const expectsPrimaryViewsOrReach =
-      platform !== 'linkedin' &&
-      (platform !== 'telegram' || isPublicTelegram);
-
-    // Step 1: Upsert native PUBLISHED posts of this channel
-    const nativePosts = await this.repo.listNativePublishedPostsForChannel(
+    const lockAcquired = await this.acquireChannelSyncLock(
       organizationId,
-      integrationId,
-      100
+      integrationId
     );
-
-    for (const np of nativePosts) {
-      const externalId =
-        np.releaseId && np.releaseId !== 'missing'
-          ? String(np.releaseId)
-          : `native:${np.id}`;
-      const tagNames = (np.tags ?? [])
-        .map((tp: any) => tp?.tag?.name)
-        .filter(
-          (n: unknown): n is string => typeof n === 'string' && Boolean(n.trim())
-        );
-      const format = inferNativePostFormat(platform, np.settings, np.image);
-      const title = firstHeadingOrLine(np.title, np.content);
-      const excerpt = cleanExcerpt(np.content);
-
-      await this.repo.upsertNativePublishedPost(organizationId, {
-        integrationId,
-        postId: np.id,
-        externalPostId: externalId,
-        platform,
-        format,
-        title,
-        excerpt,
-        externalUrl: np.releaseURL ?? null,
-        publishedAt: np.publishDate,
-        customTags: tagNames,
-      });
+    if (!lockAcquired) {
+      return { status: 'already_syncing', importedCount: 0, updatedSnapshots: 0 };
     }
-
-    const syncCtx: ChannelSyncContext = {
-      organizationId,
-      integrationId,
-      platform,
-      internalId: String(activeIntegration.internalId || ''),
-      accessToken: String(activeIntegration.token || ''),
-      profile: activeIntegration.profile ?? null,
-    };
-
-    let importedCount = 0;
-    let updatedSnapshots = 0;
-
-    const executeProviderCalls = async (ctxToUse: ChannelSyncContext) => {
-      const inlineReadings = new Map<string, RawPostMetricsReading>();
-
-      // Step 2: Import recent 30–50 external posts from the connected channel
-      if (adapters.supportsExternalImport(platform)) {
-        const imported = await adapters.listRecentPosts(
-          ctxToUse,
-          options.importLimit ?? 40
-        );
-        for (const item of imported) {
-          if (!item.externalPostId) continue;
-          const format: ResultsFormat = (
-            RESULTS_FORMATS as readonly string[]
-          ).includes(item.format)
-            ? item.format
-            : 'post';
-          const { created } = await this.repo.upsertExternalImportedPost(
-            organizationId,
-            {
-              integrationId,
-              externalPostId: item.externalPostId,
-              platform,
-              format,
-              title: item.title,
-              excerpt: item.excerpt,
-              externalUrl: item.externalUrl,
-              publishedAt: item.publishedAt,
-            }
-          );
-          if (created) {
-            importedCount += 1;
-          }
-          inlineReadings.set(item.externalPostId, item.metrics);
-        }
-      }
-
-      // Step 3: Refresh metrics for due tracked posts (fresh <72h or maturing <=30d or missing latest)
-      const trackedRows = await this.repo.listActiveTrackedPostsForChannelSync(
-        organizationId,
-        integrationId,
-        80
-      );
-
-      const idsNeedingBatchFetch: string[] = [];
-      for (const row of trackedRows) {
-        if (row.externalPostId.startsWith('native:')) continue;
-        if (inlineReadings.has(row.externalPostId)) continue;
-        const ageMs = now.getTime() - new Date(row.publishedAt).getTime();
-        const sinceLastSync = row.lastSyncedAt
-          ? now.getTime() - new Date(row.lastSyncedAt).getTime()
-          : Number.POSITIVE_INFINITY;
-        const hasLatest = (row.snapshots ?? []).some(
-          (s: any) => s.ageBucket === 'latest'
-        );
-        if (
-          !hasLatest ||
-          options.forceImport ||
-          (ageMs <= FRESH_POST_WINDOW_MS &&
-            sinceLastSync >= FRESH_SYNC_INTERVAL_MS) ||
-          (ageMs <= MATURE_POST_WINDOW_MS &&
-            sinceLastSync >= MATURE_SYNC_INTERVAL_MS)
-        ) {
-          idsNeedingBatchFetch.push(row.externalPostId);
-        }
-      }
-
-      if (
-        idsNeedingBatchFetch.length > 0 &&
-        adapters.supportsMetricSync(platform)
-      ) {
-        const fetched = await adapters.fetchPostMetricsBatch(
-          ctxToUse,
-          idsNeedingBatchFetch
-        );
-        for (const [extId, reading] of fetched.entries()) {
-          inlineReadings.set(extId, reading);
-        }
-      }
-
-      // Step 4: Persist deduplicated time-bucketed snapshots (`24h | 72h | 7d | 30d | latest`)
-      for (const row of trackedRows) {
-        if (row.externalPostId.startsWith('native:')) {
-          continue;
-        }
-        const reading = inlineReadings.get(row.externalPostId) ?? null;
-        if (!reading) continue;
-
-        const hasPrimaryAttention =
-          reading.views !== null || reading.reach !== null;
-        const hasAnyCounter =
-          hasPrimaryAttention ||
-          reading.likes !== null ||
-          reading.comments !== null ||
-          reading.shares !== null ||
-          reading.saves !== null ||
-          reading.reactions !== null ||
-          reading.clicks !== null;
-        if (!hasAnyCounter) continue;
-
-        const existingBuckets = new Set<string>(
-          (row.snapshots ?? []).map((s: any) => String(s.ageBucket))
-        );
-        const candidateBuckets = resolveAgeBucketsToWrite(
-          new Date(row.publishedAt),
-          now,
-          existingBuckets
-        );
-        // Never freeze immutable 24h/72h/7d/30d milestones with views: null on views-based platforms
-        // when a transient limit/cap prevented measuring views in this tick!
-        const bucketsToWrite =
-          expectsPrimaryViewsOrReach && !hasPrimaryAttention
-            ? candidateBuckets.filter((b) => b === 'latest')
-            : candidateBuckets;
-
-        for (const bucket of bucketsToWrite) {
-          await this.repo.upsertMetricSnapshot(
-            organizationId,
-            row.id,
-            bucket,
-            reading,
-            now
-          );
-          updatedSnapshots += 1;
-        }
-
-        if (!expectsPrimaryViewsOrReach || hasPrimaryAttention) {
-          await this.repo.touchTrackedPostLastSyncedAt(
-            organizationId,
-            row.id,
-            now
-          );
-        }
-      }
-    };
 
     try {
-      await executeProviderCalls(syncCtx);
-    } catch (err: any) {
-      if (
-        err instanceof ProviderSyncAuthError ||
-        err?.code === 'PROVIDER_AUTH_EXPIRED'
-      ) {
-        // One retry if provider has a separate refresh token; otherwise mark refreshNeeded cleanly.
-        if (
-          hasSeparateRefreshToken(platform) &&
-          activeIntegration.refreshToken &&
-          this.refreshService
-        ) {
-          try {
-            const retried =
-              await this.refreshService.refresh(activeIntegration);
-            let newAccessToken = extractRefreshedAccessToken(retried);
-            if (!newAccessToken && retried) {
-              const reloaded = await this.repo.findIntegrationForOrg(
-                organizationId,
-                integrationId,
-                true
-              );
-              if (reloaded?.token && reloaded.token !== syncCtx.accessToken) {
-                newAccessToken = String(reloaded.token);
-              }
-            }
-            if (newAccessToken) {
-              await executeProviderCalls({
-                ...syncCtx,
-                accessToken: newAccessToken,
-              });
-              await this.reconcileAutoReleaseGroups(organizationId);
-              return { status: 'ok', importedCount, updatedSnapshots };
-            }
-          } catch {
-            // Fall through to mark refreshNeeded
-          }
-        }
-        await this.repo.markIntegrationRefreshNeeded(
-          organizationId,
-          integrationId
-        );
+      await this.repo.reactivateHiddenChannelPosts(
+        organizationId,
+        integrationId
+      );
+
+      const activeIntegration = await this.ensureFreshToken(integration, now);
+      if (activeIntegration.refreshNeeded) {
         return {
           status: 'needs_reconnect',
-          importedCount,
-          updatedSnapshots,
-          reason: err.code,
+          importedCount: 0,
+          updatedSnapshots: 0,
         };
       }
-      if (
-        err instanceof ProviderSyncRateLimitError ||
-        err?.code === 'PROVIDER_RATE_LIMITED'
-      ) {
-        await this.setChannelRateLimitBackoff(
+      const adapters = this.buildAdapters();
+      const platform = String(activeIntegration.providerIdentifier);
+      const isPublicTelegram =
+        platform === 'telegram' &&
+        Boolean(
+          normalizeTelegramPublicUsername(activeIntegration.internalId) ??
+            normalizeTelegramPublicUsername(activeIntegration.profile)
+        );
+      const expectsPrimaryViewsOrReach =
+        platform !== 'linkedin' &&
+        (platform !== 'telegram' || isPublicTelegram);
+
+      // Step 1: Upsert native PUBLISHED posts of this channel
+      const nativePosts = await this.repo.listNativePublishedPostsForChannel(
+        organizationId,
+        integrationId,
+        100
+      );
+
+      for (const np of nativePosts) {
+        const externalId =
+          np.releaseId && np.releaseId !== 'missing'
+            ? String(np.releaseId)
+            : `native:${np.id}`;
+        const tagNames = (np.tags ?? [])
+          .map((tp: any) => tp?.tag?.name)
+          .filter(
+            (n: unknown): n is string =>
+              typeof n === 'string' && Boolean(n.trim())
+          );
+        const format = inferNativePostFormat(platform, np.settings, np.image);
+        const title = firstHeadingOrLine(np.title, np.content);
+        const excerpt = cleanExcerpt(np.content);
+
+        await this.repo.upsertNativePublishedPost(organizationId, {
+          integrationId,
+          postId: np.id,
+          externalPostId: externalId,
+          platform,
+          format,
+          title,
+          excerpt,
+          externalUrl: np.releaseURL ?? null,
+          publishedAt: np.publishDate,
+          customTags: tagNames,
+        });
+      }
+
+      const syncCtx: ChannelSyncContext = {
+        organizationId,
+        integrationId,
+        platform,
+        internalId: String(activeIntegration.internalId || ''),
+        accessToken: String(activeIntegration.token || ''),
+        profile: activeIntegration.profile ?? null,
+      };
+
+      let importedCount = 0;
+      let updatedSnapshots = 0;
+
+      const executeProviderCalls = async (ctxToUse: ChannelSyncContext) => {
+        const inlineReadings = new Map<string, RawPostMetricsReading>();
+
+        // Step 2: Import recent 30–50 external posts from the connected channel
+        if (adapters.supportsExternalImport(platform)) {
+          const imported = await adapters.listRecentPosts(
+            ctxToUse,
+            options.importLimit ?? 40
+          );
+          for (const item of imported) {
+            if (!item.externalPostId) continue;
+            const format: ResultsFormat = (
+              RESULTS_FORMATS as readonly string[]
+            ).includes(item.format)
+              ? item.format
+              : 'post';
+            const { created } = await this.repo.upsertExternalImportedPost(
+              organizationId,
+              {
+                integrationId,
+                externalPostId: item.externalPostId,
+                platform,
+                format,
+                title: item.title,
+                excerpt: item.excerpt,
+                externalUrl: item.externalUrl,
+                publishedAt: item.publishedAt,
+              }
+            );
+            if (created) {
+              importedCount += 1;
+            }
+            inlineReadings.set(item.externalPostId, item.metrics);
+          }
+        }
+
+        // Step 3: Refresh metrics for due tracked posts (hot <6h, fresh <72h, maturing <=30d, or missing latest)
+        const trackedRows = await this.repo.listActiveTrackedPostsForChannelSync(
           organizationId,
           integrationId,
-          typeof err.retryAfterSeconds === 'number' ? err.retryAfterSeconds : 300
+          80
         );
-        return {
-          status: 'rate_limited',
-          importedCount,
-          updatedSnapshots,
-          reason: err.code,
-        };
-      }
-      throw err;
-    }
 
-    await this.markChannelChecked(organizationId, integrationId);
-    await this.trackedLinks
-      ?.refreshWorkspaceKuttLinks(organizationId, { now })
-      .catch(() => 0);
-    await this.reconcileAutoReleaseGroups(organizationId);
-    return { status: 'ok', importedCount, updatedSnapshots };
+        const idsNeedingBatchFetch: string[] = [];
+        for (const row of trackedRows) {
+          if (row.externalPostId.startsWith('native:')) continue;
+          if (inlineReadings.has(row.externalPostId)) continue;
+          const ageMs = now.getTime() - new Date(row.publishedAt).getTime();
+          const sinceLastSyncMs = row.lastSyncedAt
+            ? now.getTime() - new Date(row.lastSyncedAt).getTime()
+            : Number.POSITIVE_INFINITY;
+          const hasLatest = (row.snapshots ?? []).some(
+            (s: any) => s.ageBucket === 'latest'
+          );
+          if (
+            isPostDueForMetricRefresh({
+              ageMs,
+              sinceLastSyncMs,
+              hasLatest,
+              forceImport: options.forceImport,
+            })
+          ) {
+            idsNeedingBatchFetch.push(row.externalPostId);
+          }
+        }
+
+        if (
+          idsNeedingBatchFetch.length > 0 &&
+          adapters.supportsMetricSync(platform)
+        ) {
+          const fetched = await adapters.fetchPostMetricsBatch(
+            ctxToUse,
+            idsNeedingBatchFetch
+          );
+          for (const [extId, reading] of fetched.entries()) {
+            inlineReadings.set(extId, reading);
+          }
+        }
+
+        // Step 4: Persist deduplicated time-bucketed snapshots (`24h | 72h | 7d | 30d | latest`)
+        for (const row of trackedRows) {
+          if (row.externalPostId.startsWith('native:')) {
+            continue;
+          }
+          const reading = inlineReadings.get(row.externalPostId) ?? null;
+          if (!reading) continue;
+
+          const hasPrimaryAttention =
+            reading.views !== null || reading.reach !== null;
+          const hasAnyCounter =
+            hasPrimaryAttention ||
+            reading.likes !== null ||
+            reading.comments !== null ||
+            reading.shares !== null ||
+            reading.saves !== null ||
+            reading.reactions !== null ||
+            reading.clicks !== null;
+          if (!hasAnyCounter) continue;
+
+          const existingBuckets = new Set<string>(
+            (row.snapshots ?? []).map((s: any) => String(s.ageBucket))
+          );
+          const candidateBuckets = resolveAgeBucketsToWrite(
+            new Date(row.publishedAt),
+            now,
+            existingBuckets
+          );
+          // Never freeze immutable 24h/72h/7d/30d milestones with views: null on views-based platforms
+          // when a transient limit/cap prevented measuring views in this tick!
+          const bucketsToWrite =
+            expectsPrimaryViewsOrReach && !hasPrimaryAttention
+              ? candidateBuckets.filter((b) => b === 'latest')
+              : candidateBuckets;
+
+          for (const bucket of bucketsToWrite) {
+            await this.repo.upsertMetricSnapshot(
+              organizationId,
+              row.id,
+              bucket,
+              reading,
+              now
+            );
+            updatedSnapshots += 1;
+          }
+
+          if (!expectsPrimaryViewsOrReach || hasPrimaryAttention) {
+            await this.repo.touchTrackedPostLastSyncedAt(
+              organizationId,
+              row.id,
+              now
+            );
+          }
+        }
+      };
+
+      try {
+        await executeProviderCalls(syncCtx);
+      } catch (err: any) {
+        if (
+          err instanceof ProviderSyncAuthError ||
+          err?.code === 'PROVIDER_AUTH_EXPIRED'
+        ) {
+          // One retry if provider has a separate refresh token; otherwise mark refreshNeeded cleanly.
+          if (
+            hasSeparateRefreshToken(platform) &&
+            activeIntegration.refreshToken &&
+            this.refreshService
+          ) {
+            try {
+              const retried =
+                await this.refreshService.refresh(activeIntegration);
+              let newAccessToken = extractRefreshedAccessToken(retried);
+              if (!newAccessToken && retried) {
+                const reloaded = await this.repo.findIntegrationForOrg(
+                  organizationId,
+                  integrationId,
+                  true
+                );
+                if (reloaded?.token && reloaded.token !== syncCtx.accessToken) {
+                  newAccessToken = String(reloaded.token);
+                }
+              }
+              if (newAccessToken) {
+                await executeProviderCalls({
+                  ...syncCtx,
+                  accessToken: newAccessToken,
+                });
+                await this.analyticsSnapshots
+                  ?.captureOne(
+                    {
+                      id: activeIntegration.id,
+                      internalId: String(activeIntegration.internalId || ''),
+                      providerIdentifier: platform,
+                      token: newAccessToken,
+                    },
+                    now
+                  )
+                  .catch(() => 0);
+                await this.markChannelChecked(
+                  organizationId,
+                  integrationId,
+                  now.getTime()
+                );
+                await this.reconcileAutoReleaseGroups(organizationId);
+                return { status: 'ok', importedCount, updatedSnapshots };
+              }
+            } catch {
+              // Fall through to mark refreshNeeded
+            }
+          }
+          await this.repo.markIntegrationRefreshNeeded(
+            organizationId,
+            integrationId
+          );
+          return {
+            status: 'needs_reconnect',
+            importedCount,
+            updatedSnapshots,
+            reason: err.code,
+          };
+        }
+        if (
+          err instanceof ProviderSyncRateLimitError ||
+          err?.code === 'PROVIDER_RATE_LIMITED'
+        ) {
+          await this.setChannelRateLimitBackoff(
+            organizationId,
+            integrationId,
+            typeof err.retryAfterSeconds === 'number'
+              ? err.retryAfterSeconds
+              : 300
+          );
+          return {
+            status: 'rate_limited',
+            importedCount,
+            updatedSnapshots,
+            reason: err.code,
+          };
+        }
+        throw err;
+      }
+
+      await this.analyticsSnapshots
+        ?.captureOne(
+          {
+            id: activeIntegration.id,
+            internalId: String(activeIntegration.internalId || ''),
+            providerIdentifier: platform,
+            token: syncCtx.accessToken,
+          },
+          now
+        )
+        .catch(() => 0);
+      await this.markChannelChecked(
+        organizationId,
+        integrationId,
+        now.getTime()
+      );
+      await this.trackedLinks
+        ?.refreshWorkspaceKuttLinks(organizationId, { now })
+        .catch(() => 0);
+      await this.reconcileAutoReleaseGroups(organizationId);
+      return { status: 'ok', importedCount, updatedSnapshots };
+    } finally {
+      await this.releaseChannelSyncLock(organizationId, integrationId);
+    }
   }
 
   /**
@@ -837,10 +1018,138 @@ export class ResultsSyncService {
   }
 
   /**
+   * Synchronizes all active eligible channels of a single workspace.
+   * - When `onlyStale: true` (background refresh on Results page visit), syncs only channels whose latest sync is older than `staleAfterMs` (default 15m).
+   * - When `onlyStale: false` (explicit "Sync all" click), syncs all eligible channels subject to a 60s double-click cooldown.
+   */
+  async syncWorkspaceChannels(
+    organizationId: string,
+    options: {
+      onlyStale?: boolean;
+      staleAfterMs?: number;
+      now?: Date;
+      concurrency?: number;
+    } = {}
+  ): Promise<{
+    status: 'ok';
+    evaluatedChannels: number;
+    syncedChannels: number;
+    skippedChannels: number;
+    alreadySyncingChannels: number;
+    rateLimitedChannels: number;
+    reconnectNeededChannels: number;
+    syncedAt: string;
+  }> {
+    const now = options.now ?? new Date();
+    const nowMs = now.getTime();
+    const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_ON_VISIT_MS;
+    const channels = await this.repo.listOrganizationIntegrations(organizationId);
+    const adapters = this.buildAdapters();
+    const eligible = channels.filter(
+      (ch: any) =>
+        !ch.deletedAt &&
+        !ch.disabled &&
+        !ch.inBetweenSteps &&
+        !ch.refreshNeeded &&
+        adapters.supportsMetricSync(String(ch.providerIdentifier))
+    );
+
+    const dueChannels: string[] = [];
+    let skippedChannels = 0;
+
+    for (const ch of eligible) {
+      const checkedAtMs = await this.getChannelCheckedAt(organizationId, ch.id);
+      if (options.onlyStale) {
+        const latestTracked = await this.repo.findLatestTrackedPostForChannel(
+          organizationId,
+          ch.id
+        );
+        let isDue = false;
+        if (!latestTracked || !latestTracked.lastSyncedAt) {
+          isDue =
+            checkedAtMs === null ||
+            (latestTracked !== null &&
+              checkedAtMs < new Date(latestTracked.publishedAt).getTime()) ||
+            nowMs - checkedAtMs >= EMPTY_CHANNEL_RECHECK_MS;
+        } else {
+          const sinceSyncMs =
+            nowMs - new Date(latestTracked.lastSyncedAt).getTime();
+          isDue =
+            sinceSyncMs >= staleAfterMs &&
+            (checkedAtMs === null || nowMs - checkedAtMs >= staleAfterMs);
+        }
+        if (isDue) {
+          dueChannels.push(ch.id);
+        } else {
+          skippedChannels += 1;
+        }
+      } else {
+        if (
+          checkedAtMs !== null &&
+          nowMs - checkedAtMs < MANUAL_SYNC_COOLDOWN_MS
+        ) {
+          skippedChannels += 1;
+        } else {
+          dueChannels.push(ch.id);
+        }
+      }
+    }
+
+    const limit = pLimit(Math.max(1, Math.min(4, options.concurrency ?? 3)));
+    let syncedChannels = 0;
+    let alreadySyncingChannels = 0;
+    let rateLimitedChannels = 0;
+    let reconnectNeededChannels = 0;
+
+    await Promise.all(
+      dueChannels.map((integrationId) =>
+        limit(async () => {
+          try {
+            const res = await this.syncChannel(organizationId, integrationId, {
+              now,
+              forceImport: !options.onlyStale,
+              importLimit: 40,
+            });
+            if (res.status === 'ok') syncedChannels += 1;
+            else if (res.status === 'already_syncing') {
+              alreadySyncingChannels += 1;
+            } else if (res.status === 'rate_limited') {
+              rateLimitedChannels += 1;
+            } else if (res.status === 'needs_reconnect') {
+              reconnectNeededChannels += 1;
+            } else if (res.status === 'skipped_inactive') {
+              skippedChannels += 1;
+            }
+          } catch (err) {
+            this.logger.warn(
+              `Workspace channel sync failed for channel ${integrationId}: ${
+                err instanceof Error ? err.message : String(err)
+              }`
+            );
+          }
+        })
+      )
+    );
+
+    return {
+      status: 'ok',
+      evaluatedChannels: eligible.length,
+      syncedChannels,
+      skippedChannels,
+      alreadySyncingChannels,
+      rateLimitedChannels,
+      reconnectNeededChannels,
+      syncedAt: now.toISOString(),
+    };
+  }
+
+  /**
    * Adaptive scheduled sync across active channels (`p-limit` concurrency cap = 3):
-   * - Never-synced channels -> immediate initial backfill
-   * - Channels with posts `< 72h` old and `lastSyncedAt > 4h` ago -> sync
-   * - Channels with posts `<= 30d` old and `lastSyncedAt > 20h` ago -> sync
+   * - Never-synced channels or new posts published after last check -> sync
+   * - Channels with posts `< 6h` old and `lastSyncedAt >= 25m` ago (30m tier with jitter guard) -> sync
+   * - Channels with posts `< 72h` old and `lastSyncedAt >= 110m` ago (2h tier with jitter guard) -> sync
+   * - Channels with posts `<= 30d` old and `lastSyncedAt >= 20h` ago -> sync
+   * - Older channels with `lastSyncedAt >= 23h 45m` ago -> sync
    */
   async syncDueChannelsAdaptive(
     options: { now?: Date; concurrency?: number } = {}
@@ -851,6 +1160,7 @@ export class ResultsSyncService {
     reconnectNeededChannels: number;
   }> {
     const now = options.now ?? new Date();
+    const nowMs = now.getTime();
     const supportedProviders = [
       'youtube',
       'instagram',
@@ -881,29 +1191,17 @@ export class ResultsSyncService {
         ch.organizationId,
         ch.id
       );
-
-      if (!latestTracked || !latestTracked.lastSyncedAt) {
-        if (await this.wasChannelCheckedRecently(ch.organizationId, ch.id)) {
-          continue;
-        }
-        dueChannels.push({
-          organizationId: ch.organizationId,
-          integrationId: ch.id,
-        });
-        continue;
-      }
-
-      const postAgeMs =
-        now.getTime() - new Date(latestTracked.publishedAt).getTime();
-      const sinceSyncMs =
-        now.getTime() - new Date(latestTracked.lastSyncedAt).getTime();
+      const checkedAtMs = await this.getChannelCheckedAt(
+        ch.organizationId,
+        ch.id
+      );
 
       if (
-        (postAgeMs <= FRESH_POST_WINDOW_MS &&
-          sinceSyncMs >= FRESH_SYNC_INTERVAL_MS) ||
-        (postAgeMs <= MATURE_POST_WINDOW_MS &&
-          sinceSyncMs >= MATURE_SYNC_INTERVAL_MS) ||
-        sinceSyncMs >= 24 * 60 * 60 * 1_000
+        isChannelDueForAdaptiveSync({
+          latestTracked,
+          checkedAtMs,
+          nowMs,
+        })
       ) {
         dueChannels.push({
           organizationId: ch.organizationId,
