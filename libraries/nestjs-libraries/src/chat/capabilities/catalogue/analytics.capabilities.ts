@@ -398,7 +398,7 @@ export const analyticsReleaseLink = defineCapability({
   }).strict(),
   risk: 'write',
   door: door(AnalyticsController, 'linkReleasePost'),
-  untrusted: [],
+  untrusted: ['workspace-text'],
   run: async (ctx, input) => {
     try {
       return await ctx.service(ResultsDashboardService).linkPostToRelease(ctx.organizationId, {

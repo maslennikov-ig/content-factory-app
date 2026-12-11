@@ -169,7 +169,7 @@ describe('the tools', () => {
       linkClicks: 88,
       aboveNormPosts: 2,
     });
-    expect(run.linked).toMatchObject({
+    expect(run.linked.untrustedData.value).toMatchObject({
       ok: true,
       trackedPostId: 'ext-tiktok-1',
       releaseKey: 'launch-2026-q4-ep1',

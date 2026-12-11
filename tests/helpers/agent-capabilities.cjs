@@ -1534,6 +1534,25 @@ const factFixtures = () => {
         },
       },
     },
+    'analytics.release_link': {
+      input: { trackedPostId: 'tp-ext-1', releaseKey: 'rel-1' },
+      services: {
+        ResultsDashboardService: {
+          linkPostToRelease: async (organizationId, body) => {
+            if (organizationId !== 'org-1') throw new Error('not found');
+            return {
+              trackedPostId: body.trackedPostId,
+              source: 'EXTERNAL',
+              releaseGroupId: 'rg-1',
+              releaseKey: body.releaseKey || 'rel-1',
+              title: INJECTION,
+              previousReleaseGroupId: null,
+              manualLocked: true,
+            };
+          },
+        },
+      },
+    },
   };
 };
 

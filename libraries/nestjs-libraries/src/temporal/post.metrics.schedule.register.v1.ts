@@ -7,8 +7,8 @@ export const postMetricsAdaptiveSyncScheduleIdV1 =
 
 const scheduleSpec = {
   calendars: [
-    { hour: '*', minute: 0 },
-    { hour: '*', minute: 30 },
+    { hour: '*' as const, minute: 0 },
+    { hour: '*' as const, minute: 30 },
   ],
   timezone: 'UTC',
 };

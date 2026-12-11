@@ -282,27 +282,49 @@ describe('Area 1: PDF & Document uploads and Telegram sendDocument / <tg-documen
       permissions
     );
 
-    const prepared = await service.prepareUpload(
-      { organizationId: 'org-1', userId: 'user-1' },
-      'document',
-      {
-        name: 'Памятка_выпуск_1.pdf',
-        size: pdfBuf.length,
-        mimeType: 'application/pdf',
-        sha256,
-        uploadProofSha256: proof,
-      }
-    );
-    expect(prepared.limits.documentBytes).toBe(uploadLimits.MAX_DOCUMENT_UPLOAD_SIZE);
-    expect(prepared.kind).toBe('document');
+    const prevMcp = process.env.MCP_ENABLED;
+    const prevMcpUrl = process.env.MCP_URL;
+    const prevNextBackend = process.env.NEXT_PUBLIC_BACKEND_URL;
+    const prevFrontend = process.env.FRONTEND_URL;
+    process.env.MCP_ENABLED = 'true';
+    process.env.MCP_URL = 'http://localhost:3000/api';
+    process.env.NEXT_PUBLIC_BACKEND_URL = 'http://localhost:3000/api';
+    process.env.FRONTEND_URL = 'http://localhost:4200';
+    let prepared;
+    let bound;
+    let uploaded;
+    try {
+      prepared = await service.prepareUpload(
+        { organizationId: 'org-1', userId: 'user-1' },
+        'document',
+        {
+          name: 'Памятка_выпуск_1.pdf',
+          size: pdfBuf.length,
+          mimeType: 'application/pdf',
+          sha256,
+          uploadProofSha256: proof,
+        }
+      );
+      expect(prepared.limits.documentBytes).toBe(uploadLimits.MAX_DOCUMENT_UPLOAD_SIZE);
+      expect(prepared.kind).toBe('document');
 
-    const bound = await service.claim(preimage);
-    const uploaded = await service.upload(bound, {
-      path: pdfDiskPath,
-      size: pdfBuf.length,
-      originalname: 'Памятка_выпуск_1.pdf',
-      mimetype: 'application/pdf',
-    });
+      bound = await service.claim(preimage);
+      uploaded = await service.upload(bound, {
+        path: pdfDiskPath,
+        size: pdfBuf.length,
+        originalname: 'Памятка_выпуск_1.pdf',
+        mimetype: 'application/pdf',
+      });
+    } finally {
+      if (prevMcp === undefined) delete process.env.MCP_ENABLED;
+      else process.env.MCP_ENABLED = prevMcp;
+      if (prevMcpUrl === undefined) delete process.env.MCP_URL;
+      else process.env.MCP_URL = prevMcpUrl;
+      if (prevNextBackend === undefined) delete process.env.NEXT_PUBLIC_BACKEND_URL;
+      else process.env.NEXT_PUBLIC_BACKEND_URL = prevNextBackend;
+      if (prevFrontend === undefined) delete process.env.FRONTEND_URL;
+      else process.env.FRONTEND_URL = prevFrontend;
+    }
     expect(uploaded).toMatchObject({
       state: 'ready',
       media: expect.objectContaining({ mediaId: 'doc-media-1', kind: 'document' }),
@@ -1579,7 +1601,7 @@ describe('Area 5: Link EXTERNAL posts (e.g. TikTok Studio Web) into unified Rele
       { requestContext }
     );
     expect(attached.ok).toBe(true);
-    expect(attached.summary).toMatchObject({
+    expect(attached.summary.untrustedData.value).toMatchObject({
       trackedPostId: 'tp-tt-ext-1',
       source: 'EXTERNAL',
       releaseGroupId: 'rg-existing',
@@ -1600,7 +1622,7 @@ describe('Area 5: Link EXTERNAL posts (e.g. TikTok Studio Web) into unified Rele
       { requestContext }
     );
     expect(forcedMove.ok).toBe(true);
-    expect(forcedMove.summary).toMatchObject({
+    expect(forcedMove.summary.untrustedData.value).toMatchObject({
       releaseKey: 'brand-new-rel-2026',
       title: 'Unified Brand New Release',
     });

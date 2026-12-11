@@ -171,7 +171,10 @@ export class MediaService {
   }
 
   saveFile(org: string, fileName: string, filePath: string, originalName?: string, fileSize?: number) {
-    return this._mediaRepository.saveFile(org, fileName, filePath, originalName, fileSize);
+    if (fileSize !== undefined) {
+      return this._mediaRepository.saveFile(org, fileName, filePath, originalName, fileSize);
+    }
+    return this._mediaRepository.saveFile(org, fileName, filePath, originalName);
   }
 
   saveRegisteredObjectV1(org: string, fileName: string, filePath: string, originalName?: string) {

@@ -1423,6 +1423,10 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
           what: 'Вложения поста указаны неверно.',
           next: 'Выберите разные фото. Для альбома с подписью нужно хотя бы одно фото.',
         },
+        TELEGRAM_VIDEO_TOO_LARGE: {
+          what: 'Видео превышает лимит Telegram Bot API (50 МБ).',
+          next: 'Сожмите видео до 50 МБ или подключите локальный сервер Telegram Bot API.',
+        },
         MEDIA_UPLOAD_INVALID: {
           what: 'Не хватает данных для загрузки фото.',
           next: 'Передайте имя файла, размер и обе контрольные суммы.',
@@ -2515,6 +2519,10 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
         TELEGRAM_MEDIA_INVALID: {
           what: 'The post attachments are invalid.',
           next: 'Choose distinct photos. An album with a caption requires at least one photo.',
+        },
+        TELEGRAM_VIDEO_TOO_LARGE: {
+          what: 'The video exceeds the Telegram Bot API 50 MB limit.',
+          next: 'Compress the video to 50 MB or configure a local Telegram Bot API server.',
         },
         MEDIA_UPLOAD_INVALID: {
           what: 'Photo upload details are missing.',
