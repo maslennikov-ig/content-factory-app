@@ -129,6 +129,15 @@ test('an expired Telegram connection stops polling and starts again with a fresh
       {
         generateConnectWord,
       },
+    '@contentfactory/frontend/components/layout/new-modal': {
+      useModals: () => ({ closeAll: jest.fn() }),
+    },
+    '@contentfactory/react/choice/tabs': {
+      Tabs: 'div',
+      TabList: 'div',
+      Tab: 'button',
+      TabPanel: 'div',
+    },
     '@contentfactory/react/form/input': { Input: 'input' },
     '@contentfactory/react/form/button': { Button: 'button' },
     'copy-to-clipboard': { __esModule: true, default: jest.fn() },

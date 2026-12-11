@@ -77,6 +77,11 @@ const { TelegramUpdatesService } = loadTypeScriptModule(
     '@contentfactory/nestjs-libraries/locale/backend-strings': {
       resolveBackendLocale: () => 'en',
     },
+    './social/telegram-story-validation': {
+      encryptTelegramStoryRelayToken: (value) => value,
+      getTelegramStoryRelayDispatcher: () => undefined,
+      validateTelegramStoryRelayUrl: (url) => url,
+    },
     'node-telegram-bot-api': { __esModule: true, default: TelegramBot },
   }
 );
