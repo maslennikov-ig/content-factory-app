@@ -123,7 +123,12 @@ import { VIDEO_CAPABILITIES_V1 } from './catalogue/video.capabilities';
 import { ELEVENLABS_CAPABILITIES } from './catalogue/elevenlabs.capabilities';
 import { mediaGenerate, mediaKeep, mediaLibrary } from './catalogue/media.capabilities';
 import { MEDIA_UPLOAD_CAPABILITIES_V1 } from './catalogue/media-upload.capabilities.v1';
-import { telegramPublicationStatus, telegramPublishReady } from './catalogue/telegram-publication.capabilities';
+import {
+  telegramBusinessConnect,
+  telegramBusinessConnections,
+  telegramPublicationStatus,
+  telegramPublishReady,
+} from './catalogue/telegram-publication.capabilities';
 import { postPublicationStatus, postPublishReady } from './catalogue/post-publication.capabilities';
 import {
   pieceAnswer,
@@ -150,6 +155,8 @@ export const CAPABILITY_CATALOGUE: readonly CapabilityDeclaration[] = [
   ...MEDIA_UPLOAD_CAPABILITIES_V1 as readonly CapabilityDeclaration[],
   telegramPublishReady as CapabilityDeclaration,
   telegramPublicationStatus as CapabilityDeclaration,
+  telegramBusinessConnections as CapabilityDeclaration,
+  telegramBusinessConnect as CapabilityDeclaration,
   postPublishReady as CapabilityDeclaration,
   postPublicationStatus as CapabilityDeclaration,
   ...NATIVE_CLIP_PREPRODUCTION_CAPABILITIES_V1 as readonly CapabilityDeclaration[],

@@ -148,6 +148,44 @@ const fakes = [
     },
   },
   {
+    provide: token('@contentfactory/nestjs-libraries/integrations/telegram.updates.service', 'TelegramUpdatesService'),
+    useValue: {
+      listBusinessConnectionsForWorkspace: async (organizationId) =>
+        organizationId === 'org-1'
+          ? [
+              {
+                businessConnectionId: 'bc-e2e-1',
+                telegramUserId: '555001',
+                telegramUsername: 'igor_e2e',
+                displayName: 'Igor E2E',
+                canManageStories: true,
+                canReply: true,
+                isEnabled: true,
+                boundIntegrationId: null,
+                connectedAt: '2026-12-11T10:00:00.000Z',
+                revokedAt: null,
+              },
+            ]
+          : [],
+      bindBusinessConnection: async (_org, _user, body) => ({
+        businessConnectionId: body.businessConnectionId,
+        integrationId: 'int-biz-e2e',
+        name: '@igor_e2e',
+        canManageStories: true,
+        isEnabled: true,
+      }),
+      bindStoryRelayConnection: async (_org, _user, body) => ({
+        mode: 'relay',
+        integrationId: 'int-relay-e2e',
+        name: body.displayName || '@igor_e2e (Stories)',
+        handle: body.handle || null,
+        relayUrl: body.relayUrl,
+        canManageStories: true,
+        isEnabled: true,
+      }),
+    },
+  },
+  {
     provide: token('@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service', 'IntegrationService'),
     useValue: {
       getIntegrationsForChannelList: async (organizationId) =>
@@ -548,6 +586,34 @@ class Assistant {
     const overview = await call('analytics_overview', { days: 30 });
     const linked = await call('analytics_release_link', { trackedPostId: 'ext-tiktok-1', releaseKey: draftReq.releaseKey });
     return { draft, status, overview, linked, releaseBindings: [...releaseBindings] };
+  });
+
+  await step('telegramBusiness', async () => {
+    const prevRole = people.memberships['user-1:org-1'].role;
+    people.memberships['user-1:org-1'].role = 'ADMIN';
+    try {
+      const call = async (name, args) => {
+        const result = await client.callTool({ name, arguments: args });
+        const payload = JSON.parse(result.content[0].text);
+        if (!payload.ok) throw new Error(`Tool ${name} refused with ${payload.code}`);
+        return payload.summary;
+      };
+      const listed = await call('telegram_business_connections', {});
+      const connectedBot = await call('telegram_business_connect', {
+        mode: 'bot',
+        businessConnectionId: 'bc-e2e-1',
+      });
+      const connectedRelay = await call('telegram_business_connect', {
+        mode: 'relay',
+        relayUrl: 'https://relay.example.test/api/personal-dm/story',
+        relayToken: 'relay-secret-e2e-token-12345',
+        handle: 'igor_e2e',
+        displayName: '@igor_e2e (Stories)',
+      });
+      return { listed, connectedBot, connectedRelay };
+    } finally {
+      people.memberships['user-1:org-1'].role = prevRole;
+    }
   });
 
   await step('demotion', async () => {

@@ -154,7 +154,7 @@ if (!packageOptions) {
 | `/content-intelligence/voice` | EDITOR | 21 | редактор |
 | `/copilot` | AI; AI, EDITOR | 2 | редактор — исследование; остаток кредитов картинок и видео для медиатеки (`GET /copilot/credits`, политика с `kcxz.8`); двери старого экрана агента сняты (`kcxz.8`), помощник окна поста `POST /copilot/chat` — с `kcxz.28` (окно открывает чат агента кнопкой «Спросить агента») |
 | `/elevenlabs` | ADMIN; EDITOR | 9 | администратор — настройки API-ключа и лимита ElevenLabs; редактор — список голосов, выбор и клонирование голоса аватара, словарь произношения, озвучка постов и локальных Reels; чтение статуса и привязанного голоса открыто любому участнику |
-| `/integrations` | ADMIN | 14 | **администратор** — удаление, обновление профиля, привязка Telegram Business Stories (`GET /integrations/telegram/business-connections`, `POST /integrations/telegram/business-connections/connect`) и все настройки канала |
+| `/integrations` | ADMIN | 15 | **администратор** — удаление, обновление профиля, привязка Telegram Business Stories (`GET /integrations/telegram/business-connections`, `POST /integrations/telegram/business-connections/connect`, `POST /integrations/telegram/business-connections/connect-relay`) и все настройки канала |
 | `/integrations/disable` | ADMIN | 1 | **администратор** |
 | `/integrations/enable` | ADMIN | 1 | **администратор** |
 | `/integrations/provider/:id/connect` | CHANNEL | 1 | любой участник |

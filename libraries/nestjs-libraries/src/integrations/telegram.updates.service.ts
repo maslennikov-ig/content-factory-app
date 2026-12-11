@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -7,6 +8,12 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import {
+  encryptTelegramStoryRelayToken,
+  getTelegramStoryRelayDispatcher,
+  type TelegramStoryRelayUrlOptions,
+  validateTelegramStoryRelayUrl,
+} from './social/telegram-story-validation';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import {
   isTelegramSupportOrSystemCommand,
@@ -1470,6 +1477,268 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
       name: integration.name,
       canManageStories: Boolean(row.canManageStories),
       isEnabled: Boolean(row.isEnabled),
+    };
+  }
+
+  private mergeStoryRelayAdditionalSettings(
+    rawAdditionalSettings: string | null | undefined,
+    params: {
+      storyRelayUrl: string;
+      storyRelayTokenEnc: string;
+      isEnabled: boolean;
+    }
+  ): string {
+    let entries: Array<Record<string, unknown>> = [];
+    try {
+      const parsed = JSON.parse(rawAdditionalSettings || '[]');
+      if (Array.isArray(parsed)) {
+        entries = parsed.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object'
+        );
+      }
+    } catch {
+      entries = [];
+    }
+    const keysToReplace = new Set([
+      'telegramAccountType',
+      'storyRelayUrl',
+      'storyRelayTokenEnc',
+      'storyRelayToken',
+      'canManageStories',
+      'businessConnectionEnabled',
+    ]);
+    const filtered = entries.filter(
+      (entry) => !keysToReplace.has(String(entry.key ?? entry.title ?? ''))
+    );
+    return JSON.stringify([
+      ...filtered,
+      {
+        title: 'telegramAccountType',
+        key: 'telegramAccountType',
+        type: 'text',
+        value: 'business',
+        description: 'Telegram account type',
+      },
+      {
+        title: 'storyRelayUrl',
+        key: 'storyRelayUrl',
+        type: 'text',
+        value: params.storyRelayUrl,
+        description: 'External Telegram Business Story Relay URL',
+      },
+      {
+        title: 'storyRelayTokenEnc',
+        key: 'storyRelayTokenEnc',
+        type: 'text',
+        value: params.storyRelayTokenEnc,
+        description: 'Encrypted Telegram Business Story Relay bearer token',
+      },
+      {
+        title: 'canManageStories',
+        key: 'canManageStories',
+        type: 'checkbox',
+        value: true,
+        description: 'Can manage Telegram Business Stories',
+      },
+      {
+        title: 'businessConnectionEnabled',
+        key: 'businessConnectionEnabled',
+        type: 'checkbox',
+        value: params.isEnabled,
+        description: 'Telegram Business connection enabled',
+      },
+    ]);
+  }
+
+  async bindStoryRelayConnection(
+    organizationId: string,
+    _userId: string,
+    input: {
+      relayUrl: string;
+      relayToken: string;
+      handle?: string;
+      displayName?: string;
+      integrationId?: string;
+    },
+    options?: TelegramStoryRelayUrlOptions
+  ) {
+    let validatedUrl: string;
+    try {
+      validatedUrl = validateTelegramStoryRelayUrl(input?.relayUrl, options);
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Invalid Telegram Story Relay URL.'
+      );
+    }
+
+    const cleanToken = typeof input?.relayToken === 'string' ? input.relayToken.trim() : '';
+    if (cleanToken.length < 8 || cleanToken.length > 2048) {
+      throw new BadRequestException(
+        'Telegram Story Relay bearer token must be between 8 and 2048 characters.'
+      );
+    }
+
+    const rawHandle = typeof input?.handle === 'string' ? input.handle.trim().replace(/^@+/, '') : '';
+    if (rawHandle && !/^[a-z][a-z0-9_]{3,31}$/i.test(rawHandle)) {
+      throw new BadRequestException(
+        'Telegram handle must be 4–32 letters, digits, or underscores starting with a letter.'
+      );
+    }
+    const cleanHandle = rawHandle || '';
+    const cleanDisplayName =
+      typeof input?.displayName === 'string' ? input.displayName.trim().slice(0, 120) : '';
+
+    const scrub = (text: string) => {
+      const stripped = text.split(cleanToken).join('[REDACTED]');
+      const redacted = redactSensitive(stripped);
+      return typeof redacted === 'string' ? redacted : stripped;
+    };
+
+    try {
+      const dispatcher = getTelegramStoryRelayDispatcher(validatedUrl, options);
+      const response = await fetch(validatedUrl, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          Accept: 'application/json',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
+        ...(dispatcher ? { dispatcher } : {}),
+      } as RequestInit);
+
+      const text = await response.text().catch(() => '');
+      let parsed: { ok?: unknown; error?: unknown } | null = null;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok || parsed?.ok !== true) {
+        const detail = scrub(
+          typeof parsed?.error === 'string' && parsed.error.trim()
+            ? parsed.error.trim()
+            : `HTTP ${response.status}`
+        );
+        throw new BadRequestException(
+          `Telegram Story Relay health check failed (${detail}).`
+        );
+      }
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      const message = scrub(error instanceof Error ? error.message : String(error));
+      throw new BadRequestException(
+        `Could not reach Telegram Story Relay endpoint (${message}).`
+      );
+    }
+
+    const storyRelayTokenEnc = encryptTelegramStoryRelayToken(cleanToken);
+    const urlHash = createHash('sha256').update(validatedUrl).digest('hex').slice(0, 16);
+    const tokenValue = `story-relay:${urlHash}`;
+    const resolvedName =
+      cleanDisplayName ||
+      (cleanHandle ? `@${cleanHandle} (Stories)` : 'Telegram Business Stories');
+
+    const integrationRepo = (this.prisma as Record<string, any>).integration;
+    let integration: { id: string; name: string; internalId: string; profile?: string | null };
+
+    if (input.integrationId) {
+      const existing = await integrationRepo.findFirst({
+        where: {
+          id: input.integrationId,
+          organizationId,
+          providerIdentifier: 'telegram',
+          deletedAt: null,
+        },
+      });
+      if (!existing) {
+        throw new NotFoundException('Target Telegram integration not found in this workspace.');
+      }
+      const updatedName = cleanDisplayName || existing.name;
+      const updatedProfile = cleanHandle || existing.profile || null;
+      await integrationRepo.updateMany({
+        where: { id: existing.id, organizationId },
+        data: {
+          name: updatedName,
+          profile: updatedProfile,
+          refreshNeeded: false,
+          additionalSettings: this.mergeStoryRelayAdditionalSettings(
+            existing.additionalSettings,
+            {
+              storyRelayUrl: validatedUrl,
+              storyRelayTokenEnc,
+              isEnabled: true,
+            }
+          ),
+        },
+      });
+      integration = { ...existing, name: updatedName, profile: updatedProfile };
+    } else {
+      const internalId = `story-relay:${urlHash}`;
+      const existingByRelay = await integrationRepo.findFirst({
+        where: {
+          organizationId,
+          providerIdentifier: 'telegram',
+          OR: [{ internalId }, { token: tokenValue }],
+        },
+      });
+      if (existingByRelay) {
+        await integrationRepo.updateMany({
+          where: { id: existingByRelay.id, organizationId },
+          data: {
+            name: resolvedName,
+            token: tokenValue,
+            profile: cleanHandle || null,
+            deletedAt: null,
+            disabled: false,
+            refreshNeeded: false,
+            additionalSettings: this.mergeStoryRelayAdditionalSettings(
+              existingByRelay.additionalSettings,
+              {
+                storyRelayUrl: validatedUrl,
+                storyRelayTokenEnc,
+                isEnabled: true,
+              }
+            ),
+          },
+        });
+        integration = { ...existingByRelay, name: resolvedName, profile: cleanHandle || null };
+      } else {
+        integration = await integrationRepo.create({
+          data: {
+            organizationId,
+            internalId,
+            rootInternalId: internalId,
+            name: resolvedName,
+            providerIdentifier: 'telegram',
+            type: 'social',
+            token: tokenValue,
+            refreshToken: '',
+            profile: cleanHandle || null,
+            inBetweenSteps: false,
+            refreshNeeded: false,
+            additionalSettings: this.mergeStoryRelayAdditionalSettings(undefined, {
+              storyRelayUrl: validatedUrl,
+              storyRelayTokenEnc,
+              isEnabled: true,
+            }),
+          },
+        });
+      }
+    }
+
+    return {
+      mode: 'relay' as const,
+      integrationId: integration.id,
+      name: integration.name,
+      handle: integration.profile ?? (cleanHandle || null),
+      relayUrl: validatedUrl,
+      canManageStories: true,
+      isEnabled: true,
     };
   }
 }

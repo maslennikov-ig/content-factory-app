@@ -1,12 +1,31 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import mime from 'mime';
+import { AuthService } from '@contentfactory/helpers/auth/auth.service';
 import { readMediaSource, spoolMediaSource } from '@contentfactory/helpers/utils/media.source';
 import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 import { stripHtmlValidation } from '@contentfactory/helpers/utils/strip.html.validation';
-import { inspectUploadedMediaFileV1, type MediaInspectionV1 } from '@contentfactory/nestjs-libraries/chat/media/mcp-media-inspection.v1';
+import {
+  inspectUploadedMediaFileV1,
+  type MediaInspectionDepsV1,
+  type MediaInspectionV1,
+} from '@contentfactory/nestjs-libraries/chat/media/mcp-media-inspection.v1';
+import { getSsrfSafeDispatcher } from '@contentfactory/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { isBlockedIp } from '@contentfactory/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import {
   MAX_IMAGE_UPLOAD_SIZE,
+  MAX_VIDEO_UPLOAD_SIZE,
   TELEGRAM_STORY_MAX_VIDEO_SIZE,
 } from '@contentfactory/nestjs-libraries/upload/upload.limits';
+
+const execFileAsync = promisify(execFile);
+const TELEGRAM_VIDEO_THUMBNAIL_MAX_BYTES = 200 * 1024;
+const TELEGRAM_VIDEO_THUMBNAIL_SCALE =
+  "scale='if(gte(iw,ih),min(320,iw),-2)':'if(gte(iw,ih),-2,min(320,ih))'";
 
 export const TELEGRAM_STORY_ACTIVE_PERIODS = [21600, 43200, 86400, 172800] as const;
 export type TelegramStoryActivePeriod = (typeof TELEGRAM_STORY_ACTIVE_PERIODS)[number];
@@ -41,9 +60,281 @@ export type TelegramStorySettingsInput = {
 export type TelegramBusinessMeta = {
   isBusiness: boolean;
   businessConnectionId: string | null;
+  storyRelayUrl: string | null;
+  storyRelayTokenEnc: string | null;
   canManageStories: boolean;
   isEnabled: boolean;
 };
+
+export type TelegramStoryRelayUrlOptions = {
+  allowLoopback?: boolean;
+};
+
+const isLoopbackAllowed = (options?: TelegramStoryRelayUrlOptions): boolean =>
+  Boolean(options?.allowLoopback) ||
+  process.env.CF_ALLOW_LOOPBACK_STORY_RELAY === 'true';
+
+export function validateTelegramStoryRelayUrl(
+  rawUrl?: string,
+  options?: TelegramStoryRelayUrlOptions
+): string {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed || /[\s<>"\\]/.test(trimmed)) {
+    throw new Error('Telegram Story Relay URL must be a valid HTTPS URL.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Telegram Story Relay URL is malformed.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Telegram Story Relay URL cannot include credentials.');
+  }
+  const allowLoopback = isLoopbackAllowed(options);
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!hostname) {
+    throw new Error('Telegram Story Relay URL must include a hostname.');
+  }
+  const isLoopbackHost =
+    hostname === 'localhost' ||
+    hostname === '::1' ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname);
+
+  if (allowLoopback && isLoopbackHost) {
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Telegram Story Relay URL must use https (or http for loopback tests).');
+    }
+    return parsed.toString();
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Telegram Story Relay URL must use https://.');
+  }
+  if (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal')
+  ) {
+    throw new Error('Telegram Story Relay URL cannot target loopback or local hostnames.');
+  }
+  if (net.isIP(hostname) && isBlockedIp(hostname)) {
+    throw new Error('Telegram Story Relay URL cannot target private, loopback, or link-local IP addresses.');
+  }
+  return parsed.toString();
+}
+
+export function getTelegramStoryRelayDispatcher(
+  url: string,
+  options?: TelegramStoryRelayUrlOptions
+) {
+  if (isLoopbackAllowed(options)) {
+    try {
+      const hostname = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      if (
+        hostname === 'localhost' ||
+        hostname === '::1' ||
+        /^127(?:\.\d{1,3}){3}$/.test(hostname)
+      ) {
+        return undefined;
+      }
+    } catch {
+      // Fall through to SSRF-safe dispatcher.
+    }
+  }
+  return getSsrfSafeDispatcher();
+}
+
+export function encryptTelegramStoryRelayToken(token: string): string {
+  return AuthService.fixedEncryption(token);
+}
+
+export function decryptTelegramStoryRelayToken(encrypted: string): string {
+  return AuthService.fixedDecryption(encrypted);
+}
+
+const REDACTED_ADDITIONAL_SETTING_KEYS = new Set([
+  'storyRelayTokenEnc',
+  'storyRelayToken',
+]);
+
+export function sanitizeTelegramAdditionalSettingsForClient(
+  rawAdditionalSettings?: string | null
+): string {
+  if (typeof rawAdditionalSettings !== 'string' || !rawAdditionalSettings.trim()) {
+    return '[]';
+  }
+  try {
+    const parsed = JSON.parse(rawAdditionalSettings);
+    if (Array.isArray(parsed)) {
+      const cleaned = parsed.filter((item) => {
+        if (!item || typeof item !== 'object') return true;
+        const rec = item as Record<string, unknown>;
+        const key = String(rec.key ?? '');
+        const title = String(rec.title ?? '');
+        return (
+          !REDACTED_ADDITIONAL_SETTING_KEYS.has(key) &&
+          !REDACTED_ADDITIONAL_SETTING_KEYS.has(title)
+        );
+      });
+      return JSON.stringify(cleaned);
+    }
+    if (parsed && typeof parsed === 'object') {
+      const cleaned: Record<string, unknown> = {
+        ...(parsed as Record<string, unknown>),
+      };
+      for (const secretKey of REDACTED_ADDITIONAL_SETTING_KEYS) {
+        delete cleaned[secretKey];
+      }
+      return JSON.stringify(cleaned);
+    }
+    return rawAdditionalSettings;
+  } catch {
+    return rawAdditionalSettings;
+  }
+}
+
+export type TelegramVideoProbeResult = {
+  width?: number;
+  height?: number;
+  duration?: number;
+  thumbnail?: Buffer;
+};
+
+export type TelegramVideoProbeDeps = {
+  spoolPath?: (mediaPath: string) => Promise<{ path: string; size: number; dispose: () => Promise<void> }>;
+  inspectDeps?: MediaInspectionDepsV1;
+  extractThumbnail?: (videoFilePath: string, seekSeconds: number) => Promise<Buffer | undefined>;
+};
+
+async function runFfmpegThumbnailExtract(
+  videoFilePath: string,
+  seekSeconds: number,
+  quality: number
+): Promise<Buffer | undefined> {
+  const ffmpegBin =
+    process.env.CF_FFMPEG_PATH ||
+    process.env.CF_LOCAL_COMPOSITION_FFMPEG ||
+    'ffmpeg';
+  const tempDir = await mkdtemp(join(tmpdir(), 'cf-tg-thumb-'));
+  const outPath = join(tempDir, 'thumb.jpg');
+  try {
+    await execFileAsync(
+      ffmpegBin,
+      [
+        '-y',
+        '-ss',
+        String(seekSeconds),
+        '-i',
+        videoFilePath,
+        '-frames:v',
+        '1',
+        '-vf',
+        TELEGRAM_VIDEO_THUMBNAIL_SCALE,
+        '-q:v',
+        String(quality),
+        '-f',
+        'image2',
+        outPath,
+      ],
+      { timeout: 15_000, maxBuffer: 512 * 1024, windowsHide: true }
+    );
+    const buffer = await readFile(outPath);
+    return buffer.length > 0 ? buffer : undefined;
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function defaultExtractTelegramVideoThumbnail(
+  videoFilePath: string,
+  seekSeconds: number
+): Promise<Buffer | undefined> {
+  try {
+    let buffer = await runFfmpegThumbnailExtract(videoFilePath, seekSeconds, 5).catch(() => undefined);
+    if (!buffer && seekSeconds > 0) {
+      buffer = await runFfmpegThumbnailExtract(videoFilePath, 0, 5).catch(() => undefined);
+    }
+    if (!buffer) return undefined;
+    if (buffer.length > TELEGRAM_VIDEO_THUMBNAIL_MAX_BYTES) {
+      buffer = await runFfmpegThumbnailExtract(
+        videoFilePath,
+        seekSeconds > 0 ? seekSeconds : 0,
+        12
+      ).catch(() => undefined);
+    }
+    if (!buffer || buffer.length > TELEGRAM_VIDEO_THUMBNAIL_MAX_BYTES) {
+      return undefined;
+    }
+    return buffer;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Best-effort (fail-open) probe of video dimensions, integer duration and a
+ * <=320px / <200KB JPEG thumbnail so Telegram renders inline playable previews
+ * instead of a black `00:00` download box.
+ */
+export async function probeTelegramVideoMetadataAndThumbnail(
+  mediaPath: string,
+  deps?: TelegramVideoProbeDeps
+): Promise<TelegramVideoProbeResult> {
+  let spooled: { path: string; size: number; dispose: () => Promise<void> } | null = null;
+  try {
+    spooled = deps?.spoolPath
+      ? await deps.spoolPath(mediaPath)
+      : await spoolMediaSource(mediaPath, { maxBytes: MAX_VIDEO_UPLOAD_SIZE });
+  } catch {
+    return {};
+  }
+  try {
+    const inspection = await inspectUploadedMediaFileV1(
+      spooled.path,
+      'video/mp4',
+      spooled.size,
+      deps?.inspectDeps
+    ).catch(() => undefined);
+
+    const width =
+      typeof inspection?.width === 'number' && Number.isFinite(inspection.width) && inspection.width > 0
+        ? Math.round(inspection.width)
+        : undefined;
+    const height =
+      typeof inspection?.height === 'number' && Number.isFinite(inspection.height) && inspection.height > 0
+        ? Math.round(inspection.height)
+        : undefined;
+    const duration =
+      typeof inspection?.durationSeconds === 'number' &&
+      Number.isFinite(inspection.durationSeconds) &&
+      inspection.durationSeconds > 0
+        ? Math.max(1, Math.round(inspection.durationSeconds))
+        : undefined;
+
+    const seekSeconds =
+      typeof inspection?.durationSeconds === 'number' && inspection.durationSeconds >= 1
+        ? 0.5
+        : 0;
+    const thumbnail = await (
+      deps?.extractThumbnail ?? defaultExtractTelegramVideoThumbnail
+    )(spooled.path, seekSeconds).catch(() => undefined);
+
+    return {
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+      ...(duration ? { duration } : {}),
+      ...(thumbnail && thumbnail.length > 0 && thumbnail.length <= TELEGRAM_VIDEO_THUMBNAIL_MAX_BYTES
+        ? { thumbnail }
+        : {}),
+    };
+  } catch {
+    return {};
+  } finally {
+    await spooled.dispose().catch(() => {});
+  }
+}
 
 function findSettingValue(parsed: unknown, key: string): unknown {
   if (Array.isArray(parsed)) {
@@ -84,16 +375,31 @@ export function extractTelegramBusinessMeta(integration?: {
       ? bcFromSettings.trim()
       : bcFromToken || null;
 
+  const storyRelayUrlRaw = findSettingValue(parsed, 'storyRelayUrl');
+  const storyRelayTokenEncRaw = findSettingValue(parsed, 'storyRelayTokenEnc');
+  const storyRelayUrl =
+    typeof storyRelayUrlRaw === 'string' && storyRelayUrlRaw.trim()
+      ? storyRelayUrlRaw.trim()
+      : null;
+  const storyRelayTokenEnc =
+    typeof storyRelayTokenEncRaw === 'string' && storyRelayTokenEncRaw.trim()
+      ? storyRelayTokenEncRaw.trim()
+      : null;
+
   const accountType = findSettingValue(parsed, 'telegramAccountType');
   const canManageRaw = findSettingValue(parsed, 'canManageStories');
   const enabledRaw = findSettingValue(parsed, 'businessConnectionEnabled');
 
-  const isBusiness = Boolean(businessConnectionId) || accountType === 'business';
-  const canManageStories = Boolean(businessConnectionId) && canManageRaw !== false;
-  const isEnabled = Boolean(businessConnectionId) && enabledRaw !== false;
+  const hasStoryRelay = Boolean(storyRelayUrl && storyRelayTokenEnc);
+  const hasStoryTransport = Boolean(businessConnectionId) || hasStoryRelay;
+  const isBusiness = hasStoryTransport || accountType === 'business';
+  const canManageStories = hasStoryTransport && canManageRaw !== false;
+  const isEnabled = hasStoryTransport && enabledRaw !== false;
   return {
     isBusiness,
     businessConnectionId,
+    storyRelayUrl,
+    storyRelayTokenEnc,
     canManageStories,
     isEnabled,
   };

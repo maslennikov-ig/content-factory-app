@@ -9,7 +9,15 @@ type MediaType = 'photo' | 'video' | 'animation' | 'audio' | 'voice_note' | 'doc
 
 export type TelegramRichAttachment = {
   id: string;
-  media: { type: MediaType; media: string };
+  media: {
+    type: MediaType;
+    media: string;
+    supports_streaming?: boolean;
+    width?: number;
+    height?: number;
+    duration?: number;
+    thumbnail?: string;
+  };
 };
 
 type RichLayout = {

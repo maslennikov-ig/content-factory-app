@@ -1,5 +1,6 @@
 import { withIntegrationDisplayName } from '@contentfactory/helpers/utils/integration-name';
 import { resolveChannelPublicProfileV1 } from '@contentfactory/nestjs-libraries/integrations/social/channel-public-profile.v1';
+import { sanitizeTelegramAdditionalSettingsForClient } from '@contentfactory/nestjs-libraries/integrations/social/telegram-story-validation';
 import { IntegrationDisplayNameDto, CustomerNameDto } from '@contentfactory/nestjs-libraries/dtos/integrations/integration.display.name.dto';
 import {
   Body,
@@ -187,7 +188,9 @@ export class IntegrationsController {
             changeProfilePicture: !!findIntegration?.changeProfilePicture,
             changeNickName: !!findIntegration?.changeNickname,
             customer: p.customer,
-            additionalSettings: p.additionalSettings || '[]',
+            additionalSettings: sanitizeTelegramAdditionalSettingsForClient(
+              p.additionalSettings
+            ),
             contentLanguage: p.contentLanguage,
             createdAt: p.createdAt,
             writingProfile,
@@ -660,6 +663,27 @@ export class IntegrationsController {
     @Body() body: { businessConnectionId: string; integrationId?: string }
   ) {
     return this._telegramUpdatesService.bindBusinessConnection(org.id, user.id, body);
+  }
+
+  @Post('/telegram/business-connections/connect-relay')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
+  async connectTelegramStoryRelay(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body()
+    body: {
+      relayUrl: string;
+      relayToken: string;
+      handle?: string;
+      displayName?: string;
+      integrationId?: string;
+    }
+  ) {
+    return this._telegramUpdatesService.bindStoryRelayConnection(
+      org.id,
+      user.id,
+      body
+    );
   }
 
   @Post('/moltbook/register')

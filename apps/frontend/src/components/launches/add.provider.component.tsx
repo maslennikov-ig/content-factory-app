@@ -620,6 +620,10 @@ export const AddProviderComponent: FC<{
                       onboarding ? '&onboarding=true' : ''
                     }`;
                   }}
+                  onConnected={() => {
+                    modal.closeAll();
+                    update();
+                  }}
                   nonce={url}
                 />
               </div>

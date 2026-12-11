@@ -72,6 +72,8 @@ const SERVICE_MODULES = {
     'IntegrationManager',
   '@contentfactory/nestjs-libraries/integrations/refresh.integration.service':
     'RefreshIntegrationService',
+  '@contentfactory/nestjs-libraries/integrations/telegram.updates.service':
+    'TelegramUpdatesService',
   // The AI settings doors' service (`ai.*`, kcxz.20).
   '@contentfactory/nestjs-libraries/openai/ai.provider.service':
     'AiProviderService',
@@ -792,6 +794,61 @@ const fixtures = () => ({
   'post.publication_status': {
     input: { requestId: '4ed97ca3-5bfc-4caf-bfa0-12770ee3403e' },
     services: { PostsRepository: { getPost: async () => null } },
+  },
+  'telegram.business_connections': {
+    role: 'ADMIN',
+    input: {},
+    services: {
+      TelegramUpdatesService: {
+        listBusinessConnectionsForWorkspace: async (organizationId) => {
+          if (organizationId !== 'org-1') throw new Error('not found');
+          return [
+            {
+              businessConnectionId: 'bc-fixture-1',
+              telegramUserId: '555001',
+              telegramUsername: 'igor_owner',
+              displayName: INJECTION,
+              canManageStories: true,
+              canReply: true,
+              isEnabled: true,
+              boundIntegrationId: null,
+              connectedAt: '2026-12-11T10:00:00.000Z',
+              revokedAt: null,
+            },
+          ];
+        },
+      },
+    },
+  },
+  'telegram.business_connect': {
+    role: 'ADMIN',
+    input: { mode: 'bot', businessConnectionId: 'bc-fixture-1' },
+    services: {
+      TelegramUpdatesService: {
+        bindBusinessConnection: async (organizationId, _userId, body) => {
+          if (organizationId !== 'org-1') throw new Error('not found');
+          return {
+            businessConnectionId: body.businessConnectionId,
+            integrationId: 'int-biz-fixture',
+            name: INJECTION,
+            canManageStories: true,
+            isEnabled: true,
+          };
+        },
+        bindStoryRelayConnection: async (organizationId, _userId, body) => {
+          if (organizationId !== 'org-1') throw new Error('not found');
+          return {
+            mode: 'relay',
+            integrationId: 'int-relay-fixture',
+            name: body.displayName || INJECTION,
+            handle: body.handle || null,
+            relayUrl: body.relayUrl,
+            canManageStories: true,
+            isEnabled: true,
+          };
+        },
+      },
+    },
   },
   'workspace.snapshot': {
     input: {},
@@ -1891,6 +1948,7 @@ const executeTool = async (tool, input, { requestContext, resumeData, suspendPay
  * payload it suspended with, as Mastra resumes it. The last call is returned.
  */
 const executeFixture = async (tool, fixture, { requestContext }) => {
+  if (fixture.role) requestContext.set('cf.role', fixture.role);
   if (fixture.originalAuthorRequest) {
     const { MASTRA_RESOURCE_ID_KEY, MASTRA_THREAD_ID_KEY } = require('@mastra/core/request-context');
     requestContext.set(MASTRA_RESOURCE_ID_KEY, `${IDENTITY.organizationId}:${IDENTITY.userId}`);

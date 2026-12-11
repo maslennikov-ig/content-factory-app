@@ -203,7 +203,7 @@ test('native layout sends ordered mixed attachments at authored positions in one
   expect(JSON.parse(formData.rich_message)).toEqual({
     html: native,
     media: [
-      { id: 'media_1', media: { type: 'video', media: 'attach://media_1' } },
+      { id: 'media_1', media: { type: 'video', media: 'attach://media_1', supports_streaming: true } },
       { id: 'media_2', media: { type: 'photo', media: 'attach://media_2' } },
     ],
   });

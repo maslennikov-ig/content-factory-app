@@ -23,10 +23,42 @@ import {
   telegramRichTextHash,
 } from './telegram-rich-layout';
 import {
+  decryptTelegramStoryRelayToken,
   extractTelegramBusinessMeta,
+  getTelegramStoryRelayDispatcher,
+  probeTelegramVideoMetadataAndThumbnail,
   type TelegramStorySettingsInput,
   validateTelegramStoryInput,
+  validateTelegramStoryRelayUrl,
 } from './telegram-story-validation';
+
+const TELEGRAM_STORY_RELAY_MAX_BUFFER_BYTES = 30 * 1024 * 1024;
+
+function scrubRelaySecret(message: string, secret?: string | null): string {
+  let cleaned = message;
+  if (secret && secret.length >= 4) {
+    cleaned = cleaned.split(secret).join('[REDACTED]');
+  }
+  const redacted = redactSensitive(cleaned);
+  return typeof redacted === 'string' ? redacted : cleaned;
+}
+
+async function readStreamToBoundedBuffer(
+  stream: Readable,
+  maxBytes: number
+): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.byteLength;
+    if (total > maxBytes) {
+      throw new Error('Telegram Story media exceeds 30 MB limit.');
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks, total);
+}
 
 export { telegramHtml } from './telegram-formatting';
 
@@ -39,7 +71,7 @@ const telegramBot = customTelegramApiUrl
   : new TelegramBot(process.env.TELEGRAM_TOKEN!);
 
 type RichPhotoPart = {
-  value: Readable;
+  value: Readable | Buffer;
   options: { filename?: string; contentType: string };
 };
 type RichRequest = { form: Record<string, string> } | {
@@ -198,6 +230,7 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
       return {
         type: mediaType,
+        path: mediaUrl,
         media: sources[index].stream,
         fileOptions: {
           filename,
@@ -248,7 +281,8 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     const processedMedia = this.processMedia(mediaFiles, opened.sources);
 
     if (message.settings?.telegramFormat === 'story') {
-      return await this.sendStory(accessToken, message, processedMedia, integration);
+      const result = await this.sendStory(accessToken, message, processedMedia, integration);
+      return Number(result.storyId);
     }
 
     if (message.settings?.telegramFormat === 'rich') {
@@ -274,64 +308,172 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
         parse_mode: 'HTML' as const,
         ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
       };
-      const response =
-        media.type === 'video'
-          ? await telegramBot.sendVideo(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            )
-          : media.type === 'photo'
-          ? await telegramBot.sendPhoto(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            )
-          : media.type === 'voice'
-          ? await telegramBot.sendVoice(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            )
-          : media.type === 'audio'
-          ? await telegramBot.sendAudio(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            )
-          : await telegramBot.sendDocument(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            );
+      let response: { message_id: number };
+      if (media.type === 'video') {
+        const videoMeta = await probeTelegramVideoMetadataAndThumbnail(media.path).catch(() => ({} as {
+          width?: number;
+          height?: number;
+          duration?: number;
+          thumbnail?: Buffer;
+        }));
+        const rawRequest = telegramBot as unknown as {
+          _request?: (method: 'sendVideo', options: RichRequest) => Promise<{ message_id: number }>;
+        };
+        if (videoMeta.thumbnail && typeof rawRequest._request === 'function') {
+          const formData: Record<string, string | RichPhotoPart> = {
+            chat_id: accessToken,
+            ...(text ? { caption: text, parse_mode: 'HTML' } : {}),
+            supports_streaming: 'true',
+            ...(videoMeta.width ? { width: String(videoMeta.width) } : {}),
+            ...(videoMeta.height ? { height: String(videoMeta.height) } : {}),
+            ...(videoMeta.duration ? { duration: String(videoMeta.duration) } : {}),
+            ...(replyToMessageId ? { reply_to_message_id: String(replyToMessageId) } : {}),
+            thumbnail: 'attach://thumb_0',
+            video: { value: media.media, options: media.fileOptions },
+            thumb_0: {
+              value: videoMeta.thumbnail,
+              options: { filename: 'thumb_0.jpg', contentType: 'image/jpeg' },
+            },
+          };
+          response = await rawRequest._request('sendVideo', { formData });
+        } else {
+          const videoOptions: TelegramBot.SendVideoOptions & {
+            supports_streaming?: boolean;
+          } = {
+            ...options,
+            supports_streaming: true,
+            ...(videoMeta.width ? { width: videoMeta.width } : {}),
+            ...(videoMeta.height ? { height: videoMeta.height } : {}),
+            ...(videoMeta.duration ? { duration: videoMeta.duration } : {}),
+          };
+          response = await telegramBot.sendVideo(
+            accessToken,
+            media.media,
+            videoOptions,
+            media.fileOptions
+          );
+        }
+      } else {
+        response =
+          media.type === 'photo'
+            ? await telegramBot.sendPhoto(
+                accessToken,
+                media.media,
+                options,
+                media.fileOptions
+              )
+            : media.type === 'voice'
+            ? await telegramBot.sendVoice(
+                accessToken,
+                media.media,
+                options,
+                media.fileOptions
+              )
+            : media.type === 'audio'
+            ? await telegramBot.sendAudio(
+                accessToken,
+                media.media,
+                options,
+                media.fileOptions
+              )
+            : await telegramBot.sendDocument(
+                accessToken,
+                media.media,
+                options,
+                media.fileOptions
+              );
+      }
       messageId = response.message_id;
     }
     // if there are multiple media, bot sends them as a media group - max 10 media per group - with the text as a caption (if there are more than 1 group, the caption will only be sent with the first group)
     else {
       const mediaGroups = this.chunkMedia(processedMedia, 10);
+      const rawRequest = telegramBot as unknown as {
+        _request?: (method: 'sendMediaGroup', options: RichRequest) => Promise<Array<{ message_id: number }>>;
+      };
       for (let i = 0; i < mediaGroups.length; i++) {
-        const mediaGroup = mediaGroups[i].map((m, index) => ({
-          type: m.type === 'document' ? 'document' : m.type, // Documents are not allowed in media groups
-          media: m.media,
-          fileOptions: m.fileOptions,
-          caption: i === 0 && index === 0 ? text : undefined,
-          parse_mode: 'HTML',
-        }));
-
-        const response = await telegramBot.sendMediaGroup(
-          accessToken,
-          mediaGroup as any[],
-          {
-            ...(replyToMessageId && i === 0
-              ? { reply_to_message_id: replyToMessageId }
-              : {}),
-          }
+        const chunk = mediaGroups[i];
+        const videoMetas = await Promise.all(
+          chunk.map((m) =>
+            m.type === 'video'
+              ? probeTelegramVideoMetadataAndThumbnail(m.path).catch(() => ({} as {
+                  width?: number;
+                  height?: number;
+                  duration?: number;
+                  thumbnail?: Buffer;
+                }))
+              : Promise.resolve(undefined)
+          )
         );
+        const hasExtractedThumb = videoMetas.some((meta) => Boolean(meta?.thumbnail));
+        let response: Array<{ message_id: number }>;
+        if (hasExtractedThumb && typeof rawRequest._request === 'function') {
+          const formData: Record<string, string | RichPhotoPart> = {
+            chat_id: accessToken,
+            ...(replyToMessageId && i === 0
+              ? { reply_to_message_id: String(replyToMessageId) }
+              : {}),
+          };
+          const inputMedia = chunk.map((m, index) => {
+            const attachKey = `media_${index}`;
+            formData[attachKey] = { value: m.media, options: m.fileOptions };
+            const videoMeta = videoMetas[index];
+            let thumbnailRef: string | undefined;
+            if (m.type === 'video' && videoMeta?.thumbnail) {
+              const thumbKey = `thumb_${index}`;
+              formData[thumbKey] = {
+                value: videoMeta.thumbnail,
+                options: { filename: `${thumbKey}.jpg`, contentType: 'image/jpeg' },
+              };
+              thumbnailRef = `attach://${thumbKey}`;
+            }
+            return {
+              type: m.type === 'document' ? 'document' : m.type,
+              media: `attach://${attachKey}`,
+              ...(i === 0 && index === 0 ? { caption: text, parse_mode: 'HTML' } : {}),
+              ...(m.type === 'video'
+                ? {
+                    supports_streaming: true,
+                    ...(videoMeta?.width ? { width: videoMeta.width } : {}),
+                    ...(videoMeta?.height ? { height: videoMeta.height } : {}),
+                    ...(videoMeta?.duration ? { duration: videoMeta.duration } : {}),
+                    ...(thumbnailRef ? { thumbnail: thumbnailRef } : {}),
+                  }
+                : {}),
+            };
+          });
+          formData.media = JSON.stringify(inputMedia);
+          response = await rawRequest._request('sendMediaGroup', { formData });
+        } else {
+          const mediaGroup = chunk.map((m, index) => {
+            const videoMeta = videoMetas[index];
+            return {
+              type: m.type === 'document' ? 'document' : m.type, // Documents are not allowed in media groups
+              media: m.media,
+              fileOptions: m.fileOptions,
+              caption: i === 0 && index === 0 ? text : undefined,
+              parse_mode: 'HTML',
+              ...(m.type === 'video'
+                ? {
+                    supports_streaming: true,
+                    ...(videoMeta?.width ? { width: videoMeta.width } : {}),
+                    ...(videoMeta?.height ? { height: videoMeta.height } : {}),
+                    ...(videoMeta?.duration ? { duration: videoMeta.duration } : {}),
+                  }
+                : {}),
+            };
+          });
+
+          response = await telegramBot.sendMediaGroup(
+            accessToken,
+            mediaGroup as any[],
+            {
+              ...(replyToMessageId && i === 0
+                ? { reply_to_message_id: replyToMessageId }
+                : {}),
+            }
+          );
+        }
         if (i === 0) {
           messageId = response[0].message_id;
         }
@@ -366,10 +508,47 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     }
 
     // The provider generates every reference from the owned media list.
-    const media = layout?.media ?? photos.map((_, index) => {
+    const baseMedia = layout?.media ?? photos.map((_, index) => {
       const id = `photo_${index}`;
-      return { id, media: { type: 'photo', media: `attach://${id}` } };
+      return { id, media: { type: 'photo' as const, media: `attach://${id}` } };
     });
+    const thumbParts: Record<string, RichPhotoPart> = {};
+    const media = await Promise.all(
+      baseMedia.map(async (entry, index) => {
+        if (entry.media.type !== 'video') {
+          return { id: entry.id, media: { ...entry.media } };
+        }
+        const photo = photos[index];
+        const videoMeta = photo?.path
+          ? await probeTelegramVideoMetadataAndThumbnail(photo.path).catch(() => ({} as {
+              width?: number;
+              height?: number;
+              duration?: number;
+              thumbnail?: Buffer;
+            }))
+          : {};
+        let thumbnailRef: string | undefined = entry.media.thumbnail;
+        if (!thumbnailRef && videoMeta.thumbnail) {
+          const thumbKey = `thumb_${index}`;
+          thumbParts[thumbKey] = {
+            value: videoMeta.thumbnail,
+            options: { filename: `${thumbKey}.jpg`, contentType: 'image/jpeg' },
+          };
+          thumbnailRef = `attach://${thumbKey}`;
+        }
+        return {
+          id: entry.id,
+          media: {
+            ...entry.media,
+            supports_streaming: true,
+            ...(videoMeta.width ? { width: videoMeta.width } : {}),
+            ...(videoMeta.height ? { height: videoMeta.height } : {}),
+            ...(videoMeta.duration ? { duration: videoMeta.duration } : {}),
+            ...(thumbnailRef ? { thumbnail: thumbnailRef } : {}),
+          },
+        };
+      })
+    );
     const images = media.map(({ id }) => `<img src="tg://photo?id=${id}"/>`).join('');
     const photoBlock = images && (media.length > 1 ? `<tg-collage>${images}</tg-collage>` : images);
     const fields = {
@@ -385,6 +564,7 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       const photo = photos[index];
       formData[id] = { value: photo.media, options: photo.fileOptions };
     });
+    Object.assign(formData, thumbParts);
     const request = telegramBot as unknown as {
       _request(method: 'sendRichMessage', options: RichRequest): Promise<{ message_id: number }>;
     };
@@ -397,13 +577,13 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     message: PostDetails,
     processedMedia: ReturnType<TelegramProvider['processMedia']>,
     integration?: Integration
-  ): Promise<number> {
+  ): Promise<{ storyId: string; releaseURL?: string }> {
     const meta = extractTelegramBusinessMeta({
       token: accessToken,
       additionalSettings: integration?.additionalSettings,
     });
-    if (!meta.businessConnectionId) {
-      throw new Error('Telegram Business connection is missing for Story publishing.');
+    if (!meta.businessConnectionId && !meta.storyRelayUrl) {
+      throw new Error('Telegram Business connection or Story Relay is missing for Story publishing.');
     }
     if (!meta.isEnabled || !meta.canManageStories) {
       throw new Error('Telegram Business Story permission (can_manage_stories) is missing or disabled.');
@@ -421,6 +601,89 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       captionHtml: message.message || '',
       storySettings,
     });
+    const captionHtml = telegramHtml(message.message || '').trim();
+
+    if (meta.storyRelayUrl) {
+      if (!meta.storyRelayTokenEnc) {
+        throw new Error('Telegram Story Relay token is missing.');
+      }
+      const relayUrl = validateTelegramStoryRelayUrl(meta.storyRelayUrl);
+      const relayToken = decryptTelegramStoryRelayToken(meta.storyRelayTokenEnc);
+      try {
+        const mediaBuffer = await readStreamToBoundedBuffer(
+          mediaItem.media,
+          TELEGRAM_STORY_RELAY_MAX_BUFFER_BYTES
+        );
+        const form = new FormData();
+        form.append(
+          'media',
+          new Blob([mediaBuffer], { type: mediaItem.fileOptions.contentType }),
+          mediaItem.fileOptions.filename
+        );
+        form.append('mediaType', mediaItem.type);
+        if (captionHtml) {
+          form.append('caption', captionHtml);
+        }
+        form.append('activePeriod', String(validated.activePeriod));
+        form.append('postToChatPage', String(validated.postToChatPage));
+        if (mediaItem.type === 'video') {
+          if (
+            typeof storySettings.durationSeconds === 'number' &&
+            Number.isFinite(storySettings.durationSeconds) &&
+            storySettings.durationSeconds > 0
+          ) {
+            form.append('duration', String(storySettings.durationSeconds));
+          }
+          if (
+            typeof storySettings.coverFrameTimestamp === 'number' &&
+            Number.isFinite(storySettings.coverFrameTimestamp)
+          ) {
+            form.append('coverFrameTimestamp', String(storySettings.coverFrameTimestamp));
+          }
+          if (storySettings.isAnimation) {
+            form.append('isAnimation', 'true');
+          }
+        }
+        if (validated.areas) {
+          form.append('areas', JSON.stringify(validated.areas));
+        }
+        const dispatcher = getTelegramStoryRelayDispatcher(relayUrl);
+        const response = await fetch(relayUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${relayToken}`,
+            Accept: 'application/json',
+          },
+          body: form,
+          redirect: 'error',
+          signal: AbortSignal.timeout(120_000),
+          ...(dispatcher ? { dispatcher } : {}),
+        } as RequestInit);
+        const bodyText = await response.text().catch(() => '');
+        let parsed: { ok?: boolean; storyId?: string | number; releaseURL?: string; error?: string } | null = null;
+        try {
+          parsed = bodyText ? JSON.parse(bodyText) : null;
+        } catch {
+          parsed = null;
+        }
+        if (!response.ok || !parsed?.ok || parsed.storyId === undefined || parsed.storyId === null || String(parsed.storyId).trim() === '') {
+          const detail = scrubRelaySecret(
+            parsed?.error || `HTTP ${response.status}`,
+            relayToken
+          );
+          throw new Error(`Telegram Story Relay failed: ${detail}`);
+        }
+        return {
+          storyId: String(parsed.storyId),
+          ...(typeof parsed.releaseURL === 'string' && parsed.releaseURL.trim()
+            ? { releaseURL: parsed.releaseURL.trim() }
+            : {}),
+        };
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : String(error);
+        throw new Error(scrubRelaySecret(messageText, relayToken));
+      }
+    }
 
     const content =
       mediaItem.type === 'photo'
@@ -443,9 +706,8 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
             ...(storySettings.isAnimation ? { is_animation: true } : {}),
           };
 
-    const captionHtml = telegramHtml(message.message || '').trim();
     const formData: Record<string, string | RichPhotoPart> = {
-      business_connection_id: meta.businessConnectionId,
+      business_connection_id: meta.businessConnectionId!,
       content: JSON.stringify(content),
       active_period: String(validated.activePeriod),
       post_to_chat_page: String(validated.postToChatPage),
@@ -469,13 +731,65 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       ): Promise<{ id: number; chat?: { id?: number | string; username?: string } }>;
     };
     const response = await request._request('postStory', { formData });
-    return response.id;
+    return { storyId: String(response.id) };
+  }
+
+  private async sendStoryPost(
+    accessToken: string,
+    message: PostDetails,
+    integration?: Integration
+  ): Promise<{ storyId: string; releaseURL?: string }> {
+    const mediaFiles = message.media || [];
+    const opened = await openMediaUploadStreams(mediaFiles.map((media) => media.path));
+    try {
+      const processedMedia = this.processMedia(mediaFiles, opened.sources);
+      return await this.sendStory(accessToken, message, processedMedia, integration);
+    } catch (error) {
+      const diagnostic = providerErrorDiagnostic('telegram', error);
+      if (diagnostic.type === 'refresh-token') {
+        throw new RefreshToken(this.identifier, '{}', '{}', diagnostic.value);
+      }
+      throw new BadBody(this.identifier, '{}', '{}', diagnostic.value);
+    } finally {
+      opened.close();
+    }
   }
 
   async deleteStory(
     businessConnectionId: string,
-    storyId: number | string
+    storyId: number | string,
+    integration?: { token?: string | null; additionalSettings?: string | null }
   ): Promise<boolean> {
+    const meta = integration ? extractTelegramBusinessMeta(integration) : null;
+    if (meta?.storyRelayUrl && meta?.storyRelayTokenEnc) {
+      const relayUrl = validateTelegramStoryRelayUrl(meta.storyRelayUrl);
+      const relayToken = decryptTelegramStoryRelayToken(meta.storyRelayTokenEnc);
+      try {
+        const target = new URL(relayUrl);
+        target.searchParams.set('storyId', String(storyId));
+        const dispatcher = getTelegramStoryRelayDispatcher(relayUrl);
+        const response = await fetch(target.toString(), {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${relayToken}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ storyId: String(storyId) }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(30_000),
+          ...(dispatcher ? { dispatcher } : {}),
+        } as RequestInit);
+        if (!response.ok) {
+          throw new Error(`Telegram Story Relay delete failed: HTTP ${response.status}`);
+        }
+        return true;
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : String(error);
+        throw new Error(scrubRelaySecret(messageText, relayToken));
+      }
+    }
+
     const request = telegramBot as unknown as {
       _request(
         method: 'deleteStory',
@@ -498,9 +812,11 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
 
-    const messageId = await this.sendMessage(accessToken, firstPost, undefined, integration);
-
-    if (firstPost.settings?.telegramFormat === 'story' && messageId) {
+    if (firstPost.settings?.telegramFormat === 'story') {
+      const storyResult = await this.sendStoryPost(accessToken, firstPost, integration);
+      if (!storyResult.storyId) {
+        return [];
+      }
       const cleanHandle = /^[a-z][a-z0-9_]{3,31}$/i.test(id)
         ? id
         : typeof integration?.profile === 'string' &&
@@ -510,12 +826,16 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       return [
         {
           id: firstPost.id,
-          postId: String(messageId),
-          releaseURL: cleanHandle ? `https://t.me/${cleanHandle}/s/${messageId}` : '',
+          postId: String(storyResult.storyId),
+          releaseURL:
+            storyResult.releaseURL ||
+            (cleanHandle ? `https://t.me/${cleanHandle}/s/${storyResult.storyId}` : ''),
           status: 'completed',
         },
       ];
     }
+
+    const messageId = await this.sendMessage(accessToken, firstPost, undefined, integration);
 
     // for private groups/channels message.id is undefined so the link generated by Postiz will be unusable "https://t.me/c/undefined/16"
     // to avoid that, we use accessToken instead of message.id and we generate the link manually removing the -100 from the start.

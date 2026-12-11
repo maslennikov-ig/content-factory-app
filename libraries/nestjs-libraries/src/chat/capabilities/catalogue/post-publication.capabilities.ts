@@ -393,10 +393,13 @@ async function prepareUniversalPost(
       token: (channel as { token?: string | null }).token,
       additionalSettings: (channel as { additionalSettings?: string | null }).additionalSettings,
     });
-    if (!businessMeta.isBusiness || !businessMeta.businessConnectionId) {
+    if (
+      !businessMeta.isBusiness ||
+      (!businessMeta.businessConnectionId && !businessMeta.storyRelayUrl)
+    ) {
       throw codedFailure(
         'POST_PUBLISH_SETTINGS_INVALID',
-        'This Telegram channel is not linked to a Telegram Business account (business_connection_id missing).'
+        'This Telegram channel is not linked to a Telegram Business account (business_connection_id or story relay missing).'
       );
     }
     if (!businessMeta.isEnabled || !businessMeta.canManageStories) {

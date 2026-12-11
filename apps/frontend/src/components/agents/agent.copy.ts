@@ -1447,6 +1447,10 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
           what: 'Статус отправки в Telegram пока неизвестен.',
           next: 'Проверьте статус публикации по тому же ID запроса.',
         },
+        TELEGRAM_BUSINESS_CONNECT_INVALID: {
+          what: 'Не удалось подключить Telegram Business Stories.',
+          next: 'Проверьте подключение в Telegram Business или адрес и токен релея, затем попробуйте снова.',
+        },
         POST_PUBLISH_CHANNEL_UNAVAILABLE: {
           what: 'Выбранный канал недоступен для публикации.',
           next: 'Выберите активный подключённый канал из списка каналов пространства.',
@@ -2543,6 +2547,10 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
         TELEGRAM_PUBLICATION_UNKNOWN: {
           what: 'The Telegram delivery status is unknown.',
           next: 'Check the publication status with the same request ID.',
+        },
+        TELEGRAM_BUSINESS_CONNECT_INVALID: {
+          what: 'Could not connect Telegram Business Stories.',
+          next: 'Check the Telegram Business connection or Story Relay URL and token, then try again.',
         },
         POST_PUBLISH_CHANNEL_UNAVAILABLE: {
           what: 'The selected channel is unavailable for publishing.',

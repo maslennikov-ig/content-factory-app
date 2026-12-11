@@ -176,6 +176,29 @@ describe('the tools', () => {
     });
   });
 
+  test('an admin can list Telegram Business connections and connect via bot or external Story Relay over MCP without leaking relay tokens', () => {
+    const run = noError('telegramBusiness');
+    expect(run.listed.untrustedData.value.connections).toEqual([
+      expect.objectContaining({
+        businessConnectionId: 'bc-e2e-1',
+        canManageStories: true,
+        isEnabled: true,
+      }),
+    ]);
+    expect(run.connectedBot.untrustedData.value).toMatchObject({
+      mode: 'bot',
+      businessConnectionId: 'bc-e2e-1',
+      integrationId: 'int-biz-e2e',
+    });
+    expect(run.connectedRelay.untrustedData.value).toMatchObject({
+      mode: 'relay',
+      integrationId: 'int-relay-e2e',
+      relayUrl: 'https://relay.example.test/api/personal-dm/story',
+      canManageStories: true,
+    });
+    expect(JSON.stringify(run)).not.toContain('relay-secret-e2e-token-12345');
+  });
+
   test('a paid call reaches the service as the OAuth person (X2)', () => {
     const run = noError('session');
     expect(run.paid).toMatchObject({ ok: true, capability: 'ideas.check' });

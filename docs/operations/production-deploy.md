@@ -39,7 +39,69 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 `+400` дней в ночное расписание (`honey-slilxx`) основной Build занимает ~8–10 минут.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `e757f402fd84`
+## Current release `01917c27977e`
+
+The production container on `helixa-new` (`factory.aidevteam.ru`) switched on
+11 December 2026 (`builtAt: 2026-12-11T11:24:27Z`). It serves public commit
+`01917c27977e42a2c54fd93a2e8cb8b8ac44947c` from private
+`5fe61b23f492ba79610c29d11570f2e632b3a3fb` (PRs `#1332` and `#1333`, Honey
+Badger tasks `honey-o1f81v`, `honey-bnphun`, `honey-tzc5j3`, `honey-lqf6nb`),
+under registry digest
+`sha256:3a816397f563a898ea5eb98e72f56d09201b366190f0f10511ee0900a9dbfbd2`.
+
+Scope of release `01917c27977e`:
+
+- Telegram documents (`kind: "document"`, up to 50 MB across PDF, `.docx`,
+  `.xlsx`, `.md`, `.txt`, `.zip`) in upload validation, MCP media upload,
+  `telegram_publish_ready`, `post_publish_ready`, `<tg-document>` rich layout,
+  and Telegram `sendDocument` with preserved UTF-8 filenames (`honey-o1f81v`).
+- Official Telegram Business Stories via Bot API (`postStory` / `deleteStory`),
+  persistent `business_connection` webhook parsing and `TelegramBusinessConnection`
+  persistence, `format: "story"` with link widget (`StoryAreaTypeLink`), and
+  24h confirmation + `releaseKey` grouping (`honey-bnphun`).
+- Telegram Bot API 50 MB native video guardrails (`maxVideoSizeBytes: 52428800`
+  in `channels_list` and pre-flight validation) plus scheduled `<video>` rich
+  posts (`honey-bnphun`).
+- Wave-1 `post_publish_ready` MCP support for `threads`, `vk` (communities +
+  VK Clips `shortVideo.create`), and `linkedin` (`honey-tzc5j3`).
+- Attaching or reassigning imported `EXTERNAL` posts to unified `releaseKey` /
+  `releaseGroupId` releases via authenticated UI endpoint and MCP
+  `analytics_release_link` (`honey-lqf6nb`).
+
+Public CI, schema, and production verification recorded before and after
+switching:
+
+- Public CI on `01917c27977e42a2c54fd93a2e8cb8b8ac44947c`:
+  [Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48768169523)
+  (attempt 2: `Test Suites: 29 skipped, 969 passed, 998 total`, `Tests: 331 skipped, 0 todo, 17008 passed, 17339 total`,
+  `374` Node tests with `# fail 0`, Python suite green, Docker proofs green) and
+  [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48768169461)
+  green.
+- Pre-switch PostgreSQL backup on `helixa-new`:
+  `/var/backups/content-factory-next/postgres/20261211T-pre-01917c27977e-product-only`
+  (`3.7M`, SHA-256 `6c2e69dd315ee91421f3046d9b83d2bea618bf656e43f31a881a2ba5cbcb21fe`,
+  `912` TOC lines, `mastra_*` count before = `0`).
+- Additive Prisma schema apply: live `prisma migrate diff` matched the 4
+  statements in [telegram-business-connection-schema-apply.sql](telegram-business-connection-schema-apply.sql),
+  validated with [validate-prisma-migration-sql.cjs](../../scripts/operations/validate-prisma-migration-sql.cjs)
+  (`--mode update --allow-table TelegramBusinessConnection`), applied inside
+  `psql -v ON_ERROR_STOP=1 --single-transaction`; repeat `prisma migrate diff`
+  returned empty (`exit=0`), `mastra_*` count after = `0`, `TelegramBusinessConnection`
+  table present.
+- Post-switch checks on `helixa-new`: `cf-next-app` healthy (`restarts: 0`,
+  `CONTENT_FACTORY_RELEASE=01917c27977e`), 3 PM2 processes online (`backend`,
+  `orchestrator`, `frontend`, `0` restarts), HTTP 200 on `/api/`, `/auth/login`,
+  `/api/public/source`, `/api/public/source/version` (`01917c27977e`,
+  `builtAt: 2026-12-11T11:24:27Z`), `/api/public/source/archive` (`16,951,791`
+  bytes, SHA-256 `01f598e19d2979b13b4a0a42b5cac66124df89fd760d45f9f29843753b6c188b`),
+  and read-only MCP `channels_list` confirming `maxVideoSizeBytes: 52428800`.
+- Host artifact retention via [retain-host-artifacts.sh](../../scripts/release/retain-host-artifacts.sh)
+  removed superseded image `61f3ba672539` and retained `e757f402fd84`
+  (`sha256:4b029400886d9dd647c1ceb4763ace59507e9eb209adcb175f5da703f3dac8cc`)
+  as the verified rollback target:
+  `CF_DEPLOY_HOST=helixa-new scripts/release/switch-host-image.sh e757f402fd84`.
+
+## Previous release `e757f402fd84`
 
 The production container switched on 11 December 2026 (image built at
 `2026-12-11T06:42:36Z`). It serves public commit
@@ -3644,7 +3706,7 @@ zalogium и ещё примерно десяток контейнеров вла
 По умолчанию прежняя команда не меняется:
 
 ```bash
-CF_DEPLOY_HOST=root@<host> scripts/release/pull-image-on-host.sh <tag> <digest>
+CF_DEPLOY_HOST=helixa-new scripts/release/pull-image-on-host.sh <tag> <digest>
 ```
 
 На машине выпуска должен уже существовать **этот** локальный кандидат под
@@ -3687,7 +3749,7 @@ bytes, чтобы использовать консервативный режи
 ```bash
 CF_PULL_UNPACKED_BYTES=<uncompressed-layer-bytes> \
 CF_PULL_UNPACKED_ENTRIES=<entries-including-parent-directories> \
-CF_DEPLOY_HOST=root@<host> \
+CF_DEPLOY_HOST=helixa-new \
   scripts/release/pull-image-on-host.sh <tag> <digest>
 ```
 
@@ -4001,16 +4063,20 @@ docker run --rm --network host -e DATABASE_URL="<адрес базы стенд�
 # см. «Вес образа».
 ./scripts/release/push-image.sh <новый-sha>
 
+# Активный прод-сервер для factory.aidevteam.ru — SSH-алиас `helixa-new`
+# (`CF_DEPLOY_HOST=helixa-new`). Исторические записи с `helixa-prod` относятся
+# к прежнему хосту и не должны использоваться для новых выкладок.
+#
 # рабочая машина: положить образ на хост и убедиться, что это тот же образ.
 # Скрипт не трогает ни CF_IMAGE, ни контейнеры: он только тянет образ и
 # сверяет digest, а при расхождении завершается ошибкой. Вес проверяется ещё
 # раз, до pull: на хосте лишние гигабайты стоят дороже всего.
-./scripts/release/pull-image-on-host.sh <новый-sha> <digest>
+CF_DEPLOY_HOST=helixa-new ./scripts/release/pull-image-on-host.sh <новый-sha> <digest>
 
 # рабочая машина: переключить. Скрипт сам делает копии .env и app.env, пишет
 # CF_IMAGE и CONTENT_FACTORY_RELEASE из одного значения, ждёт healthy и
 # сверяет то, что реально работает в контейнере, с обоими.
-CF_DEPLOY_HOST=root@<host> ./scripts/release/switch-host-image.sh <новый-sha>
+CF_DEPLOY_HOST=helixa-new ./scripts/release/switch-host-image.sh <новый-sha>
 ```
 
 Публикация и перенос отделены от переключения намеренно. Образ можно положить
@@ -4491,8 +4557,8 @@ CONTENT_FACTORY_RELEASE`), а не из `app.env`. Разница не форм�
 # рабочая машина, после того как новый образ проверен разделом «Проверки после
 # развёртывания». Раньше — нельзя: цель отката должна быть той, на которую
 # откат действительно возможен, и скрипт это сам проверяет.
-CF_DEPLOY_HOST=root@<host> CF_ROLLBACK_TAG=<verified-previous-tag> scripts/release/retain-host-artifacts.sh --dry-run
-CF_DEPLOY_HOST=root@<host> CF_ROLLBACK_TAG=<verified-previous-tag> scripts/release/retain-host-artifacts.sh
+CF_DEPLOY_HOST=helixa-new CF_ROLLBACK_TAG=<verified-previous-tag> scripts/release/retain-host-artifacts.sh --dry-run
+CF_DEPLOY_HOST=helixa-new CF_ROLLBACK_TAG=<verified-previous-tag> scripts/release/retain-host-artifacts.sh
 ```
 
 Скрипт [retain-host-artifacts.sh](../../scripts/release/retain-host-artifacts.sh)

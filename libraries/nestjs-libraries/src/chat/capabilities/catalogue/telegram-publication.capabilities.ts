@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import mime from 'mime';
 import { z } from 'zod';
+import { IntegrationsController } from '@contentfactory/backend/api/routes/integrations.controller';
 import { PostsController } from '@contentfactory/backend/api/routes/posts.controller';
+import { TelegramUpdatesService } from '@contentfactory/nestjs-libraries/integrations/telegram.updates.service';
 import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
 import { isDocumentMediaPath, isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 import { readMediaSource } from '@contentfactory/helpers/utils/media.source';
@@ -326,4 +328,129 @@ export const telegramPublicationStatus = defineCapability({
     return post ? receipt(post) : { state: 'NOT_FOUND' as const };
   },
   summarize: output => output,
+});
+
+const telegramBusinessConnectInput = z.object({
+  mode: z
+    .enum(['bot', 'relay'])
+    .describe('Use "bot" to bind a detected Telegram Business bot connection, or "relay" to connect an external Story Relay endpoint.'),
+  businessConnectionId: z
+    .string()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe('Required when mode is "bot". Connection ID from telegram_business_connections.'),
+  relayUrl: z
+    .string()
+    .url()
+    .max(2048)
+    .optional()
+    .describe('Required when mode is "relay". Public HTTPS URL of the external Telegram Business Story Relay endpoint.'),
+  relayToken: z
+    .string()
+    .min(8)
+    .max(2048)
+    .optional()
+    .describe('Required when mode is "relay". Bearer token accepted by the Story Relay endpoint. Stored encrypted and never returned.'),
+  handle: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('Optional Telegram @username of the Business account (used to form Story release URLs).'),
+  displayName: z
+    .string()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe('Optional display name for the connected Telegram Business Stories channel.'),
+  integrationId: z
+    .string()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe('Optional existing Telegram channel ID to attach Business Stories to.'),
+}).strict();
+
+export const telegramBusinessConnections = defineCapability({
+  id: 'telegram.business_connections',
+  label: {
+    ru: 'Подключения Telegram Business',
+    en: 'Telegram Business connections',
+  },
+  group: 'channels',
+  entrances: ['mcp'],
+  input: z.object({}).strict(),
+  description: 'List detected Telegram Business bot connections available to bind for publishing Telegram Business Stories in this workspace (admin only).',
+  risk: 'read',
+  door: door(IntegrationsController, 'getTelegramBusinessConnections'),
+  untrusted: ['workspace-text'],
+  run: async (ctx) => {
+    const connections = await ctx
+      .service(TelegramUpdatesService)
+      .listBusinessConnectionsForWorkspace(ctx.organizationId, ctx.userId);
+    return { connections };
+  },
+  summarize: (output) => output,
+});
+
+export const telegramBusinessConnect = defineCapability({
+  id: 'telegram.business_connect',
+  label: {
+    ru: 'Подключить Telegram Business Stories',
+    en: 'Connect Telegram Business Stories',
+  },
+  group: 'channels',
+  entrances: ['mcp'],
+  input: telegramBusinessConnectInput,
+  description: 'Connect Telegram Business Stories to this workspace (admin only). Use mode "bot" with a businessConnectionId from telegram_business_connections, or mode "relay" with an external HTTPS Story Relay URL and bearer token when the Telegram Business bot slot is used by another bot.',
+  risk: 'write',
+  door: door(IntegrationsController, 'connectTelegramBusinessConnection'),
+  untrusted: ['workspace-text'],
+  run: async (ctx, input) => {
+    const updates = ctx.service(TelegramUpdatesService);
+    const scrub = (msg: string) =>
+      input.relayToken ? msg.split(input.relayToken).join('[REDACTED]') : msg;
+    try {
+      if (input.mode === 'bot') {
+        if (!input.businessConnectionId?.trim()) {
+          throw codedFailure(
+            'TELEGRAM_BUSINESS_CONNECT_INVALID',
+            'Provide businessConnectionId when mode is "bot".'
+          );
+        }
+        const bound = await updates.bindBusinessConnection(ctx.organizationId, ctx.userId, {
+          businessConnectionId: input.businessConnectionId.trim(),
+          ...(input.integrationId ? { integrationId: input.integrationId } : {}),
+        });
+        return { mode: 'bot' as const, ...bound };
+      }
+
+      if (!input.relayUrl?.trim() || !input.relayToken?.trim()) {
+        throw codedFailure(
+          'TELEGRAM_BUSINESS_CONNECT_INVALID',
+          'Provide both relayUrl and relayToken when mode is "relay".'
+        );
+      }
+      return await updates.bindStoryRelayConnection(ctx.organizationId, ctx.userId, {
+        relayUrl: input.relayUrl.trim(),
+        relayToken: input.relayToken.trim(),
+        ...(input.handle ? { handle: input.handle } : {}),
+        ...(input.displayName ? { displayName: input.displayName } : {}),
+        ...(input.integrationId ? { integrationId: input.integrationId } : {}),
+      });
+    } catch (error) {
+      if ((error as { code?: unknown })?.code === 'TELEGRAM_BUSINESS_CONNECT_INVALID') {
+        throw error;
+      }
+      const status = (error as { status?: number; getStatus?: () => number })?.getStatus?.() ??
+        (error as { status?: number })?.status;
+      if (status === 400 || status === 403 || status === 404) {
+        const rawMessage = error instanceof Error ? error.message : 'Could not connect Telegram Business Stories.';
+        throw codedFailure('TELEGRAM_BUSINESS_CONNECT_INVALID', scrub(rawMessage));
+      }
+      throw error;
+    }
+  },
+  summarize: (output) => output,
 });
