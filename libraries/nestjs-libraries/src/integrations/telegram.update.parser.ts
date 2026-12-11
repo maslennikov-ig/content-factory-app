@@ -42,6 +42,20 @@ export type TelegramUpdateAction =
       messageId: string;
       fromUserId: string;
       data: string;
+    }
+  | {
+      kind: 'business-connection';
+      businessConnectionId: string;
+      telegramUserId: string;
+      userChatId: string;
+      username?: string;
+      firstName?: string;
+      lastName?: string;
+      canManageStories: boolean;
+      canReply: boolean;
+      isEnabled: boolean;
+      dateUnix: number;
+      rights?: Record<string, unknown>;
     };
 
 export type TelegramVoiceOrAudioLike = {
@@ -88,11 +102,26 @@ export type TelegramCallbackQueryLike = {
   data?: string;
 };
 
+export type TelegramBusinessConnectionLike = {
+  id?: string;
+  user?: TelegramSenderLike;
+  user_chat_id?: string | number;
+  date?: number;
+  rights?: {
+    can_reply?: boolean;
+    can_manage_stories?: boolean;
+    [key: string]: unknown;
+  };
+  can_reply?: boolean;
+  is_enabled?: boolean;
+};
+
 export type TelegramUpdateLike = {
   update_id: number;
   message?: TelegramMessageLike;
   channel_post?: TelegramMessageLike;
   callback_query?: TelegramCallbackQueryLike;
+  business_connection?: TelegramBusinessConnectionLike;
   message_reaction_count?: {
     chat?: { id?: string | number };
     message_id?: string | number;
@@ -162,6 +191,36 @@ export function parseTelegramUpdate(
   update: TelegramUpdateLike
 ): TelegramUpdateAction[] {
   const actions: TelegramUpdateAction[] = [];
+
+  const bc = update.business_connection;
+  if (
+    typeof bc?.id === 'string' &&
+    bc.id.trim() &&
+    present(bc.user?.id) &&
+    present(bc.user_chat_id)
+  ) {
+    actions.push({
+      kind: 'business-connection',
+      businessConnectionId: bc.id.trim(),
+      telegramUserId: String(bc.user!.id),
+      userChatId: String(bc.user_chat_id),
+      ...(typeof bc.user?.username === 'string' && bc.user.username.trim()
+        ? { username: bc.user.username.trim() }
+        : {}),
+      ...(typeof bc.user?.first_name === 'string' && bc.user.first_name.trim()
+        ? { firstName: bc.user.first_name.trim() }
+        : {}),
+      ...(typeof bc.user?.last_name === 'string' && bc.user.last_name.trim()
+        ? { lastName: bc.user.last_name.trim() }
+        : {}),
+      canManageStories: Boolean(bc.rights?.can_manage_stories),
+      canReply: Boolean(bc.rights?.can_reply ?? bc.can_reply),
+      isEnabled: bc.is_enabled !== false,
+      dateUnix: Number.isFinite(Number(bc.date)) ? Number(bc.date) : Math.floor(Date.now() / 1000),
+      ...(bc.rights && typeof bc.rights === 'object' ? { rights: bc.rights } : {}),
+    });
+  }
+
   const reaction = update.message_reaction_count;
 
   if (present(reaction?.chat?.id) && present(reaction?.message_id)) {

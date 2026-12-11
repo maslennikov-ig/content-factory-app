@@ -367,3 +367,59 @@ export const analyticsInsights = defineCapability({
   },
   summarize: (output) => ({ ...output }),
 });
+
+export const analyticsReleaseLink = defineCapability({
+  id: 'analytics.release_link',
+  group: 'analytics',
+  entrances: ['mcp'],
+  label: {
+    ru: 'Привязать публикацию к релизу',
+    en: 'Link publication to a release',
+  },
+  description:
+    'Attach or reassign an existing workspace publication (including imported EXTERNAL posts such as TikTok Studio Web uploads) to an existing or new cross-platform Release by `releaseKey` or `releaseGroupId`, locking the release against auto-reconciliation overrides. Pass `force: true` only to move a post out of another manually locked release.',
+  input: z.object({
+    trackedPostId: z.string().min(1).max(128).describe('Tracked publication ID from analytics_posts(mode: "posts").'),
+    releaseKey: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[A-Za-z0-9._:-]+$/)
+      .optional()
+      .describe('Cross-platform release key (e.g. "launch-2026-q4-ep1"). Creates the release if it does not exist yet.'),
+    releaseGroupId: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe('Existing releaseGroupId from analytics_posts(mode: "releases").'),
+    title: z.string().min(1).max(240).optional().describe('Optional display title for the unified release.'),
+    force: z.boolean().optional().describe('Allow reassigning a post already bound to a different manually locked release.'),
+  }).strict(),
+  risk: 'write',
+  door: door(AnalyticsController, 'linkReleasePost'),
+  untrusted: [],
+  run: async (ctx, input) => {
+    try {
+      return await ctx.service(ResultsDashboardService).linkPostToRelease(ctx.organizationId, {
+        trackedPostId: input.trackedPostId,
+        ...(input.releaseKey ? { releaseKey: input.releaseKey } : {}),
+        ...(input.releaseGroupId ? { releaseGroupId: input.releaseGroupId } : {}),
+        ...(input.title ? { title: input.title } : {}),
+        ...(input.force !== undefined ? { force: input.force } : {}),
+      });
+    } catch (error) {
+      const response = (error as { getResponse?: () => unknown })?.getResponse?.() as
+        | { code?: unknown; message?: unknown }
+        | undefined;
+      if (typeof response?.code === 'string') {
+        throw codedFailure(
+          response.code,
+          typeof response.message === 'string' ? response.message : response.code
+        );
+      }
+      throw error;
+    }
+  },
+  summarize: (output) => ({ ...output }),
+});

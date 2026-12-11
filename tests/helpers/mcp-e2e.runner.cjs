@@ -126,6 +126,16 @@ const fakes = [
       getPosts: async () => ({ posts: [], facets: { platforms: [], formats: [], tags: [], channels: [] } }),
       getReleases: async () => ({ releases: [], suggestions: [] }),
       getInsights: async () => ({ formats: [], tags: [], evergreen: { minAgeDays: 60, maxAgeDays: 90, provenHits: [], highEngagementLowReach: [] } }),
+      linkPostToRelease: async (_org, body) => ({
+        ok: true,
+        trackedPostId: body.trackedPostId,
+        source: 'EXTERNAL',
+        releaseGroupId: body.releaseGroupId || 'rel-ext-1',
+        releaseKey: body.releaseKey || 'launch-2026-q4-ep1',
+        title: body.title || 'Unified Release',
+        previousReleaseGroupId: null,
+        manualLocked: true,
+      }),
     },
   },
   {
@@ -536,7 +546,8 @@ class Assistant {
     const draft = await call('post_publish_ready', draftReq);
     const status = await call('post_publication_status', { requestId: draftReq.requestId });
     const overview = await call('analytics_overview', { days: 30 });
-    return { draft, status, overview, releaseBindings: [...releaseBindings] };
+    const linked = await call('analytics_release_link', { trackedPostId: 'ext-tiktok-1', releaseKey: draftReq.releaseKey });
+    return { draft, status, overview, linked, releaseBindings: [...releaseBindings] };
   });
 
   await step('demotion', async () => {

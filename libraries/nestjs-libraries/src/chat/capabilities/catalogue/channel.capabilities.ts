@@ -23,6 +23,7 @@ import { CTA, EMOJI, HASHTAGS, LINKS, rememberOnChannel } from './adaptation.cap
 import { codedFailure } from './selection';
 import {
   channelCapabilitiesFor,
+  channelCapabilitiesOptionsForRow,
   computeTokenStatusV1,
   type ChannelCapabilitiesV1,
 } from './channel-capabilities.v1';
@@ -254,7 +255,12 @@ const readChannel = async (
     writing: profile?.profile ? writingCardOf(profile.profile as Record<string, any>) : null,
     writingStored: profile?.stored === true,
     platformMaxLength,
-    capabilities: channelCapabilitiesFor(row.providerIdentifier, tokenStatus, platformMaxLength),
+    capabilities: channelCapabilitiesFor(
+      row.providerIdentifier,
+      tokenStatus,
+      platformMaxLength,
+      channelCapabilitiesOptionsForRow(row as ListRow & { additionalSettings?: string | null; token?: string | null })
+    ),
   };
 };
 

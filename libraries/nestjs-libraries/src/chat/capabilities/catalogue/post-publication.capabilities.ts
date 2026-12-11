@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { PostsController } from '@contentfactory/backend/api/routes/posts.controller';
 import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
-import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
+import { isDocumentMediaPath, isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 import { hasExtension } from '@contentfactory/helpers/utils/has.extension';
 import { stripHtmlValidation } from '@contentfactory/helpers/utils/strip.html.validation';
 import { IntegrationService } from '@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service';
@@ -20,6 +20,12 @@ import {
 } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
 import { tikTokRequiredDeclarations } from '@contentfactory/nestjs-libraries/integrations/social/tiktok-publication-policy';
 import { TELEGRAM_RICH_HTML_LIMIT } from '@contentfactory/nestjs-libraries/integrations/social/telegram-rich-layout';
+import {
+  extractTelegramBusinessMeta,
+  TELEGRAM_STORY_ACTIVE_PERIODS,
+  validateTelegramStoryInput,
+  validateTelegramStoryMedia,
+} from '@contentfactory/nestjs-libraries/integrations/social/telegram-story-validation';
 import {
   defineCapability,
   door,
@@ -75,14 +81,56 @@ const tiktokSettingsSchema = z.object({
   brandOrganicToggle: z.boolean().optional(),
 }).strict();
 
+const telegramStoryLinkAreaSchema = z.object({
+  url: z.string().url().max(2048),
+  label: z.string().min(1).max(120).optional(),
+  xPercentage: z.number().min(0).max(100).optional(),
+  yPercentage: z.number().min(0).max(100).optional(),
+  widthPercentage: z.number().positive().max(100).optional(),
+  heightPercentage: z.number().positive().max(100).optional(),
+  rotationAngle: z.number().min(-360).max(360).optional(),
+  cornerRadiusPercentage: z.number().min(0).max(50).optional(),
+}).strict();
+
+const telegramSettingsSchema = z.object({
+  activePeriod: z
+    .union([
+      z.literal(TELEGRAM_STORY_ACTIVE_PERIODS[0]),
+      z.literal(TELEGRAM_STORY_ACTIVE_PERIODS[1]),
+      z.literal(TELEGRAM_STORY_ACTIVE_PERIODS[2]),
+      z.literal(TELEGRAM_STORY_ACTIVE_PERIODS[3]),
+    ])
+    .optional()
+    .describe('Story lifetime in seconds: 21600 (6h), 43200 (12h), 86400 (24h, default), or 172800 (48h).'),
+  postToChatPage: z.boolean().optional().describe('Keep the Story accessible on the profile/chat page after expiry (default true).'),
+  isAnimation: z.boolean().optional(),
+  coverFrameTimestamp: z.number().min(0).max(60).optional(),
+  durationSeconds: z.number().positive().max(60).optional(),
+  linkArea: telegramStoryLinkAreaSchema.optional().describe('Optional clickable Story link widget (StoryAreaTypeLink).'),
+}).strict();
+
+const threadsSettingsSchema = z.object({}).strict();
+
+const vkSettingsSchema = z.object({
+  groupId: z.number().int().positive().optional().describe('VK community (public/group) numeric ID without minus sign.'),
+  fromGroup: z.boolean().optional().describe('Publish community wall post from the group name (default true).'),
+  wallpost: z.boolean().optional().describe('For VK Clips in communities, also publish to the community wall (default true).'),
+  description: z.string().max(2048).optional().describe('Optional clip description override.'),
+}).strict();
+
+const linkedinSettingsSchema = z.object({
+  postAsImagesCarousel: z.boolean().optional().describe('Convert 2+ attached images into a LinkedIn PDF swipe carousel.'),
+  carouselName: z.string().min(1).max(120).optional().describe('Title shown on LinkedIn PDF / document carousel.'),
+}).strict();
+
 const postPublishInput = z.object({
   requestId: requestIdSchema,
   channelId: z.string().min(1).max(128).describe('Connected channel ID from channels_list.'),
   mode: z.enum(['draft', 'reserve', 'schedule', 'publish_now'])
     .describe('draft/reserve create an unqueued post without confirmation. schedule/publish_now require the 24h confirmation code.'),
-  format: z.enum(['reel', 'story', 'post', 'carousel', 'short', 'long_video', 'rich', 'caption']),
+  format: z.enum(['reel', 'story', 'post', 'carousel', 'short', 'long_video', 'rich', 'caption', 'clip']),
   text: z.string().max(10000).optional().describe('Exact post caption/description. Published verbatim without LLM rewriting.'),
-  html: z.string().max(TELEGRAM_RICH_HTML_LIMIT).optional().describe('Exact HTML for Telegram rich/caption posts.'),
+  html: z.string().max(TELEGRAM_RICH_HTML_LIMIT).optional().describe('Exact HTML for Telegram rich/caption/story posts.'),
   mediaIds: z.array(z.string().uuid()).max(10).optional().describe('Ordered list of owned media IDs from this workspace.'),
   coverMediaId: z.string().uuid().optional().describe('Optional owned image ID for Reels cover_url or YouTube thumbnail.'),
   coverTimestampMs: z.number().int().min(0).max(24 * 60 * 60 * 1000).optional().describe('Optional video cover frame offset in milliseconds.'),
@@ -98,12 +146,16 @@ const postPublishInput = z.object({
     .regex(/^[A-Za-z0-9._:-]+$/)
     .optional()
     .describe(
-      'Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group adaptations across YouTube, Instagram, TikTok, and Telegram into one unified Release on the Results dashboard.'
+      'Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group adaptations across YouTube, Instagram, TikTok, Telegram, Threads, VK, and LinkedIn into one unified Release on the Results dashboard.'
     ),
   platformSettings: z.object({
     instagram: instagramSettingsSchema.optional(),
     youtube: youtubeSettingsSchema.optional(),
     tiktok: tiktokSettingsSchema.optional(),
+    telegram: telegramSettingsSchema.optional(),
+    threads: threadsSettingsSchema.optional(),
+    vk: vkSettingsSchema.optional(),
+    linkedin: linkedinSettingsSchema.optional(),
   }).strict().optional(),
 }).strict();
 
@@ -260,9 +312,9 @@ async function prepareUniversalPost(
       ? 'schedule'
       : 'now';
 
-  if (providerId === 'telegram') {
+  if (providerId === 'telegram' && input.format !== 'story') {
     if (!['rich', 'caption'].includes(input.format)) {
-      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'Telegram supports formats "rich" and "caption".');
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'Telegram supports formats "rich", "caption", and "story" (for Business accounts).');
     }
     const html = input.html ?? input.text;
     if (!html?.trim()) {
@@ -331,11 +383,79 @@ async function prepareUniversalPost(
   let mappedImages = mediaRows.map((m, idx) => ({
     id: m.id,
     path: m.path,
+    ...(m.originalName || m.name ? { originalName: m.originalName || m.name } : {}),
     ...(idx === 0 && coverRow ? { thumbnail: coverRow.path, thumbnailId: coverRow.id } : {}),
     ...(idx === 0 && !coverRow && input.coverTimestampMs !== undefined ? { thumbnailTimestamp: input.coverTimestampMs } : {}),
   }));
 
-  if (providerId === 'instagram' || providerId === 'instagram-standalone') {
+  if (providerId === 'telegram' && input.format === 'story') {
+    const businessMeta = extractTelegramBusinessMeta({
+      token: (channel as { token?: string | null }).token,
+      additionalSettings: (channel as { additionalSettings?: string | null }).additionalSettings,
+    });
+    if (!businessMeta.isBusiness || !businessMeta.businessConnectionId) {
+      throw codedFailure(
+        'POST_PUBLISH_SETTINGS_INVALID',
+        'This Telegram channel is not linked to a Telegram Business account (business_connection_id missing).'
+      );
+    }
+    if (!businessMeta.isEnabled || !businessMeta.canManageStories) {
+      throw codedFailure(
+        'POST_PUBLISH_SETTINGS_INVALID',
+        'Telegram Business Story permission (can_manage_stories) is missing or connection is disabled.'
+      );
+    }
+    if (input.firstComment) {
+      manualFollowUps.push('Telegram Business Stories do not support automated first comments.');
+    }
+    const tgStorySettings = input.platformSettings?.telegram;
+    try {
+      validateTelegramStoryInput({
+        captionHtml: rawText,
+        storySettings: tgStorySettings,
+      });
+    } catch (error) {
+      throw codedFailure(
+        'POST_PUBLISH_SETTINGS_INVALID',
+        error instanceof Error ? error.message : 'Invalid Telegram Story settings.'
+      );
+    }
+    let validatedMedia: Awaited<ReturnType<typeof validateTelegramStoryMedia>>;
+    try {
+      validatedMedia = await validateTelegramStoryMedia({
+        media: mediaRows.map((m) => ({
+          path: m.path,
+          fileSize: (m as { fileSize?: number }).fileSize,
+          originalName: m.originalName,
+          name: m.name,
+        })),
+      });
+    } catch (error) {
+      throw codedFailure(
+        'POST_PUBLISH_FORMAT_INVALID',
+        error instanceof Error ? error.message : 'Invalid Telegram Story media.'
+      );
+    }
+    const normalizedStory = {
+      activePeriod: tgStorySettings?.activePeriod ?? 86400,
+      postToChatPage: tgStorySettings?.postToChatPage ?? true,
+      ...(tgStorySettings?.isAnimation !== undefined ? { isAnimation: tgStorySettings.isAnimation } : {}),
+      ...(tgStorySettings?.coverFrameTimestamp !== undefined
+        ? { coverFrameTimestamp: tgStorySettings.coverFrameTimestamp }
+        : {}),
+      ...(tgStorySettings?.durationSeconds !== undefined
+        ? { durationSeconds: tgStorySettings.durationSeconds }
+        : validatedMedia.durationSeconds !== undefined
+          ? { durationSeconds: validatedMedia.durationSeconds }
+          : {}),
+      ...(tgStorySettings?.linkArea ? { linkArea: tgStorySettings.linkArea } : {}),
+    };
+    mappedSettings = {
+      __type: 'telegram',
+      telegramFormat: 'story',
+      telegramStory: normalizedStory,
+    };
+  } else if (providerId === 'instagram' || providerId === 'instagram-standalone') {
     if (!['reel', 'story', 'post', 'carousel'].includes(input.format)) {
       throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'Instagram supports formats "reel", "story", "post", or "carousel".');
     }
@@ -526,6 +646,111 @@ async function prepareUniversalPost(
       video_made_with_ai: Boolean(tt?.isAigc),
       brand_content_toggle: brandContent,
       brand_organic_toggle: brandOrganic,
+    };
+  } else if (providerId === 'threads') {
+    if (!['post', 'carousel'].includes(input.format)) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'Threads supports formats "post" and "carousel".');
+    }
+    if (mediaRows.some((m) => isDocumentMediaPath(m.path))) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'Threads supports photos and videos only (documents are not supported).');
+    }
+    const visibleLength = stripHtmlValidation('none', rawText).trim().length;
+    if (visibleLength > 500) {
+      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', `Threads post text exceeds 500 characters (got ${visibleLength}).`);
+    }
+    if (input.firstComment && stripHtmlValidation('none', input.firstComment).trim().length > 500) {
+      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', 'Threads reply/firstComment exceeds 500 characters.');
+    }
+    if (!visibleLength && !mediaRows.length) {
+      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', 'Threads posts require text or media.');
+    }
+    if (input.format === 'post' && mediaRows.length > 1) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'Threads single post allows at most 1 media item; use format "carousel" for 2–10 items.');
+    }
+    if (input.format === 'carousel' && (mediaRows.length < 2 || mediaRows.length > 10)) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'Threads carousel requires between 2 and 10 media items.');
+    }
+    supportsComment = true;
+    mappedSettings = {
+      __type: 'threads',
+    };
+  } else if (providerId === 'vk') {
+    if (!['post', 'carousel', 'clip', 'reel', 'short'].includes(input.format)) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'VK supports formats "post", "carousel", and "clip".');
+    }
+    if (mediaRows.some((m) => isDocumentMediaPath(m.path))) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'VK wall posts and Clips support photos and MP4 videos only.');
+    }
+    const visibleLength = stripHtmlValidation('none', rawText).trim().length;
+    if (visibleLength > 2048) {
+      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', `VK post text exceeds 2048 characters (got ${visibleLength}).`);
+    }
+    if (input.firstComment && stripHtmlValidation('none', input.firstComment).trim().length > 2048) {
+      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', 'VK firstComment exceeds 2048 characters.');
+    }
+    const isClip = ['clip', 'reel', 'short'].includes(input.format);
+    if (isClip) {
+      if (mediaRows.length !== 1 || !hasExtension(mediaRows[0].path, 'mp4')) {
+        throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'VK Clips require exactly one .mp4 video.');
+      }
+      supportsComment = false;
+      if (input.firstComment) {
+        manualFollowUps.push('Add the first comment manually in VK (automated comments are supported for wall posts, not VK Clips).');
+      }
+    } else {
+      if (!visibleLength && !mediaRows.length) {
+        throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', 'VK wall posts require text or media.');
+      }
+      if (input.format === 'carousel' && (mediaRows.length < 2 || mediaRows.length > 10)) {
+        throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'VK carousel requires between 2 and 10 media items.');
+      }
+      supportsComment = true;
+    }
+    const vk = input.platformSettings?.vk;
+    mappedSettings = {
+      __type: 'vk',
+      post_type: isClip ? 'clip' : 'post',
+      ...(vk?.groupId !== undefined ? { group_id: vk.groupId } : {}),
+      ...(vk?.fromGroup !== undefined ? { from_group: vk.fromGroup } : {}),
+      ...(vk?.wallpost !== undefined ? { wallpost: vk.wallpost } : {}),
+      ...(vk?.description ? { description: vk.description } : {}),
+    };
+  } else if (providerId === 'linkedin' || providerId === 'linkedin-page') {
+    if (!['post', 'carousel'].includes(input.format)) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'LinkedIn supports formats "post" and "carousel".');
+    }
+    const visibleLength = stripHtmlValidation('none', rawText).trim().length;
+    if (visibleLength > 3000) {
+      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', `LinkedIn post text exceeds 3000 characters (got ${visibleLength}).`);
+    }
+    if (!visibleLength && !mediaRows.length) {
+      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', 'LinkedIn posts require text or media.');
+    }
+    const hasVideo = mediaRows.some((m) => isVideoMediaPath(m.path));
+    const hasPdf = mediaRows.some((m) => hasExtension(m.path, 'pdf'));
+    const hasUnsupportedDoc = mediaRows.some((m) => isDocumentMediaPath(m.path) && !hasExtension(m.path, 'pdf'));
+    if (hasUnsupportedDoc) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'LinkedIn documents only support .pdf files.');
+    }
+    if (hasVideo && mediaRows.length > 1) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'LinkedIn allows at most 1 attachment when posting a video.');
+    }
+    if (hasPdf && mediaRows.length > 1) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'LinkedIn allows at most 1 PDF document per post.');
+    }
+    const li = input.platformSettings?.linkedin;
+    const isPdfCarousel = hasPdf && mediaRows.length === 1;
+    const postAsImagesCarousel = isPdfCarousel
+      ? false
+      : li?.postAsImagesCarousel ?? input.format === 'carousel';
+    if (postAsImagesCarousel && (mediaRows.length < 2 || hasVideo || hasPdf)) {
+      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'LinkedIn image carousel requires at least 2 images and no video.');
+    }
+    supportsComment = true;
+    mappedSettings = {
+      __type: providerId,
+      post_as_images_carousel: Boolean(postAsImagesCarousel),
+      ...(li?.carouselName ? { carousel_name: li.carouselName } : {}),
     };
   } else {
     throw codedFailure('POST_PUBLISH_CHANNEL_UNAVAILABLE', `Provider "${providerId}" is not supported by post_publish_ready.`);
@@ -730,6 +955,19 @@ function buildConfirmationQuestion(ctx: ApprovalDescribeContext, input: PostPubl
         : ` Manual follow-ups: ${prepared.manualFollowUps.join(' ')}`)
     : '';
 
+  const vkGroupId = input.platformSettings?.vk?.groupId;
+  const communityNote =
+    prepared.channel.providerIdentifier === 'vk' && vkGroupId
+      ? (ru ? ` (сообщество club${vkGroupId})` : ` (community club${vkGroupId})`)
+      : '';
+  const storyLinkUrl = input.platformSettings?.telegram?.linkArea?.url;
+  const storyNote =
+    prepared.channel.providerIdentifier === 'telegram' && input.format === 'story'
+      ? (ru
+          ? ` (Stories ${Math.round((input.platformSettings?.telegram?.activePeriod ?? 86400) / 3600)}ч${storyLinkUrl ? `, ссылка ${storyLinkUrl}` : ''})`
+          : ` (Story ${Math.round((input.platformSettings?.telegram?.activePeriod ?? 86400) / 3600)}h${storyLinkUrl ? `, link ${storyLinkUrl}` : ''})`)
+      : '';
+
   if (ru) {
     const action = input.mode === 'draft'
       ? 'Создать черновик'
@@ -738,7 +976,7 @@ function buildConfirmationQuestion(ctx: ApprovalDescribeContext, input: PostPubl
         : when
           ? `Запланировать на ${when}`
           : 'Опубликовать сейчас';
-    return `${action} в канал «${name}» (${prepared.channel.providerIdentifier}, формат ${input.format})${excerpt ? ` текст «${excerpt}»` : ''}${mediaLabel ? ` с медиа: ${mediaLabel}` : ''}${input.firstComment ? ' и первым комментарием' : ''}?${disclosureNote}${followUpNote}`;
+    return `${action} в канал «${name}»${communityNote}${storyNote} (${prepared.channel.providerIdentifier}, формат ${input.format})${excerpt ? ` текст «${excerpt}»` : ''}${mediaLabel ? ` с медиа: ${mediaLabel}` : ''}${input.firstComment ? ' и первым комментарием' : ''}?${disclosureNote}${followUpNote}`;
   }
   const action = input.mode === 'draft'
     ? 'Create draft'
@@ -747,7 +985,7 @@ function buildConfirmationQuestion(ctx: ApprovalDescribeContext, input: PostPubl
       : when
         ? `Schedule for ${when}`
         : 'Publish now';
-  return `${action} to “${name}” (${prepared.channel.providerIdentifier}, format ${input.format})${excerpt ? ` “${excerpt}”` : ''}${mediaLabel ? ` with media: ${mediaLabel}` : ''}${input.firstComment ? ' and a first comment' : ''}?${disclosureNote}${followUpNote}`;
+  return `${action} to “${name}”${communityNote}${storyNote} (${prepared.channel.providerIdentifier}, format ${input.format})${excerpt ? ` “${excerpt}”` : ''}${mediaLabel ? ` with media: ${mediaLabel}` : ''}${input.firstComment ? ' and a first comment' : ''}?${disclosureNote}${followUpNote}`;
 }
 
 export const postPublishReady = defineCapability({
@@ -757,7 +995,7 @@ export const postPublishReady = defineCapability({
   entrances: ['mcp'],
   input: postPublishInput,
   description:
-    'Create, reserve, schedule, or immediately publish one ready post to Instagram, YouTube, TikTok, or Telegram with verbatim text (no LLM rewriting). Modes draft and reserve run without confirmation. Modes schedule (requires scheduledAt + timeZone) and publish_now first return a 24-hour one-time confirmation code; repeat the exact call with confirmation after the person approves. Poll post_publication_status with the same requestId.',
+    'Create, reserve, schedule, or immediately publish one ready post to Instagram, YouTube, TikTok, Telegram (including Telegram Business Stories), Threads, VK (personal/community + VK Clips), or LinkedIn with verbatim text (no LLM rewriting). Modes draft and reserve run without confirmation. Modes schedule (requires scheduledAt + timeZone) and publish_now first return a 24-hour one-time confirmation code; repeat the exact call with confirmation after the person approves. Poll post_publication_status with the same requestId.',
   risk: 'confirm',
   mcpConfirm: 'ask',
   mcpConfirmCondition: (input) => input.mode === 'schedule' || input.mode === 'publish_now',

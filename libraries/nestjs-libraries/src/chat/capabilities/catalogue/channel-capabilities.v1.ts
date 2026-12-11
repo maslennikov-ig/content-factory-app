@@ -1,5 +1,9 @@
-import { MAX_VIDEO_UPLOAD_SIZE } from '@contentfactory/nestjs-libraries/upload/upload.limits';
+import {
+  MAX_VIDEO_UPLOAD_SIZE,
+  TELEGRAM_BOT_API_MAX_VIDEO_SIZE,
+} from '@contentfactory/nestjs-libraries/upload/upload.limits';
 import { hasSeparateRefreshToken } from '@contentfactory/nestjs-libraries/integrations/social/oauth-refresh-capability';
+import { extractTelegramBusinessMeta } from '@contentfactory/nestjs-libraries/integrations/social/telegram-story-validation';
 
 export type TokenStatusV1 = 'valid' | 'expiring_soon' | 'needs_reconnect';
 
@@ -14,6 +18,22 @@ export type ChannelCapabilitiesV1 = {
   acceptedVideoMimeTypes: string[];
   tokenStatus: TokenStatusV1;
 };
+
+export type ChannelCapabilitiesOptionsV1 = {
+  telegramBusinessStories?: boolean;
+  telegramApiBaseUrl?: string | null;
+};
+
+export function telegramMaxVideoSizeBytes(
+  customApiUrl: string | null | undefined = process.env.TELEGRAM_API_BASE_URL ||
+    process.env.TELEGRAM_LOCAL_BOT_API_URL
+): number {
+  const trimmed = typeof customApiUrl === 'string' ? customApiUrl.trim() : '';
+  if (trimmed && !/^https:\/\/api\.telegram\.org(?:\/|$)/i.test(trimmed)) {
+    return MAX_VIDEO_UPLOAD_SIZE;
+  }
+  return TELEGRAM_BOT_API_MAX_VIDEO_SIZE;
+}
 
 const EXPIRING_SOON_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -52,7 +72,8 @@ export function computeTokenStatusV1(
 export function channelCapabilitiesFor(
   platform: string,
   tokenStatus: TokenStatusV1,
-  platformMaxLength?: number | null
+  platformMaxLength?: number | null,
+  options?: ChannelCapabilitiesOptionsV1
 ): ChannelCapabilitiesV1 {
   switch (platform) {
     case 'instagram':
@@ -94,14 +115,53 @@ export function channelCapabilitiesFor(
       };
     case 'telegram':
       return {
-        supportedFormats: ['rich', 'caption'],
+        supportedFormats: options?.telegramBusinessStories
+          ? ['rich', 'caption', 'story']
+          : ['rich', 'caption'],
         supportsCustomCover: false,
         supportsFirstComment: false,
         supportsScheduledPublish: true,
-        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
-        maxVideoDurationSeconds: null,
+        maxVideoSizeBytes: telegramMaxVideoSizeBytes(options?.telegramApiBaseUrl),
+        maxVideoDurationSeconds: options?.telegramBusinessStories ? 60 : null,
         maxCaptionLength: platformMaxLength ?? 4096,
         acceptedVideoMimeTypes: ['video/mp4', 'video/quicktime'],
+        tokenStatus,
+      };
+    case 'threads':
+      return {
+        supportedFormats: ['post', 'carousel'],
+        supportsCustomCover: false,
+        supportsFirstComment: true,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: 300,
+        maxCaptionLength: platformMaxLength ?? 500,
+        acceptedVideoMimeTypes: ['video/mp4', 'video/quicktime'],
+        tokenStatus,
+      };
+    case 'vk':
+      return {
+        supportedFormats: ['post', 'carousel', 'clip'],
+        supportsCustomCover: false,
+        supportsFirstComment: true,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: 180,
+        maxCaptionLength: platformMaxLength ?? 2048,
+        acceptedVideoMimeTypes: ['video/mp4'],
+        tokenStatus,
+      };
+    case 'linkedin':
+    case 'linkedin-page':
+      return {
+        supportedFormats: ['post', 'carousel'],
+        supportsCustomCover: false,
+        supportsFirstComment: true,
+        supportsScheduledPublish: true,
+        maxVideoSizeBytes: MAX_VIDEO_UPLOAD_SIZE,
+        maxVideoDurationSeconds: 600,
+        maxCaptionLength: platformMaxLength ?? 3000,
+        acceptedVideoMimeTypes: ['video/mp4'],
         tokenStatus,
       };
     default:
@@ -117,4 +177,19 @@ export function channelCapabilitiesFor(
         tokenStatus,
       };
   }
+}
+
+export function channelCapabilitiesOptionsForRow(row: {
+  providerIdentifier?: string | null;
+  additionalSettings?: string | null;
+  token?: string | null;
+}): ChannelCapabilitiesOptionsV1 {
+  if (row.providerIdentifier !== 'telegram') return {};
+  const meta = extractTelegramBusinessMeta({
+    token: row.token,
+    additionalSettings: row.additionalSettings,
+  });
+  return meta.isBusiness && meta.canManageStories && meta.isEnabled
+    ? { telegramBusinessStories: true }
+    : {};
 }

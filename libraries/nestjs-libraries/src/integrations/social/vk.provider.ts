@@ -14,16 +14,19 @@ import { createHash, randomBytes } from 'crypto';
 import { openMediaUploadBlobs } from './media-upload-sources';
 import { Integration } from '@prisma/client';
 import { hasExtension } from '@contentfactory/helpers/utils/has.extension';
+import { VkDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/vk.dto';
 
 export class VkProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 2; // VK has moderate API limits
   identifier = 'vk';
   name = 'VK';
   isBetweenSteps = false;
+  dto = VkDto;
   scopes = [
     'vkid.personal_info',
     'email',
     'wall',
+    'groups',
     'status',
     'docs',
     'photos',
@@ -174,16 +177,42 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     return String(value);
   }
 
+  private resolveTarget(userId: string, settings?: VkDto) {
+    const rawGroup = settings?.group_id;
+    if (typeof rawGroup === 'number' && Number.isInteger(rawGroup) && rawGroup > 0) {
+      const groupId = String(rawGroup);
+      return {
+        groupId,
+        ownerId: `-${groupId}`,
+        isCommunity: true,
+      };
+    }
+    const normalizedUser = String(userId ?? '').trim();
+    if (normalizedUser.startsWith('-') && /^-[1-9]\d*$/.test(normalizedUser)) {
+      return {
+        groupId: normalizedUser.slice(1),
+        ownerId: normalizedUser,
+        isCommunity: true,
+      };
+    }
+    return {
+      groupId: undefined as string | undefined,
+      ownerId: normalizedUser,
+      isCommunity: false,
+    };
+  }
+
   private async uploadMedia(
-    userId: string,
+    ownerId: string,
     accessToken: string,
-    post: PostDetails
+    post: PostDetails,
+    groupId?: string
   ): Promise<{ id: string; ownerId: string; type: string }[]> {
     return await Promise.all((post.media || []).map(async media => {
       const video = hasExtension(media.path, 'mp4');
       const all = await (await this.fetch(video
-        ? `https://api.vk.ru/method/video.save?access_token=${accessToken}&v=5.251`
-        : `https://api.vk.ru/method/photos.getWallUploadServer?owner_id=${userId}&access_token=${accessToken}&v=5.251`)).json();
+        ? `https://api.vk.ru/method/video.save?${groupId ? `group_id=${encodeURIComponent(groupId)}&` : ''}access_token=${accessToken}&v=5.251`
+        : `https://api.vk.ru/method/photos.getWallUploadServer?${groupId ? `group_id=${encodeURIComponent(groupId)}` : `owner_id=${encodeURIComponent(ownerId)}`}&access_token=${accessToken}&v=5.251`)).json();
       this.checkApiError(all);
       if (!all.response?.upload_url) this.requireReceipt(undefined);
       const opened = await openMediaUploadBlobs([{path: media.path}]);
@@ -203,37 +232,135 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
         // Both reservation and upload must confirm the same video before wall.post.
         const id = this.requireReceipt(value?.video_id);
         if (String(all.response.video_id) !== id) this.requireReceipt(undefined);
-        const ownerId = String(value?.owner_id ?? all.response.owner_id ?? '');
-        if (!/^-?[1-9]\d*$/.test(ownerId)) this.requireReceipt(undefined);
-        return { id, ownerId, type: 'video' };
+        const resolvedOwnerId = String(value?.owner_id ?? all.response.owner_id ?? '');
+        if (!/^-?[1-9]\d*$/.test(resolvedOwnerId)) this.requireReceipt(undefined);
+        return { id, ownerId: resolvedOwnerId, type: 'video' };
       }
       if (!value?.photo || !value?.server || !value?.hash) this.requireReceipt(undefined);
       const formSend = new FormData();
       formSend.append('photo', value.photo);
       formSend.append('server', String(value.server));
       formSend.append('hash', value.hash);
+      if (groupId) {
+        formSend.append('group_id', groupId);
+      }
       const saved = await (await this.fetch(`https://api.vk.ru/method/photos.saveWallPhoto?access_token=${accessToken}&v=5.251`, { method: 'POST', body: formSend })).json();
       this.checkApiError(saved);
       const photo = saved.response?.[0];
       const id = this.requireReceipt(photo?.id);
-      const ownerId = String(photo?.owner_id ?? userId);
-      if (!/^-?[1-9]\d*$/.test(ownerId)) this.requireReceipt(undefined);
-      return { id, ownerId, type: 'photo' };
+      const resolvedOwnerId = String(photo?.owner_id ?? ownerId);
+      if (!/^-?[1-9]\d*$/.test(resolvedOwnerId)) this.requireReceipt(undefined);
+      return { id, ownerId: resolvedOwnerId, type: 'photo' };
     }));
+  }
+
+  private async postClip(
+    userId: string,
+    accessToken: string,
+    firstPost: PostDetails<VkDto>
+  ): Promise<PostResponse[]> {
+    const media = firstPost.media?.[0];
+    if (!media || !hasExtension(media.path, 'mp4')) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        'VK Clips requires a single .mp4 video attachment.'
+      );
+    }
+    const target = this.resolveTarget(userId, firstPost.settings);
+    const opened = await openMediaUploadBlobs([{ path: media.path }]);
+    const filename = media.path.split('/').at(-1) || 'clip.mp4';
+    let createRes: any;
+    let uploadRes: any;
+    try {
+      const createBody = new URLSearchParams({
+        v: '5.251',
+        access_token: accessToken,
+        file_size: String(opened.files[0].size),
+        description: String(firstPost.settings?.description ?? firstPost.message ?? ''),
+        wallpost: firstPost.settings?.wallpost === false ? '0' : '1',
+        ...(target.groupId ? { group_id: target.groupId } : {}),
+      });
+      createRes = await (
+        await this.fetch('https://api.vk.ru/method/shortVideo.create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: createBody,
+        })
+      ).json();
+      this.checkApiError(createRes);
+      if (!createRes?.response?.upload_url) {
+        this.requireReceipt(undefined);
+      }
+      const form = new FormData();
+      form.append('file', opened.files[0].blob, filename);
+      try {
+        uploadRes = await (
+          await this.fetch(createRes.response.upload_url, {
+            method: 'POST',
+            body: form,
+          })
+        ).json();
+      } catch {
+        throw new BadBody(
+          this.identifier,
+          '{}',
+          '{}',
+          providerErrorDiagnostic('vk', {}).value
+        );
+      }
+      this.checkApiError(uploadRes);
+    } finally {
+      await opened.close();
+    }
+
+    const videoId = this.requireReceipt(
+      uploadRes?.video_id ?? createRes?.response?.video_id
+    );
+    const clipOwnerId = String(
+      uploadRes?.owner_id ?? createRes?.response?.owner_id ?? target.ownerId
+    );
+    if (!/^-?[1-9]\d*$/.test(clipOwnerId)) {
+      this.requireReceipt(undefined);
+    }
+
+    return [
+      {
+        id: firstPost.id,
+        postId: `${clipOwnerId}_${videoId}`,
+        releaseURL: `https://vk.com/clip${clipOwnerId}_${videoId}`,
+        status: 'completed',
+      },
+    ];
   }
 
   async post(
     userId: string,
     accessToken: string,
-    postDetails: PostDetails[]
+    postDetails: PostDetails<VkDto>[]
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
+    if (firstPost.settings?.post_type === 'clip') {
+      return this.postClip(userId, accessToken, firstPost);
+    }
+
+    const target = this.resolveTarget(userId, firstPost.settings);
 
     // Upload media for the first post
-    const mediaList = await this.uploadMedia(userId, accessToken, firstPost);
+    const mediaList = await this.uploadMedia(
+      target.ownerId,
+      accessToken,
+      firstPost,
+      target.groupId
+    );
 
     const body = new FormData();
     body.append('message', firstPost.message);
+    if (target.isCommunity) {
+      body.append('owner_id', target.ownerId);
+      body.append('from_group', firstPost.settings?.from_group === false ? '0' : '1');
+    }
 
     if (mediaList.length) {
       body.append(
@@ -259,7 +386,9 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       {
         id: firstPost.id,
         postId: String(response?.post_id),
-        releaseURL: `https://vk.com/feed?w=wall${userId}_${response?.post_id}`,
+        releaseURL: target.isCommunity
+          ? `https://vk.com/wall${target.ownerId}_${response?.post_id}`
+          : `https://vk.com/feed?w=wall${userId}_${response?.post_id}`,
         status: 'completed',
       },
     ];
@@ -270,17 +399,26 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     postId: string,
     lastCommentId: string | undefined,
     accessToken: string,
-    postDetails: PostDetails[],
+    postDetails: PostDetails<VkDto>[],
     integration: Integration
   ): Promise<PostResponse[]> {
     const [commentPost] = postDetails;
+    const target = this.resolveTarget(userId, commentPost.settings);
 
     // Upload media for the comment
-    const mediaList = await this.uploadMedia(userId, accessToken, commentPost);
+    const mediaList = await this.uploadMedia(
+      target.ownerId,
+      accessToken,
+      commentPost,
+      target.groupId
+    );
 
     const body = new FormData();
     body.append('message', commentPost.message);
     body.append('post_id', postId);
+    if (target.isCommunity) {
+      body.append('owner_id', target.ownerId);
+    }
 
     if (mediaList.length) {
       body.append(
@@ -306,7 +444,9 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       {
         id: commentPost.id,
         postId: String(response?.comment_id),
-        releaseURL: `https://vk.com/feed?w=wall${userId}_${postId}`,
+        releaseURL: target.isCommunity
+          ? `https://vk.com/wall${target.ownerId}_${postId}`
+          : `https://vk.com/feed?w=wall${userId}_${postId}`,
         status: 'completed',
       },
     ];

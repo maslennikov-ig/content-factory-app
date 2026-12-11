@@ -1203,6 +1203,142 @@ export class ResultsDashboardService {
   }
 
   /**
+   * Attaches or reassigns a tracked publication (including imported `EXTERNAL` posts such as
+   * TikTok Studio Web uploads) to an existing or new unified Release by `releaseKey` or `releaseGroupId`.
+   */
+  async linkPostToRelease(
+    organizationId: string,
+    input: {
+      trackedPostId: string;
+      releaseKey?: string | null;
+      releaseGroupId?: string | null;
+      title?: string | null;
+      force?: boolean;
+    }
+  ): Promise<{
+    trackedPostId: string;
+    source: string;
+    releaseGroupId: string;
+    releaseKey: string | null;
+    title: string;
+    previousReleaseGroupId: string | null;
+    manualLocked: boolean;
+  }> {
+    const trackedPostId = typeof input.trackedPostId === 'string' ? input.trackedPostId.trim() : '';
+    const releaseKey = typeof input.releaseKey === 'string' ? input.releaseKey.trim() : '';
+    const releaseGroupId = typeof input.releaseGroupId === 'string' ? input.releaseGroupId.trim() : '';
+    const customTitle = typeof input.title === 'string' ? input.title.trim() : '';
+
+    if (!trackedPostId) {
+      throw new BadRequestException({
+        code: 'TRACKED_POST_NOT_FOUND',
+        message: 'Provide trackedPostId.',
+      });
+    }
+    if (!releaseKey && !releaseGroupId) {
+      throw new BadRequestException({
+        code: 'RELEASE_TARGET_REQUIRED',
+        message: 'Provide releaseKey or releaseGroupId to link the publication to a release.',
+      });
+    }
+    if (releaseKey && !/^[A-Za-z0-9._:-]{1,128}$/.test(releaseKey)) {
+      throw new BadRequestException({
+        code: 'RELEASE_KEY_INVALID',
+        message: 'releaseKey must contain 1–128 characters from [A-Za-z0-9._:-].',
+      });
+    }
+
+    const post = await this.repo.findTrackedPostById(organizationId, trackedPostId);
+    if (!post) {
+      throw new NotFoundException({
+        code: 'TRACKED_POST_NOT_FOUND',
+        message: 'Publication not found in this workspace.',
+      });
+    }
+
+    let targetRelease: any = null;
+    if (releaseGroupId) {
+      targetRelease = await this.repo.findReleaseGroupById(
+        organizationId,
+        releaseGroupId
+      );
+      if (!targetRelease) {
+        throw new NotFoundException({
+          code: 'RELEASE_NOT_FOUND',
+          message: 'Release group not found in this workspace.',
+        });
+      }
+      if (
+        releaseKey &&
+        targetRelease.releaseKey &&
+        targetRelease.releaseKey !== releaseKey
+      ) {
+        throw new BadRequestException({
+          code: 'RELEASE_KEY_CONFLICT',
+          message: `Release group already belongs to releaseKey "${targetRelease.releaseKey}".`,
+        });
+      }
+    } else if (releaseKey) {
+      targetRelease = await this.repo.findReleaseGroupByKey(
+        organizationId,
+        releaseKey
+      );
+      if (!targetRelease) {
+        const derivedTitle =
+          customTitle ||
+          post.title ||
+          post.excerpt?.slice(0, 100) ||
+          releaseKey;
+        targetRelease = await this.repo.upsertReleaseGroupByKey(organizationId, {
+          releaseKey,
+          title: derivedTitle,
+          origin: 'MANUAL',
+        });
+      }
+    }
+
+    const previousReleaseGroupId: string | null = post.releaseGroupId ?? null;
+    if (
+      previousReleaseGroupId &&
+      previousReleaseGroupId !== targetRelease.id &&
+      !input.force
+    ) {
+      const lockState = await this.repo.findReleaseGroupLockState(
+        organizationId,
+        previousReleaseGroupId
+      );
+      if (lockState?.manualLocked) {
+        throw new BadRequestException({
+          code: 'RELEASE_MANUAL_LOCKED',
+          message:
+            'This publication is already attached to a manually locked release. Pass force: true to reassign it.',
+        });
+      }
+    }
+
+    await this.repo.lockAndRenameReleaseGroup(
+      organizationId,
+      targetRelease.id,
+      customTitle || undefined
+    );
+    await this.repo.attachTrackedPostsToReleaseMany(
+      organizationId,
+      [post.id],
+      targetRelease.id
+    );
+
+    return {
+      trackedPostId: post.id,
+      source: post.source ?? 'EXTERNAL',
+      releaseGroupId: targetRelease.id,
+      releaseKey: targetRelease.releaseKey ?? (releaseKey || null),
+      title: customTitle || targetRelease.title,
+      previousReleaseGroupId,
+      manualLocked: true,
+    };
+  }
+
+  /**
    * 1-Click action («Создать заготовку по мотивам»): creates a canonical `CORE` `ContentPiece`
    * linked to the source tracked post or release without making any paid model calls,
    * and stamps `lastRepublishedAt` so the Evergreen queue excludes recently picked-up hits.

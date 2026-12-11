@@ -1,6 +1,9 @@
 import {
+  BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
@@ -165,6 +168,7 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
    * outage.
    */
   private telegramConflictWarningLogged = false;
+  private businessConnectionTableWarningLogged = false;
   private agentChannel?: TelegramAgentChannelHandler;
 
   constructor(private readonly prisma: PrismaService) {}
@@ -325,8 +329,8 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
         : {}),
       timeout: 20,
       allowed_updates: this.agentChannel
-        ? ['message', 'channel_post', 'message_reaction_count', 'callback_query']
-        : ['message', 'channel_post', 'message_reaction_count'],
+        ? ['message', 'channel_post', 'message_reaction_count', 'callback_query', 'business_connection']
+        : ['message', 'channel_post', 'message_reaction_count', 'business_connection'],
     })) as unknown as TelegramUpdateLike[];
 
     // The lease was taken before a long poll that runs for up to 20 seconds,
@@ -721,6 +725,11 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
     action: TelegramUpdateAction,
     update?: TelegramUpdateLike
   ): Promise<PostCommitEffect | void> {
+    if (action.kind === 'business-connection') {
+      await this.applyBusinessConnectionUpdate(transaction, action);
+      return;
+    }
+
     if (action.kind === 'agent-callback') {
       if (!this.agentChannel) {
         return;
@@ -1094,5 +1103,373 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
     setTimeout(() => {
       void this.bot.deleteMessage(chatId, confirmation.message_id);
     }, 10_000);
+  }
+
+  private mergeBusinessAdditionalSettings(
+    rawAdditionalSettings: string | null | undefined,
+    params: {
+      businessConnectionId: string;
+      canManageStories: boolean;
+      isEnabled: boolean;
+    }
+  ): string {
+    let entries: Array<Record<string, unknown>> = [];
+    try {
+      const parsed = JSON.parse(rawAdditionalSettings || '[]');
+      if (Array.isArray(parsed)) {
+        entries = parsed.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object'
+        );
+      }
+    } catch {
+      entries = [];
+    }
+    const keysToReplace = new Set([
+      'telegramAccountType',
+      'businessConnectionId',
+      'canManageStories',
+      'businessConnectionEnabled',
+    ]);
+    const filtered = entries.filter(
+      (entry) =>
+        !keysToReplace.has(String(entry.key ?? entry.title ?? ''))
+    );
+    return JSON.stringify([
+      ...filtered,
+      {
+        title: 'telegramAccountType',
+        key: 'telegramAccountType',
+        type: 'text',
+        value: 'business',
+        description: 'Telegram account type',
+      },
+      {
+        title: 'businessConnectionId',
+        key: 'businessConnectionId',
+        type: 'text',
+        value: params.businessConnectionId,
+        description: 'Telegram Business Connection ID',
+      },
+      {
+        title: 'canManageStories',
+        key: 'canManageStories',
+        type: 'checkbox',
+        value: params.canManageStories,
+        description: 'Can manage Telegram Business Stories',
+      },
+      {
+        title: 'businessConnectionEnabled',
+        key: 'businessConnectionEnabled',
+        type: 'checkbox',
+        value: params.isEnabled,
+        description: 'Telegram Business connection enabled',
+      },
+    ]);
+  }
+
+  private async applyBusinessConnectionUpdate(
+    transaction: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+    action: Extract<TelegramUpdateAction, { kind: 'business-connection' }>
+  ) {
+    const repo = (transaction as Record<string, any>).telegramBusinessConnection;
+    if (!repo) {
+      return;
+    }
+    const connectedAt = new Date(action.dateUnix * 1000);
+    const revokedAt = action.isEnabled ? null : new Date();
+    let saved: {
+      businessConnectionId: string;
+      organizationId?: string | null;
+      integrationId?: string | null;
+    };
+    try {
+      saved = await repo.upsert({
+        where: { businessConnectionId: action.businessConnectionId },
+        create: {
+          businessConnectionId: action.businessConnectionId,
+          telegramUserId: action.telegramUserId,
+          userChatId: action.userChatId,
+          telegramUsername: action.username ?? null,
+          firstName: action.firstName ?? null,
+          lastName: action.lastName ?? null,
+          canManageStories: action.canManageStories,
+          canReply: action.canReply,
+          isEnabled: action.isEnabled,
+          rightsJson: action.rights ?? null,
+          connectedAt,
+          revokedAt,
+        },
+        update: {
+          telegramUserId: action.telegramUserId,
+          userChatId: action.userChatId,
+          telegramUsername: action.username ?? null,
+          firstName: action.firstName ?? null,
+          lastName: action.lastName ?? null,
+          canManageStories: action.canManageStories,
+          canReply: action.canReply,
+          isEnabled: action.isEnabled,
+          rightsJson: action.rights ?? null,
+          revokedAt,
+        },
+      });
+      this.businessConnectionTableWarningLogged = false;
+    } catch (error) {
+      if (isMissingTable(error)) {
+        if (!this.businessConnectionTableWarningLogged) {
+          this.logger.error(
+            'TelegramBusinessConnection does not exist; apply the Prisma schema. Business updates are skipped until it does.',
+            redactSensitive(error)
+          );
+          this.businessConnectionTableWarningLogged = true;
+        }
+        return;
+      }
+      throw error;
+    }
+
+    if (saved.organizationId && saved.integrationId && (transaction as Record<string, any>).integration) {
+      const existing = await (transaction as Record<string, any>).integration.findFirst({
+        where: {
+          id: saved.integrationId,
+          organizationId: saved.organizationId,
+          deletedAt: null,
+        },
+        select: { id: true, additionalSettings: true },
+      });
+      if (existing) {
+        await (transaction as Record<string, any>).integration.updateMany({
+          where: {
+            id: saved.integrationId,
+            organizationId: saved.organizationId,
+          },
+          data: {
+            refreshNeeded: !action.isEnabled,
+            additionalSettings: this.mergeBusinessAdditionalSettings(
+              existing.additionalSettings,
+              {
+                businessConnectionId: action.businessConnectionId,
+                canManageStories: action.canManageStories,
+                isEnabled: action.isEnabled,
+              }
+            ),
+          },
+        });
+      }
+    }
+  }
+
+  private async resolveVerifiedUserTelegramIds(userId: string): Promise<string[]> {
+    const user = await (this.prisma as Record<string, any>).user?.findFirst?.({
+      where: { id: userId, activated: true, blockedAt: null },
+      select: {
+        telegramChatId: true,
+        providerName: true,
+        providerId: true,
+        identities: {
+          where: { provider: 'TELEGRAM' },
+          select: { providerIdentifier: true },
+        },
+      },
+    });
+    if (!user) return [];
+    const ids = new Set<string>();
+    if (typeof user.telegramChatId === 'string' && user.telegramChatId.trim()) {
+      ids.add(user.telegramChatId.trim());
+    }
+    if (user.providerName === 'TELEGRAM' && typeof user.providerId === 'string' && user.providerId.trim()) {
+      ids.add(user.providerId.trim());
+    }
+    if (Array.isArray(user.identities)) {
+      for (const ident of user.identities) {
+        if (typeof ident?.providerIdentifier === 'string' && ident.providerIdentifier.trim()) {
+          ids.add(ident.providerIdentifier.trim());
+        }
+      }
+    }
+    return [...ids];
+  }
+
+  async listBusinessConnectionsForWorkspace(organizationId: string, userId: string) {
+    const repo = (this.prisma as Record<string, any>).telegramBusinessConnection;
+    if (!repo) return [];
+    const verifiedTelegramIds = await this.resolveVerifiedUserTelegramIds(userId);
+    const rows = await repo.findMany({
+      where: {
+        OR: [
+          { organizationId },
+          ...(verifiedTelegramIds.length
+            ? [
+                {
+                  organizationId: null,
+                  isEnabled: true,
+                  OR: [
+                    { userChatId: { in: verifiedTelegramIds } },
+                    { telegramUserId: { in: verifiedTelegramIds } },
+                  ],
+                },
+              ]
+            : []),
+        ],
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return rows.map((row: any) => ({
+      businessConnectionId: row.businessConnectionId,
+      telegramUserId: row.telegramUserId,
+      telegramUsername: row.telegramUsername ?? null,
+      displayName:
+        [row.firstName, row.lastName].filter(Boolean).join(' ').trim() ||
+        (row.telegramUsername ? `@${row.telegramUsername}` : row.telegramUserId),
+      canManageStories: Boolean(row.canManageStories),
+      canReply: Boolean(row.canReply),
+      isEnabled: Boolean(row.isEnabled),
+      boundIntegrationId: row.organizationId === organizationId ? row.integrationId ?? null : null,
+      connectedAt: row.connectedAt instanceof Date ? row.connectedAt.toISOString() : row.connectedAt,
+      revokedAt: row.revokedAt instanceof Date ? row.revokedAt.toISOString() : row.revokedAt ?? null,
+    }));
+  }
+
+  async bindBusinessConnection(
+    organizationId: string,
+    userId: string,
+    input: { businessConnectionId: string; integrationId?: string }
+  ) {
+    const bcId = typeof input.businessConnectionId === 'string' ? input.businessConnectionId.trim() : '';
+    if (!bcId) {
+      throw new BadRequestException('businessConnectionId is required.');
+    }
+    const repo = (this.prisma as Record<string, any>).telegramBusinessConnection;
+    const row = await repo?.findUnique?.({
+      where: { businessConnectionId: bcId },
+    });
+    if (!row) {
+      throw new NotFoundException('Telegram Business connection was not found.');
+    }
+    if (row.organizationId && row.organizationId !== organizationId) {
+      throw new ForbiddenException('This Telegram Business connection belongs to another workspace.');
+    }
+    if (!row.organizationId) {
+      const verifiedIds = await this.resolveVerifiedUserTelegramIds(userId);
+      const matchesOwner =
+        verifiedIds.includes(String(row.userChatId)) ||
+        verifiedIds.includes(String(row.telegramUserId));
+      if (!matchesOwner) {
+        throw new ForbiddenException(
+          'Verify your Telegram account ownership first (/start or Telegram login) before binding this Telegram Business connection.'
+        );
+      }
+    }
+    if (!row.isEnabled) {
+      throw new BadRequestException('This Telegram Business connection is disabled or revoked in Telegram.');
+    }
+    if (!row.canManageStories) {
+      throw new BadRequestException('This Telegram Business connection does not have can_manage_stories permission.');
+    }
+
+    const additionalSettings = this.mergeBusinessAdditionalSettings(undefined, {
+      businessConnectionId: row.businessConnectionId,
+      canManageStories: Boolean(row.canManageStories),
+      isEnabled: Boolean(row.isEnabled),
+    });
+
+    const integrationRepo = (this.prisma as Record<string, any>).integration;
+    let integration: { id: string; name: string; internalId: string };
+    if (input.integrationId) {
+      const existing = await integrationRepo.findFirst({
+        where: {
+          id: input.integrationId,
+          organizationId,
+          providerIdentifier: 'telegram',
+          deletedAt: null,
+        },
+      });
+      if (!existing) {
+        throw new NotFoundException('Target Telegram integration not found in this workspace.');
+      }
+      await integrationRepo.updateMany({
+        where: { id: existing.id, organizationId },
+        data: {
+          refreshNeeded: false,
+          additionalSettings: this.mergeBusinessAdditionalSettings(
+            existing.additionalSettings,
+            {
+              businessConnectionId: row.businessConnectionId,
+              canManageStories: Boolean(row.canManageStories),
+              isEnabled: Boolean(row.isEnabled),
+            }
+          ),
+        },
+      });
+      integration = existing;
+    } else {
+      const displayName =
+        [row.firstName, row.lastName].filter(Boolean).join(' ').trim() ||
+        (row.telegramUsername ? `@${row.telegramUsername}` : `Telegram Business ${row.telegramUserId}`);
+      const internalId = row.telegramUsername || `business:${row.businessConnectionId}`;
+      const tokenValue = `business:${row.businessConnectionId}`;
+      const existingByInternal = await integrationRepo.findFirst({
+        where: {
+          organizationId,
+          internalId,
+          providerIdentifier: 'telegram',
+        },
+      });
+      if (existingByInternal) {
+        await integrationRepo.updateMany({
+          where: { id: existingByInternal.id, organizationId },
+          data: {
+            name: displayName,
+            token: tokenValue,
+            profile: row.telegramUsername ?? null,
+            deletedAt: null,
+            disabled: false,
+            refreshNeeded: false,
+            additionalSettings: this.mergeBusinessAdditionalSettings(
+              existingByInternal.additionalSettings,
+              {
+                businessConnectionId: row.businessConnectionId,
+                canManageStories: Boolean(row.canManageStories),
+                isEnabled: Boolean(row.isEnabled),
+              }
+            ),
+          },
+        });
+        integration = existingByInternal;
+      } else {
+        integration = await integrationRepo.create({
+          data: {
+            organizationId,
+            internalId,
+            rootInternalId: internalId,
+            name: displayName,
+            providerIdentifier: 'telegram',
+            type: 'social',
+            token: tokenValue,
+            refreshToken: '',
+            profile: row.telegramUsername ?? null,
+            inBetweenSteps: false,
+            refreshNeeded: false,
+            additionalSettings,
+          },
+        });
+      }
+    }
+
+    await repo.update({
+      where: { businessConnectionId: row.businessConnectionId },
+      data: {
+        organizationId,
+        integrationId: integration.id,
+      },
+    });
+
+    return {
+      businessConnectionId: row.businessConnectionId,
+      integrationId: integration.id,
+      name: integration.name,
+      canManageStories: Boolean(row.canManageStories),
+      isEnabled: Boolean(row.isEnabled),
+    };
   }
 }

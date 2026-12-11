@@ -22,10 +22,21 @@ import {
   type StoredTelegramRichLayout,
   telegramRichTextHash,
 } from './telegram-rich-layout';
+import {
+  extractTelegramBusinessMeta,
+  type TelegramStorySettingsInput,
+  validateTelegramStoryInput,
+} from './telegram-story-validation';
 
 export { telegramHtml } from './telegram-formatting';
 
-const telegramBot = new TelegramBot(process.env.TELEGRAM_TOKEN!);
+const customTelegramApiUrl =
+  process.env.TELEGRAM_API_BASE_URL?.trim() ||
+  process.env.TELEGRAM_LOCAL_BOT_API_URL?.trim() ||
+  '';
+const telegramBot = customTelegramApiUrl
+  ? new TelegramBot(process.env.TELEGRAM_TOKEN!, { baseApiUrl: customTelegramApiUrl })
+  : new TelegramBot(process.env.TELEGRAM_TOKEN!);
 
 type RichPhotoPart = {
   value: Readable;
@@ -161,11 +172,12 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     return (mediaFiles || []).map((media, index) => {
       const mediaUrl = media.path;
       const cleanPath = mediaUrl.split(/[?#]/, 1)[0];
+      const rawName = media.originalName || media.name || cleanPath.split('/').pop() || 'media';
+      let filename = rawName.replace(/[\r\n\0/\\]/g, '_').trim() || 'media';
       //get mime type to pass contentType to telegram api.
       //some photos and videos might not pass telegram api restrictions, so they are sent as documents instead of returning errors
-      const mimeType = mime.getType(cleanPath); // Detect MIME type
+      const mimeType = mime.getType(cleanPath) || mime.getType(filename); // Detect MIME type
       let mediaType: 'photo' | 'video' | 'voice' | 'audio' | 'document';
-      let filename = cleanPath.split('/').pop() || 'media';
       let contentType = mimeType || 'application/octet-stream';
 
       if (mimeType?.startsWith('image/')) {
@@ -199,9 +211,14 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     return providerErrorDiagnostic('telegram', body, status);
   }
 
-  private async sendMessage(accessToken: string, message: PostDetails, replyToMessageId?: number): Promise<number> {
+  private async sendMessage(
+    accessToken: string,
+    message: PostDetails,
+    replyToMessageId?: number,
+    integration?: Integration
+  ): Promise<number> {
     try {
-      const id = await this.sendMessageRequest(accessToken, message, replyToMessageId);
+      const id = await this.sendMessageRequest(accessToken, message, replyToMessageId, integration);
       if (!Number.isInteger(id) || Number(id) <= 0) throw new Error('Missing receipt');
       return id!;
     } catch (error) {
@@ -216,7 +233,8 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
   private async sendMessageRequest(
     accessToken: string,
     message: PostDetails,
-    replyToMessageId?: number
+    replyToMessageId?: number,
+    integration?: Integration
   ): Promise<number | null> {
     let messageId: number | null = null;
     const mediaFiles = message.media || [];
@@ -228,6 +246,10 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     const opened = await openMediaUploadStreams(mediaFiles.map(media => media.path));
     try {
     const processedMedia = this.processMedia(mediaFiles, opened.sources);
+
+    if (message.settings?.telegramFormat === 'story') {
+      return await this.sendStory(accessToken, message, processedMedia, integration);
+    }
 
     if (message.settings?.telegramFormat === 'rich') {
       return await this.sendRichMessage(accessToken, message.message, processedMedia, replyToMessageId, layout);
@@ -370,14 +392,130 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     return response.message_id;
   }
 
+  private async sendStory(
+    accessToken: string,
+    message: PostDetails,
+    processedMedia: ReturnType<TelegramProvider['processMedia']>,
+    integration?: Integration
+  ): Promise<number> {
+    const meta = extractTelegramBusinessMeta({
+      token: accessToken,
+      additionalSettings: integration?.additionalSettings,
+    });
+    if (!meta.businessConnectionId) {
+      throw new Error('Telegram Business connection is missing for Story publishing.');
+    }
+    if (!meta.isEnabled || !meta.canManageStories) {
+      throw new Error('Telegram Business Story permission (can_manage_stories) is missing or disabled.');
+    }
+    if (processedMedia.length !== 1) {
+      throw new Error('Telegram Story requires exactly one photo or video.');
+    }
+    const mediaItem = processedMedia[0];
+    if (mediaItem.type !== 'photo' && mediaItem.type !== 'video') {
+      throw new Error('Telegram Story supports only photo or MP4 video media.');
+    }
+
+    const storySettings = (message.settings?.telegramStory ?? {}) as TelegramStorySettingsInput;
+    const validated = validateTelegramStoryInput({
+      captionHtml: message.message || '',
+      storySettings,
+    });
+
+    const content =
+      mediaItem.type === 'photo'
+        ? {
+            type: 'photo' as const,
+            photo: 'attach://story_media',
+          }
+        : {
+            type: 'video' as const,
+            video: 'attach://story_media',
+            ...(typeof storySettings.durationSeconds === 'number' &&
+            Number.isFinite(storySettings.durationSeconds) &&
+            storySettings.durationSeconds > 0
+              ? { duration: storySettings.durationSeconds }
+              : {}),
+            ...(typeof storySettings.coverFrameTimestamp === 'number' &&
+            Number.isFinite(storySettings.coverFrameTimestamp)
+              ? { cover_frame_timestamp: storySettings.coverFrameTimestamp }
+              : {}),
+            ...(storySettings.isAnimation ? { is_animation: true } : {}),
+          };
+
+    const captionHtml = telegramHtml(message.message || '').trim();
+    const formData: Record<string, string | RichPhotoPart> = {
+      business_connection_id: meta.businessConnectionId,
+      content: JSON.stringify(content),
+      active_period: String(validated.activePeriod),
+      post_to_chat_page: String(validated.postToChatPage),
+      ...(captionHtml
+        ? {
+            caption: captionHtml,
+            parse_mode: 'HTML',
+          }
+        : {}),
+      ...(validated.areas ? { areas: JSON.stringify(validated.areas) } : {}),
+      story_media: {
+        value: mediaItem.media,
+        options: mediaItem.fileOptions,
+      },
+    };
+
+    const request = telegramBot as unknown as {
+      _request(
+        method: 'postStory',
+        options: RichRequest
+      ): Promise<{ id: number; chat?: { id?: number | string; username?: string } }>;
+    };
+    const response = await request._request('postStory', { formData });
+    return response.id;
+  }
+
+  async deleteStory(
+    businessConnectionId: string,
+    storyId: number | string
+  ): Promise<boolean> {
+    const request = telegramBot as unknown as {
+      _request(
+        method: 'deleteStory',
+        options: { form: Record<string, string> }
+      ): Promise<boolean>;
+    };
+    return request._request('deleteStory', {
+      form: {
+        business_connection_id: businessConnectionId,
+        story_id: String(storyId),
+      },
+    });
+  }
+
   async post(
     id: string,
     accessToken: string,
-    postDetails: PostDetails[]
+    postDetails: PostDetails[],
+    integration?: Integration
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
 
-    const messageId = await this.sendMessage(accessToken, firstPost);
+    const messageId = await this.sendMessage(accessToken, firstPost, undefined, integration);
+
+    if (firstPost.settings?.telegramFormat === 'story' && messageId) {
+      const cleanHandle = /^[a-z][a-z0-9_]{3,31}$/i.test(id)
+        ? id
+        : typeof integration?.profile === 'string' &&
+            /^[a-z][a-z0-9_]{3,31}$/i.test(integration.profile)
+          ? integration.profile
+          : '';
+      return [
+        {
+          id: firstPost.id,
+          postId: String(messageId),
+          releaseURL: cleanHandle ? `https://t.me/${cleanHandle}/s/${messageId}` : '',
+          status: 'completed',
+        },
+      ];
+    }
 
     // for private groups/channels message.id is undefined so the link generated by Postiz will be unusable "https://t.me/c/undefined/16"
     // to avoid that, we use accessToken instead of message.id and we generate the link manually removing the -100 from the start.

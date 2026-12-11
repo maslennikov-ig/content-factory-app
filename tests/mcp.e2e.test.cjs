@@ -169,6 +169,11 @@ describe('the tools', () => {
       linkClicks: 88,
       aboveNormPosts: 2,
     });
+    expect(run.linked).toMatchObject({
+      ok: true,
+      trackedPostId: 'ext-tiktok-1',
+      releaseKey: 'launch-2026-q4-ep1',
+    });
   });
 
   test('a paid call reaches the service as the OAuth person (X2)', () => {

@@ -386,6 +386,7 @@ describe('Two-way Telegram assistant channel (content-factory-next-bxeb.5)', () 
           'channel_post',
           'message_reaction_count',
           'callback_query',
+          'business_connection',
         ],
       })
     );

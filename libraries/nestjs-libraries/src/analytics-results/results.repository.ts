@@ -25,6 +25,7 @@ export function inferNativePostFormat(
   if (
     mcpFormat === 'short' ||
     mcpFormat === 'reel' ||
+    mcpFormat === 'clip' ||
     mcpFormat === 'short_video'
   ) {
     return 'short_video';
@@ -1100,6 +1101,21 @@ export class AnalyticsResultsRepository {
             },
           }
         : {}),
+    });
+  }
+
+  async findReleaseGroupByKey(
+    organizationId: string,
+    releaseKey: string
+  ): Promise<any | null> {
+    if (!releaseKey?.trim()) return null;
+    return this.db.analyticsReleaseGroup.findUnique({
+      where: {
+        organizationId_releaseKey: {
+          organizationId,
+          releaseKey: releaseKey.trim(),
+        },
+      },
     });
   }
 

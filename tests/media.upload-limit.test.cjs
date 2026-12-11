@@ -53,11 +53,15 @@ describe('the image ceiling is one number', () => {
     expect(source).not.toMatch(/max(Image|Video)Size\s*=\s*\d/);
   });
 
-  test('an unsupported type has no ceiling to enforce', () => {
+  test('documents use their 50 MB ceiling and unsupported types have no ceiling to enforce', () => {
     const { getMaxSize } = loadPipe();
 
-    expect(() => getMaxSize('application/pdf')).toThrow();
-    expect(limits.maxUploadSizeForMimeType('application/pdf')).toBeUndefined();
+    expect(getMaxSize('application/pdf')).toBe(limits.MAX_DOCUMENT_UPLOAD_SIZE);
+    expect(limits.maxUploadSizeForMimeType('application/pdf')).toBe(
+      limits.MAX_DOCUMENT_UPLOAD_SIZE
+    );
+    expect(() => getMaxSize('text/html')).toThrow();
+    expect(limits.maxUploadSizeForMimeType('text/html')).toBeUndefined();
   });
 });
 
@@ -104,9 +108,31 @@ describe('the refusal is a sentence, not a byte count', () => {
     expect(limits.formatUploadSizeLimit(limits.MAX_IMAGE_UPLOAD_SIZE)).toBe(
       '10 MB'
     );
+    expect(limits.formatUploadSizeLimit(limits.MAX_DOCUMENT_UPLOAD_SIZE)).toBe(
+      '50 MB'
+    );
     expect(limits.formatUploadSizeLimit(limits.MAX_VIDEO_UPLOAD_SIZE)).toBe(
       '1 GB'
     );
+  });
+
+  test('an oversized document names 50 MB / 50 МБ', async () => {
+    const { CustomFileValidationPipe: RealValidationPipe } = loadTypeScriptModule(
+      validationPath
+    );
+    const oversizedDoc = {
+      buffer: Buffer.from('%PDF-1.7\n'),
+      fieldname: 'file',
+      mimetype: 'application/pdf',
+      originalname: 'guide.pdf',
+      size: limits.MAX_DOCUMENT_UPLOAD_SIZE + 1,
+    };
+    await expect(
+      new RealValidationPipe('ru').transform(oversizedDoc)
+    ).rejects.toThrow(/50 МБ/);
+    await expect(
+      new RealValidationPipe().transform(oversizedDoc)
+    ).rejects.toThrow(/50 MB/);
   });
 
   test('the unit is written in the language of the sentence around it', () => {

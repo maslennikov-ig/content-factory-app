@@ -215,5 +215,17 @@ export async function inspectUploadedMediaFileV1(
     };
   }
 
+  if (mimeType === 'application/pdf') {
+    try {
+      const head = (await readFile(filePath)).subarray(0, 8).toString('ascii');
+      if (!head.startsWith('%PDF-')) {
+        return { fileSizeBytes, warnings: ['PDF header (%PDF-) was not found at byte 0.'] };
+      }
+    } catch {
+      // Ignore unreadable file metadata fallback
+    }
+    return { fileSizeBytes, warnings: [] };
+  }
+
   return { fileSizeBytes, warnings: [] };
 }

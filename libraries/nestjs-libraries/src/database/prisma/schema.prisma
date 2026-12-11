@@ -759,6 +759,29 @@ model TelegramDiscussionMessage {
   @@index([channelChatId, channelMessageId])
 }
 
+model TelegramBusinessConnection {
+  businessConnectionId String    @id
+  telegramUserId       String
+  userChatId           String
+  telegramUsername     String?
+  firstName            String?
+  lastName             String?
+  canManageStories     Boolean   @default(false)
+  canReply             Boolean   @default(false)
+  isEnabled            Boolean   @default(true)
+  rightsJson           Json?
+  organizationId       String?
+  integrationId        String?
+  connectedAt          DateTime
+  revokedAt            DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([userChatId, isEnabled])
+  @@index([telegramUserId, isEnabled])
+  @@index([organizationId, isEnabled])
+}
+
 /// Ключи и модели, которыми работают области, не заводившие своих.
 ///
 /// `content-factory-next-75xn.16`. До этой таблицы они жили только в

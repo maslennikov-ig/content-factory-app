@@ -10,12 +10,17 @@ import {
   translateBackendText,
 } from '@contentfactory/nestjs-libraries/locale/backend-strings';
 import {
+  isDocumentUploadMimeType,
+  MAX_DOCUMENT_UPLOAD_SIZE,
   MAX_IMAGE_UPLOAD_SIZE,
   MAX_VIDEO_UPLOAD_SIZE,
   maxUploadSizeForMimeType,
 } from '@contentfactory/nestjs-libraries/upload/upload.limits';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { fromBuffer } = require('file-type');
+import {
+  detectUploadedFileTypeBuffer,
+  DOCX_MIME,
+  XLSX_MIME,
+} from '@contentfactory/nestjs-libraries/upload/document-sniff.v1';
 
 const ALLOWED_MIME_TYPES = new Set<string>([
   'image/jpeg',
@@ -26,6 +31,12 @@ const ALLOWED_MIME_TYPES = new Set<string>([
   'image/bmp',
   'image/tiff',
   'video/mp4',
+  'application/pdf',
+  DOCX_MIME,
+  XLSX_MIME,
+  'text/markdown',
+  'text/plain',
+  'application/zip',
 ]);
 
 @Injectable()
@@ -60,7 +71,11 @@ export class CustomFileValidationPipe implements PipeTransform {
       throw new BadRequestException('Invalid file upload.');
     }
 
-    const detected = await fromBuffer(value.buffer);
+    const detected = await detectUploadedFileTypeBuffer(
+      value.buffer,
+      value.originalname,
+      value.mimetype
+    );
     if (!detected || !ALLOWED_MIME_TYPES.has(detected.mime)) {
       throw new BadRequestException('Unsupported file type.');
     }
@@ -100,11 +115,17 @@ export function getMaxSize(mimeType: string): number {
 
 /** The refusal as a sentence, with the ceiling in the unit it is read in. */
 function describeSizeRefusal(mimeType: string, locale: BackendLocale): string {
-  return mimeType.startsWith('video/')
-    ? translateBackendText('upload_video_too_large', locale, {
-        max: MAX_VIDEO_UPLOAD_SIZE / (1024 * 1024 * 1024),
-      })
-    : translateBackendText('upload_image_too_large', locale, {
-        max: MAX_IMAGE_UPLOAD_SIZE / (1024 * 1024),
-      });
+  if (mimeType.startsWith('video/')) {
+    return translateBackendText('upload_video_too_large', locale, {
+      max: MAX_VIDEO_UPLOAD_SIZE / (1024 * 1024 * 1024),
+    });
+  }
+  if (isDocumentUploadMimeType(mimeType)) {
+    return translateBackendText('upload_document_too_large', locale, {
+      max: MAX_DOCUMENT_UPLOAD_SIZE / (1024 * 1024),
+    });
+  }
+  return translateBackendText('upload_image_too_large', locale, {
+    max: MAX_IMAGE_UPLOAD_SIZE / (1024 * 1024),
+  });
 }

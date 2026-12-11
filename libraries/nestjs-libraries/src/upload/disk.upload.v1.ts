@@ -3,7 +3,18 @@ import { open } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { parseSync } from 'subtitle';
-import { MAX_SUBTITLE_UPLOAD_SIZE, maxUploadSizeForMimeType, MAX_VIDEO_UPLOAD_SIZE } from './upload.limits';
+import {
+  detectOoxmlFromZipHandle,
+  detectPlainTextDocumentHandle,
+  DOCX_MIME,
+  XLSX_MIME,
+} from './document-sniff.v1';
+import {
+  isDocumentUploadMimeType,
+  MAX_SUBTITLE_UPLOAD_SIZE,
+  maxUploadSizeForMimeType,
+  MAX_VIDEO_UPLOAD_SIZE,
+} from './upload.limits';
 
 const { fromBuffer } = require('file-type');
 
@@ -26,6 +37,7 @@ const ALLOWED = new Set([
   'image/avif', 'image/bmp', 'image/tiff',
   'video/mp4', 'video/quicktime',
   'audio/mpeg', 'audio/wav', 'audio/vnd.wave', 'audio/mp4', 'audio/ogg',
+  'application/pdf', DOCX_MIME, XLSX_MIME, 'application/zip',
 ]);
 
 async function detectSubtitleUpload(
@@ -90,12 +102,28 @@ export async function openDiskUploadV1(input: DiskUploadFileV1) {
       read += result.bytesRead;
     }
     let detected: { mime: string; ext: string } | undefined = await fromBuffer(prefix);
+    if (detected?.mime === 'application/zip') {
+      detected =
+        (await detectOoxmlFromZipHandle(file, input.size, input.originalname, input.mimetype)) ??
+        detected;
+    }
     if (!detected) {
       detected = await detectSubtitleUpload(file, input);
     }
+    if (!detected) {
+      detected = await detectPlainTextDocumentHandle(
+        file,
+        input.size,
+        input.originalname,
+        input.mimetype
+      );
+    }
     const limit = detected && maxUploadSizeForMimeType(detected.mime);
     const isSubtitle = detected?.mime === 'text/vtt' || detected?.mime === 'application/x-subrip';
-    if (!detected || (!ALLOWED.has(detected.mime) && !isSubtitle) || !limit) throw new Error('Unsupported file type.');
+    const isDocument = isDocumentUploadMimeType(detected?.mime);
+    if (!detected || (!ALLOWED.has(detected.mime) && !isSubtitle && !isDocument) || !limit) {
+      throw new Error('Unsupported file type.');
+    }
     if (input.size > limit) throw new Error('DISK_UPLOAD_SIZE_LIMIT');
     const assertUnchanged = async () => {
       const current = await file.stat();

@@ -7,20 +7,28 @@ import {
 @ValidatorConstraint({ name: 'checkValidExtension', async: false })
 export class ValidUrlExtension implements ValidatorConstraintInterface {
   validate(text: string, args: ValidationArguments) {
+    const clean = text?.split?.(/[?#]/)?.[0]?.toLowerCase() ?? '';
     return (
-      !!text?.split?.('?')?.[0].endsWith('.png') ||
-      !!text?.split?.('?')?.[0].endsWith('.jpg') ||
-      !!text?.split?.('?')?.[0].endsWith('.jpeg') ||
-      !!text?.split?.('?')?.[0].endsWith('.gif') ||
-      !!text?.split?.('?')?.[0].endsWith('.webp') ||
-      !!text?.split?.('?')?.[0].endsWith('.mp4')
+      clean.endsWith('.png') ||
+      clean.endsWith('.jpg') ||
+      clean.endsWith('.jpeg') ||
+      clean.endsWith('.gif') ||
+      clean.endsWith('.webp') ||
+      clean.endsWith('.mp4') ||
+      clean.endsWith('.mov') ||
+      clean.endsWith('.pdf') ||
+      clean.endsWith('.docx') ||
+      clean.endsWith('.xlsx') ||
+      clean.endsWith('.md') ||
+      clean.endsWith('.txt') ||
+      clean.endsWith('.zip')
     );
   }
 
   defaultMessage(args: ValidationArguments) {
     // here you can provide default error message if validation failed
     return (
-      'File must have a valid extension: .png, .jpg, .jpeg, .gif, .webp, or .mp4'
+      'File must have a valid extension: .png, .jpg, .jpeg, .gif, .webp, .mp4, .mov, .pdf, .docx, .xlsx, .md, .txt, or .zip'
     );
   }
 }

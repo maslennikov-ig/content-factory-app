@@ -9,7 +9,7 @@ import { PermissionsService } from '@contentfactory/backend/services/auth/permis
 import { AuthorizationActions, Sections } from '@contentfactory/backend/services/auth/permissions/permission.exception.class';
 import { ioRedis } from '@contentfactory/nestjs-libraries/redis/redis.service';
 import { UploadFactory } from '@contentfactory/nestjs-libraries/upload/upload.factory';
-import { MAX_AUDIO_UPLOAD_SIZE, MAX_IMAGE_UPLOAD_SIZE, MAX_SUBTITLE_UPLOAD_SIZE, MAX_VIDEO_UPLOAD_SIZE, MCP_UPLOAD_KIND_MIMES, maxUploadSizeForMimeType, type McpUploadKindV1 } from '@contentfactory/nestjs-libraries/upload/upload.limits';
+import { isDocumentUploadMimeType, MAX_AUDIO_UPLOAD_SIZE, MAX_DOCUMENT_UPLOAD_SIZE, MAX_IMAGE_UPLOAD_SIZE, MAX_SUBTITLE_UPLOAD_SIZE, MAX_VIDEO_UPLOAD_SIZE, MCP_UPLOAD_KIND_MIMES, maxUploadSizeForMimeType, type McpUploadKindV1 } from '@contentfactory/nestjs-libraries/upload/upload.limits';
 import { mcpUrls } from '@contentfactory/nestjs-libraries/database/prisma/oauth/mcp-urls';
 import type { CapabilityIdentity } from '../capabilities/capability.types';
 import { inspectUploadedMediaFileV1, type MediaInspectionV1 } from './mcp-media-inspection.v1';
@@ -65,7 +65,7 @@ export class McpMediaUploadServiceV1 {
     await this.save(session);
     return { sessionId: session.sessionId, state: session.state, expiresAt: session.expiresAt,
       manualUploadUrl: `${process.env.FRONTEND_URL?.replace(/\/$/, '') || ''}/media`,
-      limits: { imageBytes: MAX_IMAGE_UPLOAD_SIZE, videoBytes: MAX_VIDEO_UPLOAD_SIZE, audioBytes: MAX_AUDIO_UPLOAD_SIZE, subtitleBytes: MAX_SUBTITLE_UPLOAD_SIZE } };
+      limits: { imageBytes: MAX_IMAGE_UPLOAD_SIZE, videoBytes: MAX_VIDEO_UPLOAD_SIZE, audioBytes: MAX_AUDIO_UPLOAD_SIZE, subtitleBytes: MAX_SUBTITLE_UPLOAD_SIZE, documentBytes: MAX_DOCUMENT_UPLOAD_SIZE } };
   }
   async ticket(identity: Identity, sessionId: string, file: McpUploadFileV1) {
     await this.active(identity, true);
@@ -183,6 +183,8 @@ export class McpMediaUploadServiceV1 {
           throw new BadRequestException('The selected file does not match its declared MIME type.');
         } else if (bound.expectedKind === 'image' && !source.mimetype.startsWith('image/')) {
           throw new BadRequestException('The selected file must be an image.');
+        } else if (bound.expectedKind === 'document' && !isDocumentUploadMimeType(source.mimetype)) {
+          throw new BadRequestException('The selected file must be a supported document.');
         } else if (bound.fileSha256 && !bound.expectedKind && !source.mimetype.startsWith('image/')) {
           throw new BadRequestException('The selected file must be an image.');
         }
@@ -196,7 +198,7 @@ export class McpMediaUploadServiceV1 {
       const storage = UploadFactory.createStorage();
       if (!storage.uploadFileFromDiskV1) throw new BadRequestException('Disk upload is not supported by this storage provider');
       const stored = await storage.uploadFileFromDiskV1({ path: file.path, size: file.size, originalname: originalName, mimetype: source.mimetype });
-      const row = await this.media.saveFile(bound.session.organizationId, stored.originalname, stored.path, originalName);
+      const row = await this.media.saveFile(bound.session.organizationId, stored.originalname, stored.path, originalName, file.size);
       await this.save({ ...bound.session, state: 'ready', mediaId: row.id, sha256, inspection });
       return this.status(bound.session, bound.session.sessionId);
     } catch (error) {

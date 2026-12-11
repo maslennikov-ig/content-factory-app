@@ -21,6 +21,7 @@ import {
 } from '../capability.types';
 import {
   channelCapabilitiesFor,
+  channelCapabilitiesOptionsForRow,
   computeTokenStatusV1,
   type ChannelCapabilitiesV1,
 } from './channel-capabilities.v1';
@@ -259,7 +260,12 @@ export const channelsList = defineCapability({
           disabled: !!row.disabled,
           refreshNeeded: !!row.refreshNeeded,
           posts: row._count?.posts ?? 0,
-          capabilities: channelCapabilitiesFor(row.providerIdentifier, tokenStatus),
+          capabilities: channelCapabilitiesFor(
+            row.providerIdentifier,
+            tokenStatus,
+            undefined,
+            channelCapabilitiesOptionsForRow(row as { providerIdentifier?: string | null; additionalSettings?: string | null; token?: string | null })
+          ),
         };
       }),
     };

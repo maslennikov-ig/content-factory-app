@@ -59,7 +59,13 @@ export class MediaRepository {
     );
   }
 
-  saveFile(org: string, fileName: string, filePath: string, originalName?: string) {
+  saveFile(
+    org: string,
+    fileName: string,
+    filePath: string,
+    originalName?: string,
+    fileSize?: number
+  ) {
     return this._media.model.media.create({
       data: {
         organization: {
@@ -70,6 +76,11 @@ export class MediaRepository {
         name: fileName,
         path: filePath,
         originalName: originalName || null,
+        ...(typeof fileSize === 'number' &&
+        Number.isSafeInteger(fileSize) &&
+        fileSize > 0
+          ? { fileSize }
+          : {}),
       },
       select: {
         id: true,

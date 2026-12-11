@@ -102,6 +102,15 @@ const createTransaction = () => {
       upsert: jest.fn().mockResolvedValue({}),
       findUnique: jest.fn(),
     },
+    telegramBusinessConnection: {
+      upsert: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    integration: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     telegramUpdateFailureState: {
       upsert: jest.fn(async ({ where }) => {
         const attempts = (failureAttempts.get(where.updateId) || 0) + 1;
@@ -235,6 +244,15 @@ const createSharedLeasePrisma = () => {
     telegramDiscussionMessage: {
       upsert: jest.fn().mockResolvedValue({}),
       findUnique: jest.fn(),
+    },
+    telegramBusinessConnection: {
+      upsert: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    integration: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     telegramUpdateFailureState: {
       upsert: jest.fn().mockResolvedValue({ attempts: 1 }),
@@ -703,7 +721,12 @@ describe('persistent Telegram update consumer', () => {
     expect(getUpdates).toHaveBeenCalledWith({
       offset: 42,
       timeout: 20,
-      allowed_updates: ['message', 'channel_post', 'message_reaction_count'],
+      allowed_updates: [
+        'message',
+        'channel_post',
+        'message_reaction_count',
+        'business_connection',
+      ],
     });
     expect(
       transaction.telegramUpdateFailureState.deleteMany

@@ -170,8 +170,8 @@ export class MediaService {
     return this._mediaRepository.getLiveMediaByIds(org, ids);
   }
 
-  saveFile(org: string, fileName: string, filePath: string, originalName?: string) {
-    return this._mediaRepository.saveFile(org, fileName, filePath, originalName);
+  saveFile(org: string, fileName: string, filePath: string, originalName?: string, fileSize?: number) {
+    return this._mediaRepository.saveFile(org, fileName, filePath, originalName, fileSize);
   }
 
   saveRegisteredObjectV1(org: string, fileName: string, filePath: string, originalName?: string) {

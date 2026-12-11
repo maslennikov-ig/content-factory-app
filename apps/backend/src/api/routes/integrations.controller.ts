@@ -638,6 +638,30 @@ export class IntegrationsController {
     return this._telegramUpdatesService.getConnection(query.word);
   }
 
+  @Get('/telegram/business-connections')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
+  async getTelegramBusinessConnections(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User
+  ) {
+    return {
+      connections: await this._telegramUpdatesService.listBusinessConnectionsForWorkspace(
+        org.id,
+        user.id
+      ),
+    };
+  }
+
+  @Post('/telegram/business-connections/connect')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
+  async connectTelegramBusinessConnection(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: { businessConnectionId: string; integrationId?: string }
+  ) {
+    return this._telegramUpdatesService.bindBusinessConnection(org.id, user.id, body);
+  }
+
   @Post('/moltbook/register')
   async moltbookRegister(@Body() body: { name: string; description: string }) {
     try {

@@ -8,6 +8,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -123,6 +124,32 @@ export class UnlinkReleasePostDto {
   @IsString()
   @MaxLength(128)
   trackedPostId!: string;
+}
+
+export class LinkReleasePostDto {
+  @IsString()
+  @MaxLength(128)
+  trackedPostId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  @Matches(/^[A-Za-z0-9._:-]+$/)
+  releaseKey?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  releaseGroupId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  title?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
 }
 
 export class CreatePieceFromResultDto {

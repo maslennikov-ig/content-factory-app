@@ -129,6 +129,8 @@ export type MediaContent = {
   alt?: string;
   thumbnail?: string;
   thumbnailTimestamp?: number;
+  name?: string | null;
+  originalName?: string | null;
 };
 
 export type FetchPageInformationResult = {

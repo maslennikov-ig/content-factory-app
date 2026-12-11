@@ -444,4 +444,30 @@ describe('the 2-hour analytics snapshot schedule', () => {
       new AnalyticsScheduleRegisterV1(temporal).onModuleInit()
     ).rejects.toThrow('temporal is down');
   });
+
+  test.each(['true', '1'])(
+    'registers when RUN_CRON=%s',
+    async (enabledValue) => {
+      process.env.RUN_CRON = enabledValue;
+      const create = jest.fn().mockResolvedValue({});
+      const { temporal } = createTemporal(create);
+
+      await new AnalyticsScheduleRegisterV1(temporal).onModuleInit();
+      expect(create).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  test.each([undefined, '', 'false', '0'])(
+    'performs no schedule calls when RUN_CRON=%s',
+    async (disabledValue) => {
+      if (disabledValue === undefined) delete process.env.RUN_CRON;
+      else process.env.RUN_CRON = disabledValue;
+      const create = jest.fn().mockResolvedValue({});
+      const { temporal, getHandle } = createTemporal(create);
+
+      await new AnalyticsScheduleRegisterV1(temporal).onModuleInit();
+      expect(create).not.toHaveBeenCalled();
+      expect(getHandle).not.toHaveBeenCalled();
+    }
+  );
 });

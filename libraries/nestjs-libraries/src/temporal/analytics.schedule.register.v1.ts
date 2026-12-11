@@ -41,7 +41,9 @@ export class AnalyticsScheduleRegisterV1 implements OnModuleInit {
   constructor(private readonly temporal: TemporalService) {}
 
   async onModuleInit() {
-    if (!process.env.RUN_CRON) return;
+    if (process.env.RUN_CRON !== 'true' && process.env.RUN_CRON !== '1') {
+      return;
+    }
 
     const schedule = this.temporal.client.getRawClient().schedule;
     try {

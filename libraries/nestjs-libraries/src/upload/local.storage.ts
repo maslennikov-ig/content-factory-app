@@ -1,4 +1,9 @@
 import { openDiskUploadV1, type DiskUploadFileV1, type DiskUploadResultV1 } from './disk.upload.v1';
+import {
+  detectUploadedFileTypeBuffer,
+  DOCX_MIME,
+  XLSX_MIME,
+} from './document-sniff.v1';
 import { pipeline } from 'node:stream/promises';
 import { link, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -37,6 +42,12 @@ const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
   'audio/webm',
   'text/vtt',
   'application/x-subrip',
+  'application/pdf',
+  DOCX_MIME,
+  XLSX_MIME,
+  'text/markdown',
+  'text/plain',
+  'application/zip',
 ]);
 
 export interface LocalReelUploadBindingV1 {
@@ -176,7 +187,11 @@ export class LocalStorage implements IUploadProvider {
 
   async uploadFile(file: Express.Multer.File): Promise<any> {
     try {
-      const detected = await fromBuffer(file.buffer);
+      const detected = await detectUploadedFileTypeBuffer(
+        file.buffer,
+        file.originalname,
+        file.mimetype
+      );
       if (!detected || !LOCAL_STORAGE_ALLOWED_MIME.has(detected.mime)) {
         throw new Error('Unsupported file type.');
       }

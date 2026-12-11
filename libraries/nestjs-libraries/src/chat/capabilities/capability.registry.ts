@@ -105,6 +105,7 @@ import {
   analyticsOverview,
   analyticsPosts,
   analyticsProduction,
+  analyticsReleaseLink,
 } from './catalogue/analytics.capabilities';
 import {
   planAhead,
@@ -251,6 +252,7 @@ export const CAPABILITY_CATALOGUE: readonly CapabilityDeclaration[] = [
   analyticsOverview as CapabilityDeclaration,
   analyticsPosts as CapabilityDeclaration,
   analyticsInsights as CapabilityDeclaration,
+  analyticsReleaseLink as CapabilityDeclaration,
   mediaLibrary as CapabilityDeclaration,
   mediaGenerate as CapabilityDeclaration,
   mediaKeep as CapabilityDeclaration,

@@ -1,4 +1,9 @@
 import { openDiskUploadV1, type DiskUploadFileV1, type DiskUploadResultV1 } from './disk.upload.v1';
+import {
+  detectUploadedFileTypeBuffer,
+  DOCX_MIME,
+  XLSX_MIME,
+} from './document-sniff.v1';
 import { randomUUID } from 'node:crypto';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import 'multer';
@@ -35,6 +40,12 @@ const ALLOWED_MIME_TYPES = new Set<string>([
   'audio/webm',
   'text/vtt',
   'application/x-subrip',
+  'application/pdf',
+  DOCX_MIME,
+  XLSX_MIME,
+  'text/markdown',
+  'text/plain',
+  'application/zip',
 ]);
 
 class CloudflareStorage implements IUploadProvider {
@@ -122,7 +133,11 @@ class CloudflareStorage implements IUploadProvider {
 
   async uploadFile(file: Express.Multer.File): Promise<any> {
     try {
-      const detected = await fromBuffer(file.buffer);
+      const detected = await detectUploadedFileTypeBuffer(
+        file.buffer,
+        file.originalname,
+        file.mimetype
+      );
       if (!detected || !ALLOWED_MIME_TYPES.has(detected.mime)) {
         throw new Error('Unsupported file type.');
       }

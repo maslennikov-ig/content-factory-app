@@ -982,6 +982,7 @@ describe('MCP tools from the same registry', () => {
       'analytics_overview',
       'analytics_posts',
       'analytics_insights',
+      'analytics_release_link',
       // The media library and a generated picture (kcxz.25): a paid run over
       // MCP is bounded by the allowance (or the own key) and the MCP
       // throttler — MCP admits with `countPaid: false`, so there is no

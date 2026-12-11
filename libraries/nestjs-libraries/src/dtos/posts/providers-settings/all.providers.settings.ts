@@ -11,7 +11,17 @@ import { KickDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-s
 import { TwitchDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/twitch.dto';
 import { InstagramDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/instagram.dto';
 import { LinkedinDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/linkedin.dto';
-import { IsIn, IsOptional } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 import { MediumSettingsDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/medium.settings.dto';
 import { DevToSettingsDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/dev.to.settings.dto';
 import { HashnodeSettingsDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/hashnode.settings.dto';
@@ -25,6 +35,7 @@ import { SkoolDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-
 import { WhopDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/whop.dto';
 import { MeweDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/mewe.dto';
 import { TumblrDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/tumblr.dto';
+import { VkDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/vk.dto';
 
 export type ProviderExtension<T extends string, M> = { __type: T } & M;
 export type AllProvidersSettings =
@@ -57,7 +68,7 @@ export type AllProvidersSettings =
   | ProviderExtension<'telegram', TelegramSettings>
   | ProviderExtension<'nostr', None>
   | ProviderExtension<'moltbook', MoltbookDto>
-  | ProviderExtension<'vk', None>
+  | ProviderExtension<'vk', VkDto>
   | ProviderExtension<'skool', SkoolDto>
   | ProviderExtension<'mewe', MeweDto>
   | ProviderExtension<'tumblr', TumblrDto>
@@ -65,10 +76,91 @@ export type AllProvidersSettings =
 
 type None = NonNullable<unknown>;
 
+class TelegramStoryLinkAreaDto {
+  @IsString()
+  url!: string;
+
+  @IsOptional()
+  @IsString()
+  label?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  xPercentage?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  yPercentage?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(100)
+  widthPercentage?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(100)
+  heightPercentage?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-360)
+  @Max(360)
+  rotationAngle?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(50)
+  cornerRadiusPercentage?: number;
+}
+
+class TelegramStorySettingsDto {
+  @IsOptional()
+  @IsIn([21600, 43200, 86400, 172800])
+  activePeriod?: 21600 | 43200 | 86400 | 172800;
+
+  @IsOptional()
+  @IsBoolean()
+  postToChatPage?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isAnimation?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(60)
+  coverFrameTimestamp?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(60)
+  durationSeconds?: number;
+
+  @IsOptional()
+  @Type(() => TelegramStoryLinkAreaDto)
+  @ValidateNested()
+  linkArea?: TelegramStoryLinkAreaDto;
+}
+
 class TelegramSettings {
   @IsOptional()
-  @IsIn(['rich'])
-  telegramFormat?: 'rich';
+  @IsIn(['rich', 'story'])
+  telegramFormat?: 'rich' | 'story';
+
+  @IsOptional()
+  @Type(() => TelegramStorySettingsDto)
+  @ValidateNested()
+  telegramStory?: TelegramStorySettingsDto;
 }
 
 export const allProviders = (setEmpty?: any) => {
@@ -101,7 +193,7 @@ export const allProviders = (setEmpty?: any) => {
     { value: setEmpty, name: 'bluesky' },
     { value: TelegramSettings, name: 'telegram' },
     { value: setEmpty, name: 'nostr' },
-    { value: setEmpty, name: 'vk' },
+    { value: VkDto, name: 'vk' },
     { value: MoltbookDto, name: 'moltbook' },
     { value: SkoolDto, name: 'skool' },
     { value: WhopDto, name: 'whop' },

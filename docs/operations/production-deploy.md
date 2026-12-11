@@ -39,7 +39,46 @@ PostgreSQL и Redis в Docker, с динамическими портами на
 `+400` дней в ночное расписание (`honey-slilxx`) основной Build занимает ~8–10 минут.
 [Измерение и доказательства](../../.codex/stages/ci-speed-20261101/outcome.md).
 
-## Current release `61f3ba672539`
+## Current release `e757f402fd84`
+
+The production container switched on 11 December 2026 (image built at
+`2026-12-11T06:42:36Z`). It serves public commit
+`e757f402fd842fa8425dafff98767711714f826d` from private
+`c395579e5b634bb1d7cdf4b733d3a1b986b2bd2b` (PRs `#1328` and `#1329`), under
+registry digest
+`sha256:4b029400886d9dd647c1ceb4763ace59507e9eb209adcb175f5da703f3dac8cc`.
+This release delivers near-real-time analytics syncing and 2-hour
+follower/subscriber snapshots on the Results (`/analytics`) dashboard: fixes the
+4h→8h adaptive sync jitter skip bug with explicit jitter guards and switches
+the Temporal post-metrics schedule to 30-minute ticks (`<6h` posts every ~30m,
+`6h..72h` every ~2h, `72h..30d` every 20h, older 24h); adds a Redis per-channel
+sync lock (`already_syncing`) and `POST /analytics/channels/sync-all`
+(`onlyStale` background refresh + 60s manual cooldown, updating
+`docs/product/roles-matrix.md` `/analytics` door count `6 → 7`); adds silent
+stale-on-visit refresh (`>=15m`), a freshness indicator, and a `Sync all`
+action in `ResultsDashboardView`; switches the follower snapshot schedule to
+every 2 hours; adds `analyticsSnapshot` support for TikTok (`Followers`) and
+YouTube (`Subscribers`); and captures live follower snapshots during
+`syncChannel`.
+
+The hosted Build passed on attempt 1 across 16,988 Jest tests in 968 suites
+(29 skipped suites, 331 skipped tests), 374 Node tests (`# fail 0`), Python
+checks, Docker proofs, and targeted +400-day calendar checks. CodeQL passed on
+the same commit.
+[Build](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48607923898)
+and [CodeQL](https://github.com/maslennikov-ig/content-factory-app/actions/runs/48607924239).
+
+Read-only Prisma preflight (`schema-preflight.sh`) returned `sqlLines: 0` before
+switching (zero schema changes). Public `/api/`, `/auth/login`,
+`/api/public/source`, `/api/public/source/version` (`e757f402fd84`), and
+`/api/public/source/archive` (`16,914,553` bytes, matching source archive SHA-256
+`493e22a6128337bdf6cb703c1b5bf28df98e2da3d755021a9fb735d0c2ba5ef3`) returned
+HTTP 200 after switching. Direct SSH container/PM2 inspection and
+`retain-host-artifacts.sh` were deferred because the operator outbound IP
+(`31.220.43.15`) was listed in `fail2ban` (`sshd`) on the host; previous image
+`61f3ba672539` remains on the host as the rollback target.
+
+## Previous release `61f3ba672539`
 
 The production container started on 9 December 2026 at 06:46:27 UTC. It serves
 public commit `61f3ba672539fe267d714741369918c989474e74` from private

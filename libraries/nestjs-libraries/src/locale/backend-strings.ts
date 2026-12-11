@@ -877,6 +877,24 @@ const CATALOG = {
     bn: 'ভিডিওটি {{max}} GB-এর চেয়ে বড়। ছোট একটি ফাইল বেছে নিন।',
     ka_ge: 'ვიდეო {{max}} GB-ზე დიდია. აირჩიეთ უფრო მცირე ფაილი.',
   },
+  upload_document_too_large: {
+    en: 'The document is larger than {{max}} MB. Choose a smaller file.',
+    he: 'המסמך גדול מ-{{max}} MB. בחרו קובץ קטן יותר.',
+    ru: 'Документ больше {{max}} МБ. Выберите файл поменьше.',
+    zh: '文档超过 {{max}} MB。请选择更小的文件。',
+    fr: 'Le document dépasse {{max}} Mo. Choisissez un fichier plus petit.',
+    es: 'El documento supera {{max}} MB. Elige un archivo más pequeño.',
+    pt: 'O documento tem mais de {{max}} MB. Escolha um arquivo menor.',
+    de: 'Das Dokument ist größer als {{max}} MB. Wählen Sie eine kleinere Datei.',
+    it: 'Il documento supera {{max}} MB. Scegli un file più piccolo.',
+    ja: 'ドキュメントが {{max}} MB を超えています。もっと小さいファイルを選んでください。',
+    ko: '문서가 {{max}} MB를 넘습니다. 더 작은 파일을 선택하세요.',
+    ar: 'حجم المستند يتجاوز {{max}} ميغابايت. اختر ملفًا أصغر.',
+    tr: 'Belge {{max}} MB sınırını aşıyor. Daha küçük bir dosya seçin.',
+    vi: 'Tài liệu lớn hơn {{max}} MB. Hãy chọn tệp nhỏ hơn.',
+    bn: 'নথিটি {{max}} MB-এর চেয়ে বড়। ছোট একটি ফাইল বেছে নিন।',
+    ka_ge: 'დოკუმენტი {{max}} MB-ზე დიდია. აირჩიეთ უფრო მცირე ფაილი.',
+  },
   /**
    * `content-factory-next-ni7x`. Two refusals from «Откуда идеи» that a
    * person reads on the screen, not in an email — the leads tab prints the

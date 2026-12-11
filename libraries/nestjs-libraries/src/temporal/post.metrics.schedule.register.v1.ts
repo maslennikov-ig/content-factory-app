@@ -6,7 +6,10 @@ export const postMetricsAdaptiveSyncScheduleIdV1 =
   'post-metrics-adaptive-sync-v1';
 
 const scheduleSpec = {
-  calendars: [{ minute: 0 }, { minute: 30 }],
+  calendars: [
+    { hour: '*', minute: 0 },
+    { hour: '*', minute: 30 },
+  ],
   timezone: 'UTC',
 };
 
@@ -28,7 +31,9 @@ export class PostMetricsScheduleRegisterV1 implements OnModuleInit {
   constructor(private readonly temporal: TemporalService) {}
 
   async onModuleInit() {
-    if (!process.env.RUN_CRON) return;
+    if (process.env.RUN_CRON !== 'true' && process.env.RUN_CRON !== '1') {
+      return;
+    }
 
     const schedule = this.temporal.client.getRawClient().schedule;
     try {

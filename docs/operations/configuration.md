@@ -20,6 +20,7 @@
 | `NEXT_PUBLIC_BACKEND_URL` | backend URL, доступный браузеру                     |
 | `BACKEND_INTERNAL_URL`    | backend URL для server-side процессов               |
 | `TEMPORAL_ADDRESS`        | Temporal frontend, обычно `temporal:7233` в Docker  |
+| `RUN_CRON`                | `true`/`1` включает периодические расписания Temporal (сбор метрик постов каждые 30 мин, снимки аудитории каналов раз в 2 ч и recovery публикаций); по умолчанию `true` в `app.env.example`, выключено при отсутствии или `false`/`0` |
 | `IS_GENERAL`              | текущий обязательный режим сборки/поведения         |
 
 Не используйте пример `JWT_SECRET` вне локальной среды.

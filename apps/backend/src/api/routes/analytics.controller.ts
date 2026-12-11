@@ -19,6 +19,7 @@ import {
 import {
   CreatePieceFromResultDto,
   CreateTrackedLinkDto,
+  LinkReleasePostDto,
   MergeReleasePostsDto,
   ResultsInsightsQueryDto,
   ResultsOverviewQueryDto,
@@ -158,6 +159,15 @@ export class AnalyticsController {
       org.id,
       body.trackedPostId
     );
+  }
+
+  @Post('/releases/link')
+  @CheckPolicies([AuthorizationActions.Update, Sections.EDITOR])
+  async linkReleasePost(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: LinkReleasePostDto
+  ) {
+    return this._resultsDashboard.linkPostToRelease(org.id, body);
   }
 
   @Post('/republish-piece')

@@ -179,6 +179,29 @@ function tagAttributes(tag: string, attrs: Map<string, string>, parent: string):
   }
 }
 
+function inferSchemeFromPath(path: string): 'photo' | 'video' | 'audio' | 'document' {
+  const mime = lookup(path.split(/[?#]/)[0]) || '';
+  if (mime.startsWith('image/') && mime !== 'image/gif') return 'photo';
+  if (mime === 'image/gif' || mime === 'video/mp4') return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+function autoMediaTag(id: string, type: MediaType): string {
+  switch (type) {
+    case 'photo':
+      return `<img src="tg://photo?id=${id}"/>`;
+    case 'video':
+    case 'animation':
+      return `<video src="tg://video?id=${id}"></video>`;
+    case 'audio':
+    case 'voice_note':
+      return `<audio src="tg://audio?id=${id}"></audio>`;
+    case 'document':
+      return `<tg-document src="tg://document?id=${id}"></tg-document>`;
+  }
+}
+
 /**
  * Compile Telegram-only HTML separately from the browser-safe post preview.
  * The only media sources emitted are multipart slots tied to workspace files.
@@ -228,12 +251,19 @@ export function compileTelegramRichLayout(html: string, paths: readonly string[]
   const inline = bound.size > 0;
   if (inline && bound.size !== paths.length) reject('Place every supplied Telegram attachment in the rich HTML.');
   if (!inline && paths.length) {
-    const images = paths.map((path, index) => {
-      const entry = mediaEntry(index, mediaType('photo', path));
+    const entries = paths.map((path, index) => {
+      const scheme = inferSchemeFromPath(path);
+      const entry = mediaEntry(index, mediaType(scheme, path));
       bound.set(index, entry);
-      return `<img src="tg://photo?id=${entry.id}"/>`;
-    }).join('');
-    formatted += paths.length > 1 ? '<tg-collage>' + images + '</tg-collage>' : images;
+      return entry;
+    });
+    const allPhotos = entries.every((entry) => entry.media.type === 'photo');
+    if (allPhotos) {
+      const images = entries.map((entry) => autoMediaTag(entry.id, entry.media.type)).join('');
+      formatted += entries.length > 1 ? '<tg-collage>' + images + '</tg-collage>' : images;
+    } else {
+      formatted += entries.map((entry) => autoMediaTag(entry.id, entry.media.type)).join('');
+    }
   }
   if (formatted.length > TELEGRAM_RICH_HTML_LIMIT) reject('Formatted Telegram HTML exceeds the supported limit.');
   return { html: formatted, inline, media: paths.map((_, index) => bound.get(index)!) };

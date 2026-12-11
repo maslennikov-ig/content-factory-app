@@ -87,10 +87,32 @@ describe('channels_list and channel_open capabilities + safe tokenStatus', () =>
     expect(channelCapabilitiesFor('telegram', 'valid')).toMatchObject({
       supportedFormats: ['rich', 'caption'],
       supportsFirstComment: false,
+      maxVideoSizeBytes: 52_428_800,
+    });
+    expect(
+      channelCapabilitiesFor('telegram', 'valid', null, { telegramBusinessStories: true })
+    ).toMatchObject({
+      supportedFormats: ['rich', 'caption', 'story'],
+      supportsFirstComment: false,
+      maxVideoSizeBytes: 52_428_800,
     });
     expect(channelCapabilitiesFor('threads', 'needs_reconnect')).toMatchObject({
-      supportedFormats: ['post'],
+      supportedFormats: ['post', 'carousel'],
+      maxCaptionLength: 500,
       tokenStatus: 'needs_reconnect',
+    });
+    expect(channelCapabilitiesFor('vk', 'valid')).toMatchObject({
+      supportedFormats: ['post', 'carousel', 'clip'],
+      maxCaptionLength: 2048,
+      supportsFirstComment: true,
+    });
+    expect(channelCapabilitiesFor('linkedin', 'valid')).toMatchObject({
+      supportedFormats: ['post', 'carousel'],
+      maxCaptionLength: 3000,
+    });
+    expect(channelCapabilitiesFor('linkedin-page', 'valid')).toMatchObject({
+      supportedFormats: ['post', 'carousel'],
+      maxCaptionLength: 3000,
     });
   });
 

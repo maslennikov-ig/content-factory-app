@@ -1637,17 +1637,72 @@ describe('Near-real-time adaptive analytics sync, jitter guard, locking, and wor
     expect(syncedCalls).toEqual(['ch-stale', 'ch-stale']);
   });
 
-  test('Temporal post-metrics schedule runs every 30 minutes on main queue', () => {
-    const scheduleRegister = fs.readFileSync(
-      path.join(
-        ROOT,
-        'libraries/nestjs-libraries/src/temporal/post.metrics.schedule.register.v1.ts'
-      ),
+  test('Temporal post-metrics schedule runs every 30 minutes on main queue and RUN_CRON="true" defaults on in production template', async () => {
+    class ScheduleAlreadyRunning extends Error {}
+    const { PostMetricsScheduleRegisterV1, postMetricsAdaptiveSyncScheduleIdV1 } =
+      loadTypeScriptModule(
+        'libraries/nestjs-libraries/src/temporal/post.metrics.schedule.register.v1.ts',
+        {
+          '@nestjs/common': {
+            Global: () => (target) => target,
+            Injectable: () => (target) => target,
+            Module: () => (target) => target,
+          },
+          '@temporalio/client': { ScheduleAlreadyRunning },
+          'nestjs-temporal-core': { TemporalService: class {} },
+        }
+      );
+
+    const saved = process.env.RUN_CRON;
+    try {
+      for (const enabledValue of ['true', '1']) {
+        const create = jest.fn().mockResolvedValue({});
+        const getHandle = jest.fn(() => ({ update: jest.fn() }));
+        process.env.RUN_CRON = enabledValue;
+        await new PostMetricsScheduleRegisterV1({
+          client: { getRawClient: () => ({ schedule: { create, getHandle } }) },
+        }).onModuleInit();
+
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(create.mock.calls[0][0]).toMatchObject({
+          scheduleId: postMetricsAdaptiveSyncScheduleIdV1,
+          spec: {
+            calendars: [
+              { hour: '*', minute: 0 },
+              { hour: '*', minute: 30 },
+            ],
+            timezone: 'UTC',
+          },
+          action: {
+            type: 'startWorkflow',
+            workflowType: 'postMetricsScheduledSyncWorkflowV1',
+            taskQueue: 'main',
+          },
+        });
+      }
+
+      for (const disabledValue of [undefined, '', 'false', '0']) {
+        const create = jest.fn().mockResolvedValue({});
+        const getHandle = jest.fn(() => ({ update: jest.fn() }));
+        if (disabledValue === undefined) delete process.env.RUN_CRON;
+        else process.env.RUN_CRON = disabledValue;
+
+        await new PostMetricsScheduleRegisterV1({
+          client: { getRawClient: () => ({ schedule: { create, getHandle } }) },
+        }).onModuleInit();
+        expect(create).not.toHaveBeenCalled();
+        expect(getHandle).not.toHaveBeenCalled();
+      }
+    } finally {
+      if (saved === undefined) delete process.env.RUN_CRON;
+      else process.env.RUN_CRON = saved;
+    }
+
+    const prodEnvExample = fs.readFileSync(
+      path.join(ROOT, 'deploy/production/app.env.example'),
       'utf8'
     );
-    expect(scheduleRegister).toContain("taskQueue: 'main'");
-    expect(scheduleRegister).toContain('postMetricsScheduledSyncWorkflowV1');
-    expect(scheduleRegister).toContain('{ minute: 0 }, { minute: 30 }');
+    expect(prodEnvExample).toMatch(/^RUN_CRON="true"$/m);
   });
 
   test('frontend results.model formats relative sync freshness and detects stale connected channels', () => {

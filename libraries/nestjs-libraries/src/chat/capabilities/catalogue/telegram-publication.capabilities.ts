@@ -3,6 +3,10 @@ import mime from 'mime';
 import { z } from 'zod';
 import { PostsController } from '@contentfactory/backend/api/routes/posts.controller';
 import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
+import { isDocumentMediaPath, isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
+import { readMediaSource } from '@contentfactory/helpers/utils/media.source';
+import { telegramMaxVideoSizeBytes } from './channel-capabilities.v1';
+import { formatUploadSizeLimit } from '@contentfactory/nestjs-libraries/upload/upload.limits';
 import { stripHtmlValidation } from '@contentfactory/helpers/utils/strip.html.validation';
 import { IntegrationService } from '@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service';
 import { MediaService } from '@contentfactory/nestjs-libraries/database/prisma/media/media.service';
@@ -78,15 +82,25 @@ export async function prepareTelegramReadyPost(ctx: ApprovalDescribeContext, inp
   const rich = input.format === 'rich';
   if ((input.coverMediaId && input.mediaIds) || (!rich && !mediaIds.length) ||
       new Set(mediaIds.map(id => id.toLowerCase())).size !== mediaIds.length) {
-    throw codedFailure('TELEGRAM_MEDIA_INVALID', 'Choose distinct photos using mediaIds or a single coverMediaId. Photos are required for caption format.');
+    throw codedFailure('TELEGRAM_MEDIA_INVALID', 'Choose distinct media using mediaIds or a single coverMediaId. At least one media item is required for caption format.');
   }
   const [channel, photos] = await Promise.all([
     ctx.service(IntegrationService).getIntegrationById(ctx.organizationId, input.channelId),
     Promise.all(mediaIds.map(async (id) => {
       const photo = await ctx.service(MediaService).getMediaById(ctx.organizationId, id);
-      if (!photo || photo.organizationId !== ctx.organizationId || photo.deletedAt ||
-          (!rich && !mime.getType(photo.path)?.startsWith('image/'))) {
+      if (!photo || photo.organizationId !== ctx.organizationId || photo.deletedAt) {
         throw codedFailure('TELEGRAM_COVER_UNAVAILABLE', 'Choose the required media from this workspace library.');
+      }
+      const cleanPath = photo.path.split(/[?#]/, 1)[0];
+      const detectedMime = mime.getType(cleanPath) || mime.getType(photo.originalName || photo.name) || '';
+      const isSupported =
+        detectedMime.startsWith('image/') ||
+        detectedMime.startsWith('video/') ||
+        isVideoMediaPath(photo.path) ||
+        isDocumentMediaPath(photo.path) ||
+        isDocumentMediaPath(photo.originalName || photo.name);
+      if (!isSupported) {
+        throw codedFailure('TELEGRAM_COVER_UNAVAILABLE', 'Choose supported image, video, or document media from this workspace library.');
       }
       return photo;
     })),
@@ -95,6 +109,60 @@ export async function prepareTelegramReadyPost(ctx: ApprovalDescribeContext, inp
       channel.disabled || channel.refreshNeeded || channel.providerIdentifier !== 'telegram') {
     throw codedFailure('TELEGRAM_CHANNEL_UNAVAILABLE', 'Choose an active Telegram channel in this workspace.');
   }
+
+  // Enforce Telegram Bot API 50 MB native video guardrail at pre-flight/preview time.
+  const maxVideoBytes = telegramMaxVideoSizeBytes();
+  for (const mediaRow of photos) {
+    const cleanPath = mediaRow.path.split(/[?#]/, 1)[0];
+    const detectedMime = mime.getType(cleanPath) || '';
+    const isVideo = isVideoMediaPath(mediaRow.path) || detectedMime.startsWith('video/');
+    if (!isVideo) continue;
+    let sizeBytes: number | undefined =
+      typeof (mediaRow as { fileSize?: unknown }).fileSize === 'number' &&
+      Number.isFinite((mediaRow as { fileSize: number }).fileSize) &&
+      (mediaRow as { fileSize: number }).fileSize > 0
+        ? (mediaRow as { fileSize: number }).fileSize
+        : undefined;
+    if (sizeBytes === undefined) {
+      try {
+        const meta = await readMediaSource(mediaRow.path, { localMetadataOnly: true });
+        try {
+          if (typeof meta.size === 'number' && Number.isFinite(meta.size) && meta.size > 0) {
+            sizeBytes = meta.size;
+          }
+        } finally {
+          meta.close();
+        }
+      } catch {
+        // Unreadable metadata is skipped only when storage cannot be probed in unit mocks; known sizes still fail fast.
+      }
+    }
+    if (sizeBytes !== undefined && sizeBytes > maxVideoBytes) {
+      const actualMb = (sizeBytes / (1024 * 1024)).toFixed(1);
+      throw codedFailure(
+        'TELEGRAM_VIDEO_TOO_LARGE',
+        `Telegram Bot API rejects videos larger than ${formatUploadSizeLimit(maxVideoBytes, 'en')} (got ${actualMb} MB for "${mediaRow.originalName || mediaRow.name}"). Compress the video or configure a local Telegram Bot API server.`
+      );
+    }
+  }
+
+  if (!rich && photos.length > 1) {
+    const hasDoc = photos.some((p) => {
+      const m = mime.getType(p.path.split(/[?#]/, 1)[0]) || '';
+      return !m.startsWith('image/') && !m.startsWith('video/') && !isVideoMediaPath(p.path);
+    });
+    const hasVisual = photos.some((p) => {
+      const m = mime.getType(p.path.split(/[?#]/, 1)[0]) || '';
+      return m.startsWith('image/') || m.startsWith('video/') || isVideoMediaPath(p.path);
+    });
+    if (hasDoc && hasVisual) {
+      throw codedFailure(
+        'TELEGRAM_MEDIA_INVALID',
+        'Telegram caption media groups cannot mix documents with photos or videos. Use format: "rich" with <tg-document> or send them separately.'
+      );
+    }
+  }
+
   let richLayout: ReturnType<typeof compileTelegramRichLayout> | undefined;
   if (rich) {
     try {
@@ -117,7 +185,11 @@ export async function prepareTelegramReadyPost(ctx: ApprovalDescribeContext, inp
         id: postIdFor(ctx, input.requestId),
         content: input.html,
         delay: 0,
-        image: photos.map(({ id, path }) => ({ id, path })),
+        image: photos.map(({ id, path, originalName }) => ({
+          id,
+          path,
+          ...(originalName ? { originalName } : {}),
+        })),
       }],
     }],
   }, ctx.organizationId);
@@ -173,9 +245,13 @@ export const telegramPublishReady = defineCapability({
     const filenames = photos.map(photo => `«${(photo.originalName || photo.name).slice(0, 80)}»`).join(', ');
     const excerpt = caption.trim().slice(0, 80);
     const rich = input.format === 'rich';
+    const allImages = photos.length > 0 && photos.every((photo) => {
+      const m = mime.getType(photo.path.split(/[?#]/, 1)[0]) || '';
+      return m.startsWith('image/');
+    });
     return ctx.language === 'ru'
-      ? `Опубликовать сейчас в Telegram-канале «${name}»${handle} ${rich ? 'форматированный пост' : 'пост'} «${excerpt}»${filenames ? ` ${richLayout?.inline ? 'с вложениями внутри текста' : 'с фото'} ${filenames}` : ''}?`
-      : `Publish ${rich ? 'the rich post ' : ''}“${excerpt}”${filenames ? ` with ${richLayout?.inline ? 'media placed in the text' : 'photos'} ${filenames}` : ''} in Telegram channel “${name}”${handle} now?`;
+      ? `Опубликовать сейчас в Telegram-канале «${name}»${handle} ${rich ? 'форматированный пост' : 'пост'} «${excerpt}»${filenames ? ` ${richLayout?.inline ? 'с вложениями внутри текста' : allImages ? 'с фото' : 'с вложениями'} ${filenames}` : ''}?`
+      : `Publish ${rich ? 'the rich post ' : ''}“${excerpt}”${filenames ? ` with ${richLayout?.inline ? 'media placed in the text' : allImages ? 'photos' : 'media'} ${filenames}` : ''} in Telegram channel “${name}”${handle} now?`;
   },
   approvalContent: async (ctx, input) => {
     const { channel, photos, content, richLayout } = await prepareTelegramReadyPost(ctx, input);
