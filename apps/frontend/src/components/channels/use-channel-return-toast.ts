@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useToaster } from '@contentfactory/react/toaster/toaster';
 import { channelsCopy, type ChannelsLocale } from './channels.copy';
 
 export function useChannelReturnToast(
   locale: ChannelsLocale,
-  reload: () => void
+  reload: () => void,
+  replaceUrl?: (cleanPath: string) => void
 ) {
   const searchParams = useSearchParams();
-  const router = useRouter();
   const toaster = useToaster();
   const handledRef = useRef(false);
 
@@ -71,6 +71,13 @@ export function useChannelReturnToast(
         ? window.location.pathname
         : '/channels';
     const cleanPath = `${currentPath}${qs ? `?${qs}` : ''}`;
-    router.replace?.(cleanPath);
-  }, [locale, reload, router, searchParams, toaster]);
+    if (replaceUrl) {
+      replaceUrl(cleanPath);
+    } else if (
+      typeof window !== 'undefined' &&
+      typeof window.history?.replaceState === 'function'
+    ) {
+      window.history.replaceState(null, '', cleanPath);
+    }
+  }, [locale, reload, replaceUrl, searchParams, toaster]);
 }

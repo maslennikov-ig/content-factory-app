@@ -225,7 +225,9 @@ export function ChannelsScreen() {
   const reload = () => {
     void mutate();
   };
-  useChannelReturnToast(locale, reload);
+  useChannelReturnToast(locale, reload, (cleanPath) =>
+    router.replace?.(cleanPath)
+  );
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-auto bg-cf-canvas p-5">
       <header
