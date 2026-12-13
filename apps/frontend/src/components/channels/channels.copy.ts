@@ -106,6 +106,9 @@ export const channelsCopy = {
     chars: 'знаков',
     upTo: 'до',
     providerLimit: 'длина по правилам площадки',
+    channelConnectedToast: 'Канал подключён',
+    channelReconnectedToast: 'Канал переподключён',
+    channelConnectPreconditionToast: 'Этот канал уже использовался в пробном периоде',
   },
   en: {
     title: 'Channels',
@@ -203,6 +206,9 @@ export const channelsCopy = {
     chars: 'characters',
     upTo: 'up to',
     providerLimit: 'platform length rules',
+    channelConnectedToast: 'Channel connected',
+    channelReconnectedToast: 'Channel reconnected',
+    channelConnectPreconditionToast: 'This channel was already used during a trial',
   },
 } as const;
 export type ChannelsLocale = keyof typeof channelsCopy;

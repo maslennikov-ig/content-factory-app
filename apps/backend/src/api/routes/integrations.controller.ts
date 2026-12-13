@@ -412,7 +412,30 @@ export class IntegrationsController {
       }
 
       if (redirectUrl) {
-        await ioRedis.set(`redirect:${state}`, redirectUrl, 'EX', 3600);
+        const trimmedRedirect = redirectUrl.trim();
+        const frontendOrigin = (() => {
+          try {
+            return process.env.FRONTEND_URL
+              ? new URL(process.env.FRONTEND_URL).origin
+              : null;
+          } catch {
+            return null;
+          }
+        })();
+        const isSafeRelative =
+          trimmedRedirect.startsWith('/') && !trimmedRedirect.startsWith('//');
+        const isMobileDeepLink = trimmedRedirect.startsWith('contentfactory://');
+        const isFrontendOrigin = (() => {
+          if (!frontendOrigin) return false;
+          try {
+            return new URL(trimmedRedirect).origin === frontendOrigin;
+          } catch {
+            return false;
+          }
+        })();
+        if (isSafeRelative || isMobileDeepLink || isFrontendOrigin) {
+          await ioRedis.set(`redirect:${state}`, trimmedRedirect, 'EX', 3600);
+        }
       }
 
       await ioRedis.set(`organization:${state}`, org.id, 'EX', 3600);

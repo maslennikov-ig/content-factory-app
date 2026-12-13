@@ -9,6 +9,7 @@ import {
   AssistantContextAction,
   useAssistantWorkspace,
 } from '@contentfactory/frontend/components/agents/assistant.workspace-context';
+import { ConfirmButton } from '@contentfactory/frontend/components/ui/confirm-button';
 import { Disclosure } from '@contentfactory/frontend/components/ui/disclosure';
 import { Metric } from '@contentfactory/frontend/components/ui/metric';
 import { Segmented } from '@contentfactory/frontend/components/ui/segmented';
@@ -33,8 +34,11 @@ import {
   type ResultsInspectorSelection,
 } from './results.inspector';
 import {
+  buildCalendarWeekHref,
+  formatFailedPostDateTime,
   formatMetricNumber,
   formatPercentValue,
+  formatPlatformDisplayName,
   formatRelativeSyncTime,
   formatSignedDelta,
   getLatestChannelSyncAt,
@@ -43,6 +47,7 @@ import {
   type EvaluatedResultsRelease,
   type ReleaseMergeSuggestion,
   type ResultsChannelStripItem,
+  type ResultsFailedPostItem,
   type ResultsFormat,
   type ResultsInsightsModel,
   type ResultsOverviewResponse,
@@ -128,6 +133,10 @@ export interface ResultsDashboardViewProps {
   }) => void;
   unlinkingPost?: boolean;
   onUnlinkPost?: (trackedPostId: string) => void;
+  dismissingFailedPostId?: string | null;
+  dismissingAllFailed?: boolean;
+  onDismissFailedPost?: (post: ResultsFailedPostItem) => void;
+  onDismissAllFailedPosts?: () => void;
   onRetry?: () => void;
 }
 
@@ -165,6 +174,10 @@ export function ResultsDashboardView({
   onMergePosts,
   unlinkingPost,
   onUnlinkPost,
+  dismissingFailedPostId,
+  dismissingAllFailed,
+  onDismissFailedPost,
+  onDismissAllFailedPosts,
   onRetry,
 }: ResultsDashboardViewProps) {
   const locale = resolveResultsLocale(rawLocale);
@@ -326,6 +339,7 @@ export function ResultsDashboardView({
   const tagsList =
     availableTags ?? [...new Set(posts.flatMap((p) => p.tags))];
 
+  const failedPosts = overview.health.failedPosts ?? [];
   const problemChannelsCount =
     overview.health.reconnectChannels.length +
     overview.health.disabledChannels.length;
@@ -451,39 +465,135 @@ export function ResultsDashboardView({
               }
             >
               <div className="mt-[12px] flex flex-col gap-[12px] cf-body-sm">
-                {overview.health.failureReasons.length > 0 ? (
+                {failedPosts.length > 0 ||
+                overview.health.failureReasons.length > 0 ? (
                   <div>
-                    <div className="flex min-w-0 items-center gap-[4px]">
-                      <p className="cf-label-md text-cf-ink">
-                        {t.health.failedPostsTitle}
-                      </p>
-                      <Hint
-                        label={t.hintFor(t.health.failedPostsTitle)}
-                        className="shrink-0"
-                      >
-                        {t.health.failedPostsHint}
-                      </Hint>
-                    </div>
-                    <ul className="mt-[8px] flex flex-col gap-[8px]">
-                      {overview.health.failureReasons.map((item) => (
-                        <li
-                          key={item.reason}
-                          className="flex items-start justify-between gap-[12px] rounded-[8px] border border-cf-border bg-cf-surface-subtle px-[12px] py-[8px]"
+                    <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                      <div className="flex min-w-0 items-center gap-[4px]">
+                        <p className="cf-label-md text-cf-ink">
+                          {t.health.failedPostsTitle}
+                        </p>
+                        <Hint
+                          label={t.hintFor(t.health.failedPostsTitle)}
+                          className="shrink-0"
                         >
-                          <span className="min-w-0 flex-1 break-words cf-body-sm text-cf-ink [text-wrap:pretty]">
-                            {t.health.failureReasonLabels[item.reason] ??
-                              item.reason}
-                          </span>
-                          <Status
-                            tone="danger"
-                            density="dense"
-                            className="shrink-0"
+                          {t.health.failedPostsHint}
+                        </Hint>
+                      </div>
+                      {onDismissAllFailedPosts && failedPosts.length > 0 ? (
+                        <ConfirmButton
+                          label={t.health.dismissAllCta}
+                          armedLabel={t.health.dismissAllConfirm(
+                            failedPosts.length
+                          )}
+                          variant="secondary"
+                          density="dense"
+                          loading={Boolean(dismissingAllFailed)}
+                          loadingLabel={t.health.dismissingAllLabel}
+                          disabled={Boolean(dismissingFailedPostId)}
+                          onConfirm={onDismissAllFailedPosts}
+                          data-results-dismiss-all="true"
+                        />
+                      ) : null}
+                    </div>
+                    {failedPosts.length > 0 ? (
+                      <ul
+                        className="mt-[8px] flex max-h-[460px] flex-col gap-[8px] overflow-y-auto sm:max-h-[360px]"
+                        data-results-failed-posts="list"
+                      >
+                        {failedPosts.map((item) => (
+                          <li
+                            key={item.id}
+                            data-failed-post-id={item.id}
+                            className="flex flex-col gap-[8px] rounded-[8px] border border-cf-border bg-cf-surface-subtle p-[12px] sm:flex-row sm:items-start sm:justify-between"
                           >
-                            {item.count}
-                          </Status>
-                        </li>
-                      ))}
-                    </ul>
+                            <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+                              <div className="flex flex-wrap items-center gap-[8px]">
+                                {item.platform ? (
+                                  <PlatformBadge
+                                    identifier={item.platform}
+                                    size={24}
+                                  />
+                                ) : null}
+                                <span className="truncate cf-label-md text-cf-ink">
+                                  {item.channelName ||
+                                    (item.platform
+                                      ? formatPlatformDisplayName(
+                                          item.platform,
+                                          locale
+                                        )
+                                      : t.health.unknownChannel)}
+                                </span>
+                                <time
+                                  dateTime={item.publishDate}
+                                  className="cf-caption text-cf-ink-muted tabular-nums"
+                                >
+                                  {formatFailedPostDateTime(
+                                    item.publishDate,
+                                    locale
+                                  )}
+                                </time>
+                              </div>
+                              <p className="line-clamp-2 break-words cf-body-sm text-cf-ink">
+                                {item.excerpt || t.health.untitledPost}
+                              </p>
+                              <p className="break-words cf-caption text-cf-danger [text-wrap:pretty]">
+                                {t.health.failureReasonLabels[item.reason] ??
+                                  item.reason}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center gap-[8px]">
+                              <ButtonLink
+                                href={buildCalendarWeekHref(item.publishDate)}
+                                variant="quiet"
+                                density="dense"
+                                data-failed-post-calendar={item.id}
+                              >
+                                {t.health.openPostInCalendarCta}
+                              </ButtonLink>
+                              {onDismissFailedPost ? (
+                                <ConfirmButton
+                                  label={t.health.dismissPostCta}
+                                  armedLabel={t.health.dismissPostConfirm}
+                                  variant="quiet"
+                                  density="dense"
+                                  loading={dismissingFailedPostId === item.id}
+                                  loadingLabel={t.health.dismissingPostLabel}
+                                  disabled={
+                                    Boolean(dismissingAllFailed) ||
+                                    (Boolean(dismissingFailedPostId) &&
+                                      dismissingFailedPostId !== item.id)
+                                  }
+                                  onConfirm={() => onDismissFailedPost(item)}
+                                  data-failed-post-dismiss={item.id}
+                                />
+                              ) : null}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <ul className="mt-[8px] flex flex-col gap-[8px]">
+                        {overview.health.failureReasons.map((item) => (
+                          <li
+                            key={item.reason}
+                            className="flex items-start justify-between gap-[12px] rounded-[8px] border border-cf-border bg-cf-surface-subtle px-[12px] py-[8px]"
+                          >
+                            <span className="min-w-0 flex-1 break-words cf-body-sm text-cf-ink [text-wrap:pretty]">
+                              {t.health.failureReasonLabels[item.reason] ??
+                                item.reason}
+                            </span>
+                            <Status
+                              tone="danger"
+                              density="dense"
+                              className="shrink-0"
+                            >
+                              {item.count}
+                            </Status>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 ) : null}
 

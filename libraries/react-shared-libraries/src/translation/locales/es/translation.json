@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "No se pudieron guardar los ajustes multimedia. Comprueba los permisos de acceso e inténtalo de nuevo.",
   "media_settings_provider_support": "Reels y YouTube admiten imágenes de portada; Reels y TikTok permiten elegir un fotograma del vídeo. Cada plataforma aplica los ajustes que admite.",
   "comment": "Comentario",
-  "youtube_thumbnail_overrides_media": "Esta miniatura específica de YouTube sustituye a la portada de los ajustes multimedia."
+  "youtube_thumbnail_overrides_media": "Esta miniatura específica de YouTube sustituye a la portada de los ajustes multimedia.",
+  "youtube_brand_channel_mismatch": "Se seleccionó otro canal de YouTube; elija el canal de marca correcto en la pantalla de Google",
+  "youtube_brand_channel_mismatch_hint": "Vuelva a conectar y seleccione la cuenta de Google o cuenta de marca propietaria del canal de YouTube conectado."
 }

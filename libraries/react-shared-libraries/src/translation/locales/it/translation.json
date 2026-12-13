@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "Impossibile salvare le impostazioni multimediali. Verifica i permessi di accesso e riprova.",
   "media_settings_provider_support": "Reels e YouTube supportano le immagini di copertina; Reels e TikTok supportano la scelta di un fotogramma del video. Ogni piattaforma applica soltanto le impostazioni supportate.",
   "comment": "Commento",
-  "youtube_thumbnail_overrides_media": "Questa miniatura specifica per YouTube sostituisce la copertina delle impostazioni multimediali."
+  "youtube_thumbnail_overrides_media": "Questa miniatura specifica per YouTube sostituisce la copertina delle impostazioni multimediali.",
+  "youtube_brand_channel_mismatch": "È stato selezionato un altro canale YouTube, scegli il canale Brand corretto nella schermata di Google",
+  "youtube_brand_channel_mismatch_hint": "Ricollega di nuovo e seleziona l’account Google o l’account Brand proprietario del canale YouTube collegato."
 }

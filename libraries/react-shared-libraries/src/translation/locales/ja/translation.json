@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "メディア設定を保存できませんでした。アクセス権を確認して、もう一度お試しください。",
   "media_settings_provider_support": "ReelsとYouTubeはカバー画像に、ReelsとTikTokは動画のフレーム指定に対応しています。各プラットフォームで対応する設定のみが適用されます。",
   "comment": "コメント",
-  "youtube_thumbnail_overrides_media": "このYouTube専用のサムネイルは、メディア設定のカバー画像より優先されます。"
+  "youtube_thumbnail_overrides_media": "このYouTube専用のサムネイルは、メディア設定のカバー画像より優先されます。",
+  "youtube_brand_channel_mismatch": "別のYouTubeチャンネルが選択されました。Googleの画面で対象のブランドチャンネルを選択してください",
+  "youtube_brand_channel_mismatch_hint": "もう一度再接続し、接続済みのYouTubeチャンネルを所有するGoogleアカウントまたはブランドアカウントを選択してください。"
 }

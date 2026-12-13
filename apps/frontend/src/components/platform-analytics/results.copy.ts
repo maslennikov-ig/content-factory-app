@@ -29,6 +29,18 @@ export interface ResultsCopy {
     summaryActionNote: (failedPosts: number, problemChannels: number) => string;
     failedPostsTitle: string;
     failedPostsHint: string;
+    openPostInCalendarCta: string;
+    dismissPostCta: string;
+    dismissPostConfirm: string;
+    dismissingPostLabel: string;
+    dismissAllCta: string;
+    dismissAllConfirm: (count: number) => string;
+    dismissingAllLabel: string;
+    dismissPostSuccessToast: string;
+    dismissAllSuccessToast: (count: number) => string;
+    dismissFailedErrorToast: string;
+    untitledPost: string;
+    unknownChannel: string;
     reconnectChannelsTitle: string;
     disabledChannelsTitle: string;
     openCalendarCta: string;
@@ -239,7 +251,20 @@ const resultsCopyRu: ResultsCopy = {
     },
     failedPostsTitle: 'Посты со сбоем отправки',
     failedPostsHint:
-      'Запланированные публикации за выбранный период, у которых соцсеть вернула ошибку или не подтвердила выход. Нажмите «Открыть календарь», чтобы посмотреть эти посты и при необходимости отправить повторно.',
+      'Запланированные публикации за выбранный период, у которых соцсеть вернула ошибку или не подтвердила выход. Откройте нужную неделю в Календаре или сбросьте неактуальные сбои.',
+    openPostInCalendarCta: 'В календарь',
+    dismissPostCta: 'Сбросить',
+    dismissPostConfirm: 'Сбросить?',
+    dismissingPostLabel: 'Сбрасываем пост',
+    dismissAllCta: 'Сбросить все',
+    dismissAllConfirm: (count) => `Сбросить все (${count})?`,
+    dismissingAllLabel: 'Сбрасываем сбойные посты',
+    dismissPostSuccessToast: 'Сбойный пост сброшен',
+    dismissAllSuccessToast: (count) => `Сброшено сбойных постов: ${count}`,
+    dismissFailedErrorToast:
+      'Не удалось сбросить часть сбойных постов. Попробуйте ещё раз.',
+    untitledPost: 'Без текста',
+    unknownChannel: 'Канал',
     reconnectChannelsTitle: 'Нужно переподключить доступ',
     disabledChannelsTitle: 'Выключенные каналы',
     openCalendarCta: 'Открыть календарь',
@@ -519,7 +544,20 @@ const resultsCopyEn: ResultsCopy = {
     },
     failedPostsTitle: 'Failed publications',
     failedPostsHint:
-      'Scheduled posts in the selected window that returned a platform error or did not receive delivery confirmation. Open Calendar to inspect or retry them.',
+      'Scheduled posts in the selected window that returned a platform error or did not receive delivery confirmation. Open the post’s week in Calendar or dismiss outdated failures.',
+    openPostInCalendarCta: 'Open in calendar',
+    dismissPostCta: 'Dismiss',
+    dismissPostConfirm: 'Confirm?',
+    dismissingPostLabel: 'Dismissing post',
+    dismissAllCta: 'Dismiss all',
+    dismissAllConfirm: (count) => `Dismiss all (${count})?`,
+    dismissingAllLabel: 'Dismissing failed posts',
+    dismissPostSuccessToast: 'Failed post dismissed',
+    dismissAllSuccessToast: (count) => `Dismissed failed posts: ${count}`,
+    dismissFailedErrorToast:
+      'Could not dismiss some failed posts. Please try again.',
+    untitledPost: 'No text',
+    unknownChannel: 'Channel',
     reconnectChannelsTitle: 'Access reconnect required',
     disabledChannelsTitle: 'Disabled channels',
     openCalendarCta: 'Open calendar',

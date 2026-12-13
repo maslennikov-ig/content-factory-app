@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "无法保存媒体设置。请检查访问权限后重试。",
   "media_settings_provider_support": "Reels 和 YouTube 支持封面图片；Reels 和 TikTok 支持选择视频帧。各平台只应用其支持的设置。",
   "comment": "评论",
-  "youtube_thumbnail_overrides_media": "此 YouTube 专用缩略图将覆盖媒体设置中的封面图片。"
+  "youtube_thumbnail_overrides_media": "此 YouTube 专用缩略图将覆盖媒体设置中的封面图片。",
+  "youtube_brand_channel_mismatch": "选择了其他 YouTube 频道，请在 Google 页面中选择正确的品牌频道",
+  "youtube_brand_channel_mismatch_hint": "请重新连接，并选择拥有该已连接 YouTube 频道的 Google 账号或品牌账号。"
 }

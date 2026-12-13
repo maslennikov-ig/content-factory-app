@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "미디어 설정을 저장하지 못했습니다. 접근 권한을 확인하고 다시 시도하세요.",
   "media_settings_provider_support": "Reels와 YouTube는 표지 이미지를, Reels와 TikTok은 동영상 프레임 지정을 지원합니다. 각 플랫폼에서 지원하는 설정만 적용됩니다.",
   "comment": "댓글",
-  "youtube_thumbnail_overrides_media": "이 YouTube 전용 썸네일은 미디어 설정의 표지 이미지보다 우선합니다."
+  "youtube_thumbnail_overrides_media": "이 YouTube 전용 썸네일은 미디어 설정의 표지 이미지보다 우선합니다.",
+  "youtube_brand_channel_mismatch": "다른 YouTube 채널이 선택되었습니다. Google 화면에서 올바른 브랜드 채널을 선택해 주세요",
+  "youtube_brand_channel_mismatch_hint": "다시 연결하고 연결된 YouTube 채널을 소유한 Google 계정 또는 브랜드 계정을 선택하세요."
 }

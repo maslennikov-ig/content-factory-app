@@ -39,6 +39,7 @@ import {
 } from './channel-parts';
 import { ChannelMenu } from './channel-menu';
 import { sectionTabClass } from '../ui/section-tabs';
+import { useChannelReturnToast } from './use-channel-return-toast';
 
 export type ChannelPosts = {
   total: number;
@@ -192,6 +193,7 @@ function ChannelDetail({
     <ChannelMenu
       row={row}
       reload={reload}
+      returnTo={`/channels/${encodeURIComponent(row.id)}`}
       renderActions={(menu, actions) => (
         <>
           {embedded ? null : (
@@ -263,7 +265,7 @@ function ChannelDetail({
               {canManage &&
                 (row.inBetweenSteps ? (
                   <ButtonLink
-                    href={`/launches?added=${encodeURIComponent(
+                    href={`/channels/${encodeURIComponent(row.id)}?added=${encodeURIComponent(
                       row.identifier
                     )}&continue=${encodeURIComponent(row.id)}`}
                     variant="secondary"
@@ -477,6 +479,7 @@ export function ChannelScreen({
   const reload = () => {
     void mutate();
   };
+  useChannelReturnToast(locale, reload);
   return (
     <div
       className={

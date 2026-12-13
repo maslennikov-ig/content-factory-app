@@ -3,7 +3,7 @@ import {
   InterfaceReviewFrame,
   type InterfaceReviewContext,
 } from '../fixture-contract';
-import { ResultsDashboardView } from '../../platform-analytics/results.dashboard.view';
+import { ProductionAnalyticsReviewClient } from './production-analytics.client-preview';
 import type {
   EvaluatedResultsPost,
   EvaluatedResultsRelease,
@@ -223,7 +223,32 @@ const SYNTHETIC_OVERVIEW = {
   health: {
     requiresAttention: true,
     failedPostsCount: 2,
-    failureReasons: [{ reason: 'network_timeout', count: 2 }],
+    failedPosts: [
+      {
+        id: 'failed-post-1',
+        group: 'group-failed-1',
+        publishDate: '2026-09-02T14:30:00.000Z',
+        integrationId: 'channel-ig-1',
+        channelName: 'Synthetic editorial channel',
+        platform: 'instagram',
+        excerpt: 'Product teaser reel that timed out during upload',
+        reason: 'network_timeout',
+      },
+      {
+        id: 'failed-post-2',
+        group: 'group-failed-2',
+        publishDate: '2026-09-06T09:15:00.000Z',
+        integrationId: 'channel-tg-1',
+        channelName: 'Private community Telegram',
+        platform: 'telegram',
+        excerpt: 'Weekly digest post awaiting manual confirmation check',
+        reason: 'unconfirmed_delivery',
+      },
+    ],
+    failureReasons: [
+      { reason: 'network_timeout', count: 1 },
+      { reason: 'unconfirmed_delivery', count: 1 },
+    ],
     reconnectChannels: [],
     disabledChannels: [],
   },
@@ -314,7 +339,7 @@ export function Scene({ context }: { context: InterfaceReviewContext }) {
 
   return (
     <InterfaceReviewFrame scene={scene} context={context}>
-      <ResultsDashboardView
+      <ProductionAnalyticsReviewClient
         state={
           context.state as
             | 'loading'
@@ -325,7 +350,6 @@ export function Scene({ context }: { context: InterfaceReviewContext }) {
             | 'long-content'
         }
         locale={context.locale}
-        days={30}
         overview={
           (context.state === 'empty'
             ? { ...scene.fixture.overview, channels: [] }
@@ -336,7 +360,6 @@ export function Scene({ context }: { context: InterfaceReviewContext }) {
           scene.fixture.releases as unknown as readonly EvaluatedResultsRelease[]
         }
         insights={scene.fixture.insights as unknown as ResultsInsightsModel}
-        onRetry={() => undefined}
       />
     </InterfaceReviewFrame>
   );

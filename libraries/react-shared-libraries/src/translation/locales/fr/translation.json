@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "Impossible d’enregistrer les paramètres du média. Vérifiez vos droits d’accès et réessayez.",
   "media_settings_provider_support": "Reels et YouTube acceptent les images de couverture ; Reels et TikTok permettent de choisir une image extraite de la vidéo. Chaque plateforme applique les réglages qu’elle prend en charge.",
   "comment": "Commentaire",
-  "youtube_thumbnail_overrides_media": "Cette miniature propre à YouTube remplace la couverture définie dans les paramètres du média."
+  "youtube_thumbnail_overrides_media": "Cette miniature propre à YouTube remplace la couverture définie dans les paramètres du média.",
+  "youtube_brand_channel_mismatch": "Une autre chaîne YouTube a été sélectionnée, veuillez choisir la chaîne de marque appropriée sur l’écran Google",
+  "youtube_brand_channel_mismatch_hint": "Reconnectez-vous et sélectionnez le compte Google ou le compte de marque propriétaire de la chaîne YouTube connectée."
 }

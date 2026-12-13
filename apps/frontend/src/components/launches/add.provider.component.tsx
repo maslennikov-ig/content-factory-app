@@ -36,9 +36,14 @@ import {
   RAIL_CONTROL_GAP,
   railActionClass,
 } from '@contentfactory/frontend/components/launches/channel-rail';
+import { sanitizeReturnTo } from '@contentfactory/frontend/components/launches/oauth-return';
 const resolver = classValidatorResolver(ApiKeyDto);
 
-export const useAddProvider = (update?: () => void, invite?: boolean) => {
+export const useAddProvider = (
+  update?: () => void,
+  invite?: boolean,
+  returnTo?: string
+) => {
   const modal = useModals();
   const fetch = useFetch();
   const t = useT();
@@ -48,10 +53,15 @@ export const useAddProvider = (update?: () => void, invite?: boolean) => {
       title: t('add_channel', 'Add Channel'),
       withCloseButton: true,
       children: (
-        <AddProviderComponent invite={!!invite} update={update} {...data} />
+        <AddProviderComponent
+          invite={!!invite}
+          update={update}
+          returnTo={returnTo}
+          {...data}
+        />
       ),
     });
-  }, []);
+  }, [fetch, invite, modal, returnTo, t, update]);
 };
 export const AddProviderButton: FC<{
   update?: () => void;
@@ -60,11 +70,12 @@ export const AddProviderButton: FC<{
   /** Standalone section presentation; the rail keeps its defaults. */
   label?: string;
   primary?: boolean;
+  returnTo?: string;
   renderTrigger?: (add: () => void) => React.ReactNode;
 }> = (props) => {
-  const { update, collapsed = false } = props;
-  const add = useAddProvider(update);
-  const invite = useAddProvider(update, true);
+  const { update, collapsed = false, returnTo } = props;
+  const add = useAddProvider(update, false, returnTo);
+  const invite = useAddProvider(update, true, returnTo);
   const t = useT();
   const user = useUser();
 
@@ -225,8 +236,9 @@ export const CustomVariables: FC<{
   identifier: string;
   gotoUrl(url: string): void;
   onboarding?: boolean;
+  returnTo?: string;
 }> = (props) => {
-  const { close, gotoUrl, identifier, variables, onboarding } = props;
+  const { close, gotoUrl, identifier, variables, onboarding, returnTo } = props;
   const fetch = useFetch();
   const modals = useModals();
   const schema = useMemo(() => {
@@ -263,21 +275,28 @@ export const CustomVariables: FC<{
   });
   const submit = useCallback(
     async (data: FieldValues) => {
+      const safeReturnTo = sanitizeReturnTo(returnTo);
+      const query = [
+        onboarding ? 'onboarding=true' : '',
+        safeReturnTo ? `redirectUrl=${encodeURIComponent(safeReturnTo)}` : '',
+      ]
+        .filter(Boolean)
+        .join('&');
       const { url } = await (
         await fetch(
-          `/integrations/social/${identifier}${
-            onboarding ? '?onboarding=true' : ''
-          }`
+          `/integrations/social/${identifier}${query ? `?${query}` : ''}`
         )
       ).json();
       modals.closeAll();
       gotoUrl(
         `/integrations/social/${identifier}?state=${url}&code=${Buffer.from(
           JSON.stringify(data)
-        ).toString('base64')}${onboarding ? '&onboarding=true' : ''}`
+        ).toString('base64')}${onboarding ? '&onboarding=true' : ''}${
+          safeReturnTo ? `&returnTo=${encodeURIComponent(safeReturnTo)}` : ''
+        }`
       );
     },
-    [variables, onboarding]
+    [variables, onboarding, returnTo]
   );
 
   const t = useT();
@@ -466,6 +485,7 @@ export const AddProviderComponent: FC<{
   update?: () => void;
   onboarding?: boolean;
   isMobile?: boolean;
+  returnTo?: string;
   /**
    * One platform first, the rest folded (`2q28.24`). The empty /channels
    * showed thirty-plus tiles to a blogger whose one relevant option was
@@ -482,7 +502,8 @@ export const AddProviderComponent: FC<{
     othersLabel: string;
   };
 }> = (props) => {
-  const { update, social, onboarding, isMobile } = props;
+  const { update, social, onboarding, isMobile, returnTo } = props;
+  const safeReturnTo = sanitizeReturnTo(returnTo);
   const { isGeneral, extensionId } = useVariables();
   const toaster = useToaster();
   const router = useRouter();
@@ -590,14 +611,23 @@ export const AddProviderComponent: FC<{
       ) =>
       async () => {
         const onboardingParam = onboarding ? 'onboarding=true' : '';
+        const effectiveRedirectUrl = isMobile
+          ? 'contentfactory://integrations'
+          : safeReturnTo;
+        const redirectQueryParam = effectiveRedirectUrl
+          ? `redirectUrl=${encodeURIComponent(effectiveRedirectUrl)}`
+          : '';
         const openWeb3 = async () => {
           const { component: Web3Providers } = web3List.find(
             (item) => item.identifier === identifier
           )!;
+          const web3Query = [onboardingParam, redirectQueryParam]
+            .filter(Boolean)
+            .join('&');
           const { url } = await (
             await fetch(
               `/integrations/social/${identifier}${
-                onboarding ? '?onboarding=true' : ''
+                web3Query ? `?${web3Query}` : ''
               }`
             )
           ).json();
@@ -618,6 +648,10 @@ export const AddProviderComponent: FC<{
                   onComplete={(code, newState) => {
                     window.location.href = `/integrations/social/${identifier}?code=${code}&state=${newState}${
                       onboarding ? '&onboarding=true' : ''
+                    }${
+                      safeReturnTo
+                        ? `&returnTo=${encodeURIComponent(safeReturnTo)}`
+                        : ''
                     }`;
                   }}
                   onConnected={() => {
@@ -639,11 +673,7 @@ export const AddProviderComponent: FC<{
           const params = [
             `externalUrl=${encodeURIComponent(externalUrl)}`,
             onboardingParam,
-            isMobile
-              ? `redirectUrl=${encodeURIComponent(
-                  'contentfactory://integrations'
-                )}`
-              : '',
+            redirectQueryParam,
           ]
             .filter(Boolean)
             .join('&');
@@ -777,17 +807,24 @@ export const AddProviderComponent: FC<{
               );
               return;
             }
+            const extensionQuery = [onboardingParam, redirectQueryParam]
+              .filter(Boolean)
+              .join('&');
             const { url } = await (
               await fetch(
                 `/integrations/social/${identifier}${
-                  onboarding ? '?onboarding=true' : ''
+                  extensionQuery ? `?${extensionQuery}` : ''
                 }`
               )
             ).json();
             modal.closeAll();
             window.location.href = `/integrations/social/${identifier}?state=${url}&code=${Buffer.from(
               JSON.stringify(cookieResponse.cookies)
-            ).toString('base64')}${onboarding ? '&onboarding=true' : ''}`;
+            ).toString('base64')}${onboarding ? '&onboarding=true' : ''}${
+              safeReturnTo
+                ? `&returnTo=${encodeURIComponent(safeReturnTo)}`
+                : ''
+            }`;
           } catch {
             toaster.show(
               t(
@@ -828,6 +865,7 @@ export const AddProviderComponent: FC<{
                   gotoUrl={(url: string) => router.push(url)}
                   variables={customFields}
                   onboarding={onboarding}
+                  returnTo={safeReturnTo}
                 />
               </div>
             ),
@@ -836,7 +874,7 @@ export const AddProviderComponent: FC<{
         }
         await gotoIntegration();
       },
-    [onboarding]
+    [onboarding, safeReturnTo, isMobile]
   );
 
   const renderBands = (list: typeof bands) =>

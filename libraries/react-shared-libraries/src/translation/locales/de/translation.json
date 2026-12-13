@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "Die Medieneinstellungen konnten nicht gespeichert werden. Prüfen Sie die Zugriffsrechte und versuchen Sie es erneut.",
   "media_settings_provider_support": "Reels und YouTube unterstützen Vorschaubilder; Reels und TikTok unterstützen die Auswahl eines Videoframes. Jede Plattform übernimmt nur die von ihr unterstützten Einstellungen.",
   "comment": "Kommentar",
-  "youtube_thumbnail_overrides_media": "Dieses YouTube-spezifische Vorschaubild ersetzt das Cover aus den Medieneinstellungen."
+  "youtube_thumbnail_overrides_media": "Dieses YouTube-spezifische Vorschaubild ersetzt das Cover aus den Medieneinstellungen.",
+  "youtube_brand_channel_mismatch": "Anderer YouTube-Kanal ausgewählt, bitte wählen Sie den gewünschten Brand-Kanal auf dem Google-Bildschirm aus",
+  "youtube_brand_channel_mismatch_hint": "Verbinden Sie erneut und wählen Sie das Google-Konto oder Brand-Konto des verbundenen YouTube-Kanals aus."
 }

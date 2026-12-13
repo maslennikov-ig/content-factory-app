@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "לא ניתן לשמור את הגדרות המדיה. בדקו את הרשאות הגישה ונסו שוב.",
   "media_settings_provider_support": "Reels ו-YouTube תומכים בתמונות שער; Reels ו-TikTok תומכים בבחירת פריים מהסרטון. כל פלטפורמה מחילה רק את ההגדרות שבהן היא תומכת.",
   "comment": "תגובה",
-  "youtube_thumbnail_overrides_media": "התמונה הממוזערת הייעודית ל-YouTube מחליפה את תמונת השער שנקבעה בהגדרות המדיה."
+  "youtube_thumbnail_overrides_media": "התמונה הממוזערת הייעודית ל-YouTube מחליפה את תמונת השער שנקבעה בהגדרות המדיה.",
+  "youtube_brand_channel_mismatch": "נבחר ערוץ YouTube אחר, יש לבחור את ערוץ המותג המתאים במסך Google",
+  "youtube_brand_channel_mismatch_hint": "חברו מחדש ובחרו את חשבון Google או חשבון המותג שבבעלותו ערוץ ה-YouTube המחובר."
 }

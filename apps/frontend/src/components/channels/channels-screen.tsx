@@ -54,6 +54,7 @@ import {
   channelDate,
 } from './channel-parts';
 import { ChannelMenu } from './channel-menu';
+import { useChannelReturnToast } from './use-channel-return-toast';
 
 function EmptyChannels({
   locale,
@@ -98,6 +99,7 @@ function EmptyChannels({
               {...data}
               invite={false}
               update={reload}
+              returnTo="/channels"
               featured={{
                 identifier: 'telegram',
                 title: t.telegramTitle,
@@ -223,6 +225,7 @@ export function ChannelsScreen() {
   const reload = () => {
     void mutate();
   };
+  useChannelReturnToast(locale, reload);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-auto bg-cf-canvas p-5">
       <header
@@ -230,7 +233,7 @@ export function ChannelsScreen() {
         className="flex flex-wrap items-center justify-between gap-4"
       >
         <p className="cf-caption text-cf-ink-muted">{t.subtitle}</p>
-        <AddProviderButton primary label={t.connect} update={reload} />
+        <AddProviderButton primary label={t.connect} update={reload} returnTo="/channels" />
       </header>
       {error ? (
         <ErrorState
@@ -329,6 +332,7 @@ export function ChannelsScreen() {
                           {isOrganizationAdmin(user?.role) && (
                             <AddProviderButton
                               update={reload}
+                              returnTo="/channels"
                               renderTrigger={(add) => (
                                 <ControlButton
                                   layout="content"

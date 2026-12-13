@@ -12,6 +12,12 @@ import { IntegrationContext } from '@contentfactory/frontend/components/launches
 import { newDayjs } from '@contentfactory/frontend/components/layout/set.timezone';
 import { useVariables } from '@contentfactory/react/helpers/variable.context';
 import {
+  mergePathQueryParams,
+  resolveConnectErrorDisplay,
+  sanitizeReturnTo,
+  type OAuthConnectErrorPayload,
+} from './oauth-return';
+import {
   ErrorState,
   PageHeader,
   Panel,
@@ -41,7 +47,10 @@ export const ContinueIntegration: FC<{
   const fetch = useFetch();
   const { extensionId, backendUrl } = useVariables();
   const [error, setError] = useState(false);
+  const [errorTitle, setErrorTitle] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorReturnUrl, setErrorReturnUrl] = useState<string | null>(null);
+  const [errorDelayMs, setErrorDelayMs] = useState(3000);
   const [twoStepState, setTwoStepState] = useState<TwoStepState | null>(null);
   const [successState, setSuccessState] = useState<SuccessState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -49,10 +58,10 @@ export const ContinueIntegration: FC<{
   // Helper to handle navigation - redirects if logged or returnURL exists, otherwise shows inline
   const navigateOrShow = useCallback(
     (path: string, returnURL: string | undefined, successMessage: string) => {
-      if (returnURL) {
+      const safeReturnUrl = sanitizeReturnTo(returnURL);
+      if (safeReturnUrl) {
         // If returnURL exists, always redirect to it with the path params
-        const params = path.includes('?') ? path.split('?')[1] : '';
-        push(params ? `${returnURL}?${params}` : returnURL);
+        push(mergePathQueryParams(safeReturnUrl, path));
       } else if (logged) {
         // If logged in without returnURL, use normal navigation
         push(path);
@@ -146,10 +155,18 @@ export const ContinueIntegration: FC<{
         data.status !== HttpStatusCode.Ok &&
         data.status !== HttpStatusCode.Created
       ) {
-        const errorData = await data.json().catch(() => ({}));
-        setErrorMessage(
-          errorData.message || errorData.msg || 'Could not add provider'
-        );
+        const errorData: OAuthConnectErrorPayload = await data
+          .json()
+          .catch(() => ({}));
+        const display = resolveConnectErrorDisplay(provider, errorData, t);
+        const safeReturn =
+          sanitizeReturnTo(errorData.returnURL) ||
+          sanitizeReturnTo(searchParams?.returnTo) ||
+          null;
+        setErrorTitle(display.title);
+        setErrorMessage(display.description);
+        setErrorReturnUrl(safeReturn);
+        setErrorDelayMs(display.isYoutubeMismatch ? 4500 : 3000);
         setError(true);
         return;
       }
@@ -230,10 +247,21 @@ export const ContinueIntegration: FC<{
           response.status !== HttpStatusCode.Ok &&
           response.status !== HttpStatusCode.Created
         ) {
-          const errorData = await response.json().catch(() => ({}));
+          const errorData: OAuthConnectErrorPayload = await response
+            .json()
+            .catch(() => ({}));
+          setErrorTitle(null);
           setErrorMessage(
-            errorData.message || 'Failed to save channel configuration'
+            errorData.message ||
+              errorData.msg ||
+              'Failed to save channel configuration'
           );
+          setErrorReturnUrl(
+            sanitizeReturnTo(errorData.returnURL) ||
+              sanitizeReturnTo(twoStepState.returnURL) ||
+              null
+          );
+          setErrorDelayMs(3000);
           setError(true);
           return;
         }
@@ -351,7 +379,7 @@ export const ContinueIntegration: FC<{
       <div className="flex flex-1 items-center justify-center bg-cf-canvas p-[20px]">
         <div className="w-full max-w-[520px]">
           <ErrorState
-            title={t('could_not_add_provider', 'Could not add provider')}
+            title={errorTitle || t('could_not_add_provider', 'Could not add provider')}
             description={
               errorMessage ||
               t(
@@ -360,7 +388,9 @@ export const ContinueIntegration: FC<{
               )
             }
             action={
-              logged ? <Redirect url="/launches" delay={3000} /> : undefined
+              logged ? (
+                <Redirect url={errorReturnUrl || '/launches'} delay={errorDelayMs} />
+              ) : undefined
             }
           />
         </div>

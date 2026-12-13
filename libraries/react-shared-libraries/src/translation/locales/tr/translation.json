@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "Medya ayarları kaydedilemedi. Erişim izinlerini kontrol edip tekrar deneyin.",
   "media_settings_provider_support": "Reels ve YouTube kapak görsellerini; Reels ve TikTok video karesi seçimini destekler. Her platform yalnızca desteklediği ayarları uygular.",
   "comment": "Yorum",
-  "youtube_thumbnail_overrides_media": "YouTube’a özel bu küçük resim, medya ayarlarındaki kapak görselinin yerine kullanılır."
+  "youtube_thumbnail_overrides_media": "YouTube’a özel bu küçük resim, medya ayarlarındaki kapak görselinin yerine kullanılır.",
+  "youtube_brand_channel_mismatch": "Farklı bir YouTube kanalı seçildi, lütfen Google ekranında doğru marka kanalını seçin",
+  "youtube_brand_channel_mismatch_hint": "Yeniden bağlanın ve bağlı YouTube kanalının sahibi olan Google hesabını veya marka hesabını seçin."
 }

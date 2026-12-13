@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "Không thể lưu cài đặt nội dung đa phương tiện. Hãy kiểm tra quyền truy cập rồi thử lại.",
   "media_settings_provider_support": "Reels và YouTube hỗ trợ ảnh bìa; Reels và TikTok hỗ trợ chọn khung hình video. Mỗi nền tảng chỉ áp dụng các cài đặt mà nền tảng đó hỗ trợ.",
   "comment": "Bình luận",
-  "youtube_thumbnail_overrides_media": "Ảnh thu nhỏ dành riêng cho YouTube này thay thế ảnh bìa trong cài đặt nội dung đa phương tiện."
+  "youtube_thumbnail_overrides_media": "Ảnh thu nhỏ dành riêng cho YouTube này thay thế ảnh bìa trong cài đặt nội dung đa phương tiện.",
+  "youtube_brand_channel_mismatch": "Đã chọn một kênh YouTube khác, vui lòng chọn đúng kênh thương hiệu trên màn hình Google",
+  "youtube_brand_channel_mismatch_hint": "Hãy kết nối lại và chọn tài khoản Google hoặc tài khoản thương hiệu sở hữu kênh YouTube đã kết nối."
 }

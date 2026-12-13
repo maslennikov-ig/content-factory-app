@@ -202,9 +202,21 @@ export interface ResultsChannelStripItem {
   lastSyncedAt: string | null;
 }
 
+export interface ResultsFailedPostItem {
+  id: string;
+  group: string;
+  publishDate: string;
+  integrationId: string;
+  channelName: string;
+  platform: string;
+  excerpt: string;
+  reason: string;
+}
+
 export interface ResultsHealthSummary {
   requiresAttention: boolean;
   failedPostsCount: number;
+  failedPosts: ResultsFailedPostItem[];
   failureReasons: Array<{ reason: string; count: number }>;
   reconnectChannels: Array<{ id: string; name: string; platform: string }>;
   disabledChannels: Array<{ id: string; name: string; platform: string }>;

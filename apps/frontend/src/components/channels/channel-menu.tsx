@@ -9,10 +9,12 @@ export function ChannelMenu({
   row,
   reload,
   renderActions,
+  returnTo = '/channels',
 }: {
   row: ChannelRow;
   reload: () => void;
   renderActions?: (menu: ReactNode, actions: ChannelMenuActions) => ReactNode;
+  returnTo?: string;
 }) {
   const user = useUser();
   const { integrations } = useCalendar();
@@ -27,6 +29,7 @@ export function ChannelMenu({
       mutate={reload}
       onChange={reload}
       renderActions={renderActions}
+      returnTo={returnTo}
     />
   );
 }

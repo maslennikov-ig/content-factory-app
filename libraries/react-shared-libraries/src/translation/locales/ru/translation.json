@@ -2238,5 +2238,7 @@
   "validation_tiktok_photo_jpeg_webp_only": "Для фотопостов TikTok поддерживаются только изображения JPEG и WebP.",
   "media_settings_provider_support": "Reels и YouTube поддерживают обложки; Reels и TikTok — выбор кадра. Каждая площадка применяет доступные ей настройки.",
   "media_settings_save_failed": "Не удалось сохранить настройки медиа. Проверьте доступ и повторите попытку.",
-  "youtube_thumbnail_overrides_media": "Отдельная обложка YouTube заменяет обложку из настроек медиа."
+  "youtube_thumbnail_overrides_media": "Отдельная обложка YouTube заменяет обложку из настроек медиа.",
+  "youtube_brand_channel_mismatch": "Выбран другой YouTube-канал, выберите нужный бренд-канал на экране Google",
+  "youtube_brand_channel_mismatch_hint": "Повторите переподключение и выберите аккаунт Google или бренд-аккаунт, которому принадлежит подключённый YouTube-канал."
 }

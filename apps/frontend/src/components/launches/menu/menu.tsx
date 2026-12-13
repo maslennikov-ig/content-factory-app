@@ -51,6 +51,7 @@ import {
 } from '@contentfactory/react/choice/choice.menu';
 import { ControlButton } from '@contentfactory/react/choice/control.button';
 import { OPTION_ATTRIBUTE } from '@contentfactory/react/choice/roving';
+import { sanitizeReturnTo } from '@contentfactory/frontend/components/launches/oauth-return';
 
 /**
  * One line of the channel menu, as something a keyboard can reach.
@@ -106,6 +107,7 @@ export const Menu: FC<{
   id: string;
   mutate: () => void;
   onChange: (shouldReload: boolean) => void;
+  returnTo?: string;
 }> = (props) => {
   const {
     canEnable,
@@ -116,14 +118,21 @@ export const Menu: FC<{
     canChangeProfilePicture,
     canChangeNickName,
     refreshChannel: providedRefreshChannel,
+    returnTo,
   } = props;
   const t = useT();
 
   const fetch = useFetch();
   const router = useRouter();
+  const safeReturnTo = sanitizeReturnTo(returnTo);
   const refreshChannel = providedRefreshChannel ?? ((integration) => async () => {
     try {
-      const response = await fetch(`/integrations/social/${encodeURIComponent(integration.identifier)}?refresh=${encodeURIComponent(integration.internalId)}`);
+      const redirectParam = safeReturnTo
+        ? `&redirectUrl=${encodeURIComponent(safeReturnTo)}`
+        : '';
+      const response = await fetch(
+        `/integrations/social/${encodeURIComponent(integration.identifier)}?refresh=${encodeURIComponent(integration.internalId)}${redirectParam}`
+      );
       if (!response.ok) throw new Error('reconnect failed');
       const { url } = await response.json();
       window.location.href = url;
@@ -485,6 +494,7 @@ export const Menu: FC<{
           identifier={findIntegration.identifier}
           gotoUrl={(url: string) => router.push(url)}
           variables={findIntegration.customFields}
+          returnTo={safeReturnTo}
         />
       ),
     });

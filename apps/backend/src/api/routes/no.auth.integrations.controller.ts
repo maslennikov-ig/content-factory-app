@@ -168,6 +168,11 @@ export class NoAuthIntegrationsController {
       await ioRedis.del(`onboarding:${body.state}`);
     }
 
+    const returnURL = await ioRedis.get(`redirect:${body.state}`);
+    if (returnURL) {
+      await ioRedis.del(`redirect:${body.state}`);
+    }
+
     const {
       error,
       accessToken,
@@ -255,16 +260,25 @@ export class NoAuthIntegrationsController {
     });
 
     if (error) {
-      throw new NotEnoughScopes(error);
+      const isYoutubeBrandChannelMismatch =
+        integration === 'youtube' &&
+        Boolean(refresh) &&
+        error === 'Channel not found';
+      throw new NotEnoughScopes(
+        error,
+        returnURL || undefined,
+        isYoutubeBrandChannelMismatch ? 'youtube_channel_mismatch' : undefined
+      );
     }
 
     if (!id) {
-      throw new NotEnoughScopes('Invalid API key');
+      throw new NotEnoughScopes('Invalid API key', returnURL || undefined);
     }
 
     if (refresh && String(id) !== String(refresh)) {
       throw new NotEnoughScopes(
-        'Please refresh the channel that needs to be refreshed'
+        'Please refresh the channel that needs to be refreshed',
+        returnURL || undefined
       );
     }
 
@@ -285,7 +299,7 @@ export class NoAuthIntegrationsController {
         String(id)
       ))
     ) {
-      throw new HttpException('', 412);
+      throw new HttpException(returnURL ? { returnURL } : '', 412);
     }
 
     const connectionGeneration = integrationProvider.isChromeExtension
@@ -369,11 +383,6 @@ export class NoAuthIntegrationsController {
       } catch (err) {}
 
       await ioRedis.del(`webhookUrl:${body.state}`);
-    }
-
-    const returnURL = await ioRedis.get(`redirect:${body.state}`);
-    if (returnURL) {
-      await ioRedis.del(`redirect:${body.state}`);
     }
 
     const extensionToken = integrationProvider.isChromeExtension

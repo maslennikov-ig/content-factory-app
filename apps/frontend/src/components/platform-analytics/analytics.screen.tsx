@@ -20,6 +20,7 @@ import {
   type EvaluatedResultsPost,
   type EvaluatedResultsRelease,
   type ReleaseMergeSuggestion,
+  type ResultsFailedPostItem,
   type ResultsFormat,
   type ResultsInsightsModel,
   type ResultsOverviewResponse,
@@ -79,6 +80,10 @@ export const AnalyticsScreen = () => {
   const [creatingPieceId, setCreatingPieceId] = useState<string | null>(null);
   const [mergingRelease, setMergingRelease] = useState(false);
   const [unlinkingPost, setUnlinkingPost] = useState(false);
+  const [dismissingFailedPostId, setDismissingFailedPostId] = useState<
+    string | null
+  >(null);
+  const [dismissingAllFailed, setDismissingAllFailed] = useState(false);
 
   const postsQueryString = useMemo(() => {
     const params = new URLSearchParams();
@@ -375,6 +380,86 @@ export const AnalyticsScreen = () => {
     [copy.states.errorTitle, fetch, rawSelection, revalidateAll, toaster]
   );
 
+  const handleDismissFailedPost = useCallback(
+    async (post: ResultsFailedPostItem) => {
+      if (!canEdit) return;
+      setDismissingFailedPostId(post.id);
+      try {
+        const response = await fetch(
+          `/posts/${encodeURIComponent(post.group)}`,
+          { method: 'DELETE' }
+        );
+        if (!response.ok) {
+          toaster.show(copy.health.dismissFailedErrorToast, 'warning');
+          return;
+        }
+        await revalidateAll();
+        toaster.show(copy.health.dismissPostSuccessToast, 'success');
+      } catch {
+        toaster.show(copy.health.dismissFailedErrorToast, 'warning');
+      } finally {
+        setDismissingFailedPostId(null);
+      }
+    },
+    [
+      canEdit,
+      copy.health.dismissFailedErrorToast,
+      copy.health.dismissPostSuccessToast,
+      fetch,
+      revalidateAll,
+      toaster,
+    ]
+  );
+
+  const handleDismissAllFailedPosts = useCallback(async () => {
+    if (!canEdit) return;
+    const failed = overviewSwr.data?.health.failedPosts ?? [];
+    const groups = [...new Set(failed.map((item) => item.group).filter(Boolean))];
+    if (groups.length === 0) return;
+
+    setDismissingAllFailed(true);
+    let succeeded = 0;
+    let failedCount = 0;
+    try {
+      const chunkSize = 5;
+      for (let i = 0; i < groups.length; i += chunkSize) {
+        const slice = groups.slice(i, i + chunkSize);
+        const results = await Promise.allSettled(
+          slice.map(async (group) => {
+            const response = await fetch(`/posts/${encodeURIComponent(group)}`, {
+              method: 'DELETE',
+            });
+            if (!response.ok) {
+              throw new Error(`HTTP_${response.status}`);
+            }
+          })
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled') succeeded += 1;
+          else failedCount += 1;
+        }
+      }
+      await revalidateAll();
+      if (failedCount > 0) {
+        toaster.show(copy.health.dismissFailedErrorToast, 'warning');
+      } else {
+        toaster.show(copy.health.dismissAllSuccessToast(succeeded), 'success');
+      }
+    } catch {
+      toaster.show(copy.health.dismissFailedErrorToast, 'warning');
+    } finally {
+      setDismissingAllFailed(false);
+    }
+  }, [
+    canEdit,
+    copy.health.dismissAllSuccessToast,
+    copy.health.dismissFailedErrorToast,
+    fetch,
+    overviewSwr.data?.health.failedPosts,
+    revalidateAll,
+    toaster,
+  ]);
+
   const isRestricted =
     (overviewSwr.error as { status?: number } | undefined)?.status === 401 ||
     (overviewSwr.error as { status?: number } | undefined)?.status === 403;
@@ -428,6 +513,10 @@ export const AnalyticsScreen = () => {
       onMergePosts={canEdit ? handleMergePosts : undefined}
       unlinkingPost={unlinkingPost}
       onUnlinkPost={canEdit ? handleUnlinkPost : undefined}
+      dismissingFailedPostId={dismissingFailedPostId}
+      dismissingAllFailed={dismissingAllFailed}
+      onDismissFailedPost={canEdit ? handleDismissFailedPost : undefined}
+      onDismissAllFailedPosts={canEdit ? handleDismissAllFailedPosts : undefined}
       onRetry={() => {
         void revalidateAll();
       }}

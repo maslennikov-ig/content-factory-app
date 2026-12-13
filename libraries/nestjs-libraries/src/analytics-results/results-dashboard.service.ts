@@ -36,6 +36,7 @@ import {
   type ResultsBaselineStatus,
   type ResultsChannelStripItem,
   type ResultsDailyPoint,
+  type ResultsFailedPostItem,
   type ResultsFormat,
   type ResultsHealthSummary,
   type ResultsOverviewResponse,
@@ -168,6 +169,45 @@ function normalizeFailureReason(rawError: string | null | undefined): string {
     return 'network_timeout';
   }
   return text.length <= 96 ? text : `${text.slice(0, 95)}…`;
+}
+
+function extractFailedPostExcerpt(post: {
+  title?: string | null;
+  content?: string | null;
+  settings?: string | null;
+}): string {
+  const directTitle = typeof post.title === 'string' ? post.title.trim() : '';
+  if (directTitle) {
+    return directTitle.length <= 140
+      ? directTitle
+      : `${directTitle.slice(0, 139)}…`;
+  }
+  if (typeof post.settings === 'string' && post.settings.trim()) {
+    try {
+      const parsed = JSON.parse(post.settings);
+      const settingsTitle =
+        typeof parsed?.title === 'string' ? parsed.title.trim() : '';
+      if (settingsTitle) {
+        return settingsTitle.length <= 140
+          ? settingsTitle
+          : `${settingsTitle.slice(0, 139)}…`;
+      }
+    } catch {
+      // Ignore malformed settings JSON
+    }
+  }
+  const plain = String(post.content || '')
+    .replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain) return '';
+  return plain.length <= 140 ? plain : `${plain.slice(0, 139)}…`;
 }
 
 @Injectable()
@@ -539,10 +579,32 @@ export class ResultsDashboardService {
       ),
     ]);
 
+    const channelById = new Map<string, any>();
+    for (const c of channels) {
+      channelById.set(c.id, c);
+    }
+
     const reasonCounts = new Map<string, number>();
-    for (const fp of failedPosts) {
-      const key = normalizeFailureReason(fp.error);
-      reasonCounts.set(key, (reasonCounts.get(key) ?? 0) + 1);
+    const failedPostItems: ResultsFailedPostItem[] = [];
+    for (const fp of failedPosts as Array<any>) {
+      const reason = normalizeFailureReason(fp.error);
+      reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+      const integration =
+        fp.integration ??
+        (fp.integrationId ? channelById.get(fp.integrationId) : undefined);
+      failedPostItems.push({
+        id: fp.id,
+        group: fp.group || fp.id,
+        publishDate: fp.publishDate
+          ? new Date(fp.publishDate).toISOString()
+          : now.toISOString(),
+        integrationId: fp.integrationId || '',
+        channelName:
+          integration?.displayName || integration?.name || '',
+        platform: integration?.providerIdentifier || '',
+        excerpt: extractFailedPostExcerpt(fp),
+        reason,
+      });
     }
 
     const reconnectChannels = channels
@@ -566,6 +628,7 @@ export class ResultsDashboardService {
         reconnectChannels.length > 0 ||
         disabledChannels.length > 0,
       failedPostsCount: failedPosts.length,
+      failedPosts: failedPostItems,
       failureReasons: [...reasonCounts.entries()]
         .map(([reason, count]) => ({ reason, count }))
         .sort((a, b) => b.count - a.count)

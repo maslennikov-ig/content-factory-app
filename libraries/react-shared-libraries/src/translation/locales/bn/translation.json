@@ -2238,5 +2238,7 @@
   "media_settings_save_failed": "মিডিয়ার সেটিংস সংরক্ষণ করা যায়নি। প্রবেশাধিকার যাচাই করে আবার চেষ্টা করুন।",
   "media_settings_provider_support": "Reels ও YouTube কভার ছবি সমর্থন করে; Reels ও TikTok ভিডিওর ফ্রেম বেছে নেওয়া সমর্থন করে। প্রতিটি প্ল্যাটফর্ম কেবল তার সমর্থিত সেটিংস প্রয়োগ করে।",
   "comment": "মন্তব্য",
-  "youtube_thumbnail_overrides_media": "YouTube-এর জন্য নির্ধারিত এই থাম্বনেইলটি মিডিয়ার সেটিংসে থাকা কভার ছবির পরিবর্তে ব্যবহৃত হবে।"
+  "youtube_thumbnail_overrides_media": "YouTube-এর জন্য নির্ধারিত এই থাম্বনেইলটি মিডিয়ার সেটিংসে থাকা কভার ছবির পরিবর্তে ব্যবহৃত হবে।",
+  "youtube_brand_channel_mismatch": "ভিন্ন একটি YouTube চ্যানেল নির্বাচন করা হয়েছে, Google স্ক্রিনে সঠিক ব্র্যান্ড চ্যানেল নির্বাচন করুন",
+  "youtube_brand_channel_mismatch_hint": "আবার সংযোগ করুন এবং সংযুক্ত YouTube চ্যানেলের মালিক Google অ্যাকাউন্ট বা ব্র্যান্ড চ্যানেল নির্বাচন করুন।"
 }

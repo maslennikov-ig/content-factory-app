@@ -1019,7 +1019,24 @@ export class AnalyticsResultsRepository {
     organizationId: string,
     from: Date,
     to: Date
-  ): Promise<Array<{ id: string; error: string | null }>> {
+  ): Promise<
+    Array<{
+      id: string;
+      group: string;
+      publishDate: Date;
+      integrationId: string;
+      content: string;
+      title: string | null;
+      settings: string | null;
+      error: string | null;
+      integration: {
+        id: string;
+        name: string;
+        displayName: string | null;
+        providerIdentifier: string;
+      } | null;
+    }>
+  > {
     return this.db.post.findMany({
       where: {
         organizationId,
@@ -1028,7 +1045,25 @@ export class AnalyticsResultsRepository {
         state: 'ERROR',
         publishDate: { gte: from, lte: to },
       },
-      select: { id: true, error: true },
+      select: {
+        id: true,
+        group: true,
+        publishDate: true,
+        integrationId: true,
+        content: true,
+        title: true,
+        settings: true,
+        error: true,
+        integration: {
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+            providerIdentifier: true,
+          },
+        },
+      },
+      orderBy: { publishDate: 'desc' },
       take: 200,
     });
   }

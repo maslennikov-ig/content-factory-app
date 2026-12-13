@@ -174,9 +174,21 @@ export interface ResultsChannelStripItem {
   lastSyncedAt: string | null;
 }
 
+export interface ResultsFailedPostItem {
+  id: string;
+  group: string;
+  publishDate: string;
+  integrationId: string;
+  channelName: string;
+  platform: string;
+  excerpt: string;
+  reason: string;
+}
+
 export interface ResultsHealthSummary {
   requiresAttention: boolean;
   failedPostsCount: number;
+  failedPosts?: ResultsFailedPostItem[];
   failureReasons: Array<{ reason: string; count: number }>;
   reconnectChannels: Array<{ id: string; name: string; platform: string }>;
   disabledChannels: Array<{ id: string; name: string; platform: string }>;
@@ -404,4 +416,43 @@ export function formatPlatformDisplayName(
   const dict =
     locale === 'ru' ? PLATFORM_DISPLAY_NAMES_RU : PLATFORM_DISPLAY_NAMES_EN;
   return dict[key] ?? platform;
+}
+
+export function buildCalendarWeekHref(publishDateIso: string): string {
+  const dt = new Date(publishDateIso);
+  if (Number.isNaN(dt.getTime())) {
+    return '/launches';
+  }
+  const day = dt.getUTCDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const monday = new Date(
+    Date.UTC(
+      dt.getUTCFullYear(),
+      dt.getUTCMonth(),
+      dt.getUTCDate() + diffToMonday
+    )
+  );
+  const sunday = new Date(
+    Date.UTC(
+      monday.getUTCFullYear(),
+      monday.getUTCMonth(),
+      monday.getUTCDate() + 6
+    )
+  );
+  const fmt = (d: Date) => d.toISOString().slice(0, 10);
+  return `/launches?display=week&startDate=${fmt(monday)}&endDate=${fmt(sunday)}`;
+}
+
+export function formatFailedPostDateTime(
+  iso: string,
+  locale: 'ru' | 'en' = 'ru'
+): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso.slice(0, 16);
+  return new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(dt);
 }
