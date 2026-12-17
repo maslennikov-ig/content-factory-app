@@ -653,8 +653,10 @@ class Assistant {
   });
 
   /** A whole OAuth connection by hand, with a JSON token request. */
-  const connectByHand = async (name) => {
-    const registered = await (await post('/oauth/mcp/register', { client_name: name, redirect_uris: [REDIRECT] })).json();
+  const connectByHand = async (name, { clientId } = {}) => {
+    const registered = clientId
+      ? { client_id: clientId }
+      : await (await post('/oauth/mcp/register', { client_name: name, redirect_uris: [REDIRECT] })).json();
     const verifier = 'e2e-verifier-'.padEnd(64, 'x');
     const challenge = require('node:crypto').createHash('sha256').update(verifier).digest('base64url');
     const authorizationUrl = new URL('http://frontend.test/oauth/authorize');
@@ -745,17 +747,229 @@ class Assistant {
     return statuses;
   });
 
-  await step('throttle', async () => {
-    const first = await connectByHand('Throttle A');
-    const second = await connectByHand('Throttle B');
-    const statuses = [];
-    for (let index = 0; index < 61; index += 1) {
-      statuses.push((await rpc(first, 'ping')).status);
+  await step('concurrentStartup', async () => {
+    const postMcp = (accessToken, payload) =>
+      post('/mcp', payload, {
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-06-18',
+        authorization: `Bearer ${accessToken}`,
+      });
+
+    const burstClient = await (
+      await post('/oauth/mcp/register', { client_name: 'Codex Shared', redirect_uris: [REDIRECT] })
+    ).json();
+    const burstToken = await connectByHand('Codex Burst', { clientId: burstClient.client_id });
+    const protocolSteps = [
+      'initialize',
+      'notifications/initialized',
+      'tools/list',
+      'resources/list',
+      'resources/templates/list',
+      'prompts/list',
+    ];
+    const byMethod = {};
+    const count = (method, status) => {
+      if (!byMethod[method]) byMethod[method] = { total: 0, ok200: 0, ok202: 0, rate429: 0, other: 0 };
+      byMethod[method].total += 1;
+      if (status === 200) byMethod[method].ok200 += 1;
+      else if (status === 202) byMethod[method].ok202 += 1;
+      else if (status === 429) byMethod[method].rate429 += 1;
+      else byMethod[method].other += 1;
+    };
+
+    let initializedCount = 0;
+    let channelsListSucceeded = 0;
+    await Promise.all(
+      Array.from({ length: 23 }, async (_, idx) => {
+        let ready = true;
+        for (let stepIdx = 0; stepIdx < protocolSteps.length; stepIdx += 1) {
+          const method = protocolSteps[stepIdx];
+          const isNotification = method.startsWith('notifications/');
+          const payload = isNotification
+            ? { jsonrpc: '2.0', method }
+            : method === 'initialize'
+              ? {
+                  jsonrpc: '2.0',
+                  id: `${idx}-${stepIdx}`,
+                  method,
+                  params: {
+                    protocolVersion: '2025-06-18',
+                    capabilities: {},
+                    clientInfo: { name: `codex-${idx}`, version: '1.0.0' },
+                  },
+                }
+              : { jsonrpc: '2.0', id: `${idx}-${stepIdx}`, method, params: {} };
+          const res = await postMcp(burstToken, payload);
+          count(method, res.status);
+          if (res.status !== 200 && res.status !== 202) {
+            ready = false;
+            break;
+          }
+        }
+        if (ready) {
+          initializedCount += 1;
+          const callRes = await postMcp(burstToken, {
+            jsonrpc: '2.0',
+            id: `${idx}-call`,
+            method: 'tools/call',
+            params: { name: 'channels_list', arguments: {} },
+          });
+          count('tools/call', callRes.status);
+          if (callRes.status === 200) {
+            const body = await callRes.json();
+            const parsed = JSON.parse(body.result.content[0].text);
+            if (parsed.ok && parsed.capability === 'channels.list') channelsListSucceeded += 1;
+          }
+        }
+      })
+    );
+
+    // Fresh grant: 23 parallel startups (including GET /mcp SSE probe -> 405, as real SDK does) must leave all 60 tools/call slots intact.
+    const cleanToken = await connectByHand('Protocol Zero Tool Drain', { clientId: burstClient.client_id });
+    const startupStatuses = [];
+    const getProbeStatuses = [];
+    await Promise.all(
+      Array.from({ length: 23 }, async (_, idx) => {
+        const initRes = await postMcp(cleanToken, {
+          jsonrpc: '2.0',
+          id: `clean-${idx}-init`,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: `codex-clean-${idx}`, version: '1.0.0' },
+          },
+        });
+        startupStatuses.push(initRes.status);
+        const notifRes = await postMcp(cleanToken, {
+          jsonrpc: '2.0',
+          method: 'notifications/initialized',
+        });
+        startupStatuses.push(notifRes.status);
+        const getProbeRes = await fetch(`${base}/mcp`, {
+          method: 'GET',
+          headers: {
+            accept: 'text/event-stream',
+            authorization: `Bearer ${cleanToken}`,
+          },
+        });
+        getProbeStatuses.push(getProbeRes.status);
+        const listRes = await postMcp(cleanToken, {
+          jsonrpc: '2.0',
+          id: `clean-${idx}-list`,
+          method: 'tools/list',
+          params: {},
+        });
+        startupStatuses.push(listRes.status);
+      })
+    );
+
+    const toolStatusesAfterStartup = [];
+    let tool61thBody = null;
+    let tool61thRetryAfter = null;
+    for (let i = 0; i < 61; i += 1) {
+      const res = await postMcp(cleanToken, {
+        jsonrpc: '2.0',
+        id: `tool-${i}`,
+        method: 'tools/call',
+        params: { name: 'channels_list', arguments: {} },
+      });
+      toolStatusesAfterStartup.push(res.status);
+      if (i === 60) {
+        tool61thRetryAfter = res.headers.get('retry-after');
+        tool61thBody = await res.json();
+      }
     }
+
     return {
-      firstSixty: [...new Set(statuses.slice(0, 60))],
-      sixtyFirst: statuses[60],
-      otherToken: (await rpc(second, 'ping')).status,
+      byMethod,
+      initializedCount,
+      channelsListSucceeded,
+      startupStatuses: [...new Set(startupStatuses)].sort(),
+      getProbeStatuses,
+      firstSixtyToolsAfterStartup: [...new Set(toolStatusesAfterStartup.slice(0, 60))],
+      sixtyFirstToolAfterStartup: toolStatusesAfterStartup[60],
+      sixtyFirstToolBody: tool61thBody,
+      sixtyFirstToolRetryAfter: Number(tool61thRetryAfter),
+    };
+  });
+
+  await step('throttle', async () => {
+    const throttleClient = await (
+      await post('/oauth/mcp/register', { client_name: 'Throttle Shared', redirect_uris: [REDIRECT] })
+    ).json();
+    const first = await connectByHand('Throttle A', { clientId: throttleClient.client_id });
+    const second = await connectByHand('Throttle B', { clientId: throttleClient.client_id });
+    const third = await connectByHand('Throttle C', { clientId: throttleClient.client_id });
+    const postMcp = (accessToken, payload) =>
+      post('/mcp', payload, {
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-06-18',
+        authorization: `Bearer ${accessToken}`,
+      });
+
+    const toolStatuses = [];
+    let toolBlockedBody = null;
+    let toolBlockedRetryAfter = null;
+    for (let index = 0; index < 61; index += 1) {
+      const res = await rpc(first, 'tools/call', { name: 'channels_list', arguments: {} });
+      toolStatuses.push(res.status);
+      if (index === 60) {
+        toolBlockedRetryAfter = Number(res.headers.get('retry-after'));
+        toolBlockedBody = await res.json();
+      }
+    }
+
+    const protocolWhileToolsBlocked = {
+      toolsList: (await rpc(first, 'tools/list')).status,
+      ping: (await rpc(first, 'ping')).status,
+    };
+    const fallbackWhileToolsBlocked = {
+      unknownMethod: (await rpc(first, 'custom/unknown_probe')).status,
+      emptyBody: (await postMcp(first, {})).status,
+      batch: (
+        await postMcp(first, [
+          { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+          { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'channels_list', arguments: {} } },
+        ])
+      ).status,
+    };
+
+    const protocolStatuses = [];
+    let protocolBlockedBody = null;
+    let protocolBlockedRetryAfter = null;
+    for (let index = 0; index < 301; index += 1) {
+      const res = await rpc(third, 'ping');
+      protocolStatuses.push(res.status);
+      if (index === 300) {
+        protocolBlockedRetryAfter = Number(res.headers.get('retry-after'));
+        protocolBlockedBody = await res.json();
+      }
+    }
+    const toolWhileProtocolBlocked = (
+      await rpc(third, 'tools/call', { name: 'channels_list', arguments: {} })
+    ).status;
+
+    return {
+      firstSixtyTools: [...new Set(toolStatuses.slice(0, 60))],
+      sixtyFirstTool: toolStatuses[60],
+      toolBlockedBody,
+      toolBlockedRetryAfter,
+      protocolWhileToolsBlocked,
+      fallbackWhileToolsBlocked,
+      otherTokenTool: (await rpc(second, 'tools/call', { name: 'channels_list', arguments: {} })).status,
+      firstThreeHundredProtocol: [...new Set(protocolStatuses.slice(0, 300))],
+      threeHundredFirstProtocol: protocolStatuses[300],
+      protocolBlockedBody,
+      protocolBlockedRetryAfter,
+      toolWhileProtocolBlocked,
+      otherTokenProtocol: (
+        await rpc(second, 'initialize', {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'other', version: '1.0.0' },
+        })
+      ).status,
     };
   });
 
@@ -811,8 +1025,33 @@ class Assistant {
 
   await step('refusalThrottle', async () => {
     const statuses = [];
-    for (let index = 0; index < 125; index += 1) statuses.push((await rpc(null, 'ping')).status);
-    return { statuses: [...new Set(statuses)].sort() };
+    let firstChallenge = null;
+    let first429Body = null;
+    let first429RetryAfter = null;
+    for (let index = 0; index < 65; index += 1) {
+      const res = await post(
+        '/mcp',
+        { jsonrpc: '2.0', id: 1, method: index % 2 === 0 ? 'initialize' : 'ping', params: {} },
+        {
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-06-18',
+          'x-forwarded-for': '203.0.113.77',
+        }
+      );
+      statuses.push(res.status);
+      if (index === 0) firstChallenge = res.headers.get('www-authenticate');
+      if (res.status === 429 && first429Body === null) {
+        first429RetryAfter = Number(res.headers.get('retry-after'));
+        first429Body = await res.json();
+      }
+    }
+    return {
+      statuses: [...new Set(statuses)].sort(),
+      first429Index: statuses.indexOf(429),
+      hasChallengeOn401: Boolean(firstChallenge && firstChallenge.startsWith('Bearer ')),
+      first429Body,
+      first429RetryAfter,
+    };
   });
 
   await client?.close().catch(() => undefined);

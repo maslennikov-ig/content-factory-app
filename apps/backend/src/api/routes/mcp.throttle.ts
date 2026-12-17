@@ -7,25 +7,126 @@ import {
 import { createTransientClientTracker } from '@contentfactory/nestjs-libraries/throttler/transient-client-tracker';
 
 /**
- * A ceiling on `/mcp` per connection (`content-factory-next-kcxz.26`,
- * premortem X2): one bucket per workspace, person and OAuth grant — the
+ * Ceilings on `/mcp` per connection (`content-factory-next-kcxz.26`,
+ * premortem X2): bucketed per workspace, person and OAuth grant — the
  * pattern of `AgentChatThrottleGuard`, with the token's grant added so two
  * assistants of one person do not starve each other.
  *
- * Stateless Streamable HTTP spends a request per JSON-RPC message (initialize,
- * list, each call), so the ceiling is looser than the chat's: sixty a minute.
- * Paid calls are bounded by the allowance as well; this stops a loop.
- * A refused request (no or a bad token) is counted too, per client address
- * (review W5-26 F4). One person with several connections gets sixty per
- * connection, by design (F8): the allowance bounds what they cost.
+ * Stateless Streamable HTTP sends one POST per JSON-RPC message. Protocol
+ * handshake, read-only catalog discovery (`initialize`,
+ * `notifications/initialized`, `tools/list`, etc.) and authenticated
+ * Streamable HTTP `GET`/`DELETE` probes (answered 405 before touching tools)
+ * have zero AI/DB-write cost and run in bursts when many chats open
+ * concurrently, so they use a separate finite bucket (`MCP_PROTOCOL_THROTTLE`:
+ * 300/min). Tool executions (`tools/call`), resource reads,
+ * unknown/malformed/batch payloads and other non-POST requests stay in the
+ * strict bucket (`MCP_TOOL_THROTTLE`: 60/min), keeping paid-call loop
+ * protection intact without letting protocol bursts starve tools or tool
+ * loops block discovery.
+ *
+ * A refused or unauthenticated request (no or a bad token) stays in its own
+ * per-address bucket (`MCP_UNAUTH_THROTTLE`: 60/min, review W5-26 F4).
  */
-export const MCP_THROTTLE = { limit: 60, ttl: 60_000 } as const;
+export const MCP_TOOL_THROTTLE = { limit: 60, ttl: 60_000 } as const;
+/** Backwards-compatible alias for the strict execution / fallback MCP bucket. */
+export const MCP_THROTTLE = MCP_TOOL_THROTTLE;
+/**
+ * Finite ceiling for stateless Streamable HTTP lifecycle and read-only
+ * catalog discovery per workspace, person and OAuth grant.
+ *
+ * Sized for concurrent multi-chat startups (e.g. 23–50 sessions × 3–6
+ * protocol messages = 69–300 requests/min) with zero AI/DB-write cost,
+ * while still stopping runaway reconnect loops.
+ */
+export const MCP_PROTOCOL_THROTTLE = { limit: 300, ttl: 60_000 } as const;
+export const MCP_UNAUTH_THROTTLE = { limit: 60, ttl: 60_000 } as const;
 
-export const mcpTracker = (req: Record<string, any>) => {
+export type McpThrottleCategory = 'protocol' | 'tools' | 'unauth';
+
+const MCP_PROTOCOL_REQUEST_METHODS = new Set<string>([
+  'initialize',
+  'ping',
+  'tools/list',
+  'resources/list',
+  'resources/templates/list',
+  'prompts/list',
+]);
+
+const MCP_PROTOCOL_NOTIFICATION_METHODS = new Set<string>([
+  'notifications/initialized',
+  'notifications/cancelled',
+  'notifications/roots/list_changed',
+]);
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isValidJsonRpcId = (value: unknown): boolean =>
+  typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value));
+
+/**
+ * Classifies a parsed JSON-RPC body strictly against explicit protocol
+ * lifecycle/catalog allowlists. Batches, malformed envelopes, unknown methods,
+ * `tools/call`, and `resources/read` / `prompts/get` always return `false` so
+ * they stay bounded by `MCP_TOOL_THROTTLE`.
+ */
+export const isMcpProtocolMessage = (body: unknown): boolean => {
+  if (!isPlainObject(body)) return false;
+  if (body.jsonrpc !== '2.0') return false;
+  if (!Object.prototype.hasOwnProperty.call(body, 'method')) return false;
+  const method = body.method;
+  if (typeof method !== 'string') return false;
+  if (
+    Object.prototype.hasOwnProperty.call(body, 'params') &&
+    body.params !== undefined &&
+    !isPlainObject(body.params)
+  ) {
+    return false;
+  }
+  const hasId = Object.prototype.hasOwnProperty.call(body, 'id') && body.id !== undefined;
+  if (MCP_PROTOCOL_REQUEST_METHODS.has(method)) {
+    return hasId && isValidJsonRpcId(body.id);
+  }
+  if (MCP_PROTOCOL_NOTIFICATION_METHODS.has(method)) {
+    return !hasId;
+  }
+  return false;
+};
+
+export const mcpThrottleCategory = (req: Record<string, any>): McpThrottleCategory => {
   const identity = req.mcpIdentity;
-  return identity?.organizationId && identity?.userId && req.mcpGrantId
-    ? `mcp:${identity.organizationId}:${identity.userId}:${req.mcpGrantId}`
-    : `mcp:${createTransientClientTracker(req)}`;
+  if (req.mcpRefusal || !identity?.organizationId || !identity?.userId || !req.mcpGrantId) {
+    return 'unauth';
+  }
+  if (req.method === 'GET' || req.method === 'DELETE') {
+    return 'protocol';
+  }
+  if (req.method === 'POST' && isMcpProtocolMessage(req.body)) {
+    return 'protocol';
+  }
+  return 'tools';
+};
+
+export const mcpThrottleForCategory = (category: McpThrottleCategory) => {
+  if (category === 'protocol') return MCP_PROTOCOL_THROTTLE;
+  if (category === 'unauth') return MCP_UNAUTH_THROTTLE;
+  return MCP_TOOL_THROTTLE;
+};
+
+export const mcpTracker = (req: Record<string, any>): string => {
+  const category = mcpThrottleCategory(req);
+  if (category === 'unauth') {
+    return `mcp:unauth:${createTransientClientTracker(req)}`;
+  }
+  const identity = req.mcpIdentity;
+  return `mcp:${category}:${identity.organizationId}:${identity.userId}:${req.mcpGrantId}`;
+};
+
+const resolveRetryAfterSeconds = (detail: ThrottlerLimitDetail): number => {
+  if (Number.isFinite(detail?.timeToBlockExpire) && detail.timeToBlockExpire > 0) {
+    return Math.max(1, Math.ceil(detail.timeToBlockExpire));
+  }
+  return Math.max(1, Math.ceil((detail?.ttl ?? MCP_TOOL_THROTTLE.ttl) / 1000));
 };
 
 @Injectable()
@@ -37,21 +138,32 @@ export class McpThrottleGuard extends ThrottlerGuard {
   }
 
   protected override async handleRequest(request: ThrottlerRequest): Promise<boolean> {
+    const req = request.context.switchToHttp().getRequest<Record<string, any>>();
+    const throttle = mcpThrottleForCategory(mcpThrottleCategory(req));
     return super.handleRequest({
       ...request,
-      limit: MCP_THROTTLE.limit,
-      ttl: MCP_THROTTLE.ttl,
-      blockDuration: MCP_THROTTLE.ttl,
+      limit: throttle.limit,
+      ttl: throttle.ttl,
+      blockDuration: throttle.ttl,
     });
   }
 
   protected override async throwThrottlingException(
     context: ExecutionContext,
-    _detail: ThrottlerLimitDetail
+    detail: ThrottlerLimitDetail
   ): Promise<void> {
-    const request = context.switchToHttp().getRequest();
+    const http = context.switchToHttp();
+    const request = http.getRequest<Record<string, any>>();
+    const response = http.getResponse<Record<string, any>>();
+    const category = mcpThrottleCategory(request);
+    const retryAfterSeconds = resolveRetryAfterSeconds(detail);
+    if (typeof response?.header === 'function') {
+      response.header('Retry-After', String(retryAfterSeconds));
+    } else if (typeof response?.setHeader === 'function') {
+      response.setHeader('Retry-After', String(retryAfterSeconds));
+    }
     this.logger.warn(
-      `MCP throttle exhausted in organization ${request?.mcpIdentity?.organizationId ?? 'unknown'}`
+      `MCP throttle rejected category=${category} result=rate_limited retryAfterSec=${retryAfterSeconds} organization=${request?.mcpIdentity?.organizationId ?? 'unknown'}`
     );
     throw new HttpException(
       { code: 'mcp_rate_limited', message: 'Too many MCP requests; wait a minute.' },

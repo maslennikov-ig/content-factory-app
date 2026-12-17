@@ -321,8 +321,59 @@ describe('what is gone and what holds', () => {
     });
   });
 
-  test('throttled per token: the 61st request in a minute is 429, another token still passes', () => {
-    expect(noError('throttle')).toEqual({ firstSixty: [200], sixtyFirst: 429, otherToken: 200 });
+  test('23 concurrent Codex startups complete discovery and read channels_list without 429 or draining tool quota', () => {
+    const run = noError('concurrentStartup');
+    expect(run.initializedCount).toBe(23);
+    expect(run.channelsListSucceeded).toBe(23);
+    expect(run.byMethod).toEqual({
+      initialize: { total: 23, ok200: 23, ok202: 0, rate429: 0, other: 0 },
+      'notifications/initialized': { total: 23, ok200: 0, ok202: 23, rate429: 0, other: 0 },
+      'tools/list': { total: 23, ok200: 23, ok202: 0, rate429: 0, other: 0 },
+      'resources/list': { total: 23, ok200: 23, ok202: 0, rate429: 0, other: 0 },
+      'resources/templates/list': { total: 23, ok200: 23, ok202: 0, rate429: 0, other: 0 },
+      'prompts/list': { total: 23, ok200: 23, ok202: 0, rate429: 0, other: 0 },
+      'tools/call': { total: 23, ok200: 23, ok202: 0, rate429: 0, other: 0 },
+    });
+    expect(run.startupStatuses).toEqual([200, 202]);
+    expect(run.getProbeStatuses).toHaveLength(23);
+    expect([...new Set(run.getProbeStatuses)]).toEqual([405]);
+    expect(run.firstSixtyToolsAfterStartup).toEqual([200]);
+    expect(run.sixtyFirstToolAfterStartup).toBe(429);
+    expect(run.sixtyFirstToolBody).toEqual({
+      code: 'mcp_rate_limited',
+      message: 'Too many MCP requests; wait a minute.',
+    });
+    expect(run.sixtyFirstToolRetryAfter).toBeGreaterThanOrEqual(1);
+    expect(run.sixtyFirstToolRetryAfter).toBeLessThanOrEqual(60);
+  });
+
+  test('throttled per grant with independent tool (60/min) and protocol (300/min) buckets', () => {
+    const run = noError('throttle');
+    expect(run.firstSixtyTools).toEqual([200]);
+    expect(run.sixtyFirstTool).toBe(429);
+    expect(run.toolBlockedBody).toEqual({
+      code: 'mcp_rate_limited',
+      message: 'Too many MCP requests; wait a minute.',
+    });
+    expect(run.toolBlockedRetryAfter).toBeGreaterThanOrEqual(1);
+    expect(run.toolBlockedRetryAfter).toBeLessThanOrEqual(60);
+    expect(run.protocolWhileToolsBlocked).toEqual({ toolsList: 200, ping: 200 });
+    expect(run.fallbackWhileToolsBlocked).toEqual({
+      unknownMethod: 429,
+      emptyBody: 429,
+      batch: 429,
+    });
+    expect(run.otherTokenTool).toBe(200);
+    expect(run.firstThreeHundredProtocol).toEqual([200]);
+    expect(run.threeHundredFirstProtocol).toBe(429);
+    expect(run.protocolBlockedBody).toEqual({
+      code: 'mcp_rate_limited',
+      message: 'Too many MCP requests; wait a minute.',
+    });
+    expect(run.protocolBlockedRetryAfter).toBeGreaterThanOrEqual(1);
+    expect(run.protocolBlockedRetryAfter).toBeLessThanOrEqual(60);
+    expect(run.toolWhileProtocolBlocked).toBe(200);
+    expect(run.otherTokenProtocol).toBe(200);
   });
 
   test('a refused consent request is shown with its host, never followed by the page (review W5-26 F2)', () => {
@@ -355,7 +406,16 @@ describe('what is gone and what holds', () => {
   });
 
   test('refused requests are throttled too, per address (review W5-26 F4)', () => {
-    expect(noError('refusalThrottle').statuses).toEqual([401, 429]);
+    const run = noError('refusalThrottle');
+    expect(run.statuses).toEqual([401, 429]);
+    expect(run.first429Index).toBe(60);
+    expect(run.hasChallengeOn401).toBe(true);
+    expect(run.first429Body).toEqual({
+      code: 'mcp_rate_limited',
+      message: 'Too many MCP requests; wait a minute.',
+    });
+    expect(run.first429RetryAfter).toBeGreaterThanOrEqual(1);
+    expect(run.first429RetryAfter).toBeLessThanOrEqual(60);
   });
 
   test('dark unless MCP_ENABLED: /mcp, discovery and registration are 404', () => {

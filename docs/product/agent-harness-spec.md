@@ -370,10 +370,18 @@ Version facts: `evidence/mcp-w5-docs-2026-09-28.md`. Connecting: `docs/operation
 - **Accounting (X2).** Everything a `/mcp` request does runs as the OAuth person (`runAsActingUser`), so a
   paid call's own admission is written under them; `countPaid: false` and no per-turn cap (MCP has no
   turn); no `agent` admission (no model runs on our side). Each `tools/call` logs the tool, workspace,
-  person and role — never the arguments. Throttle: 60 requests a minute per workspace + person + grant
-  (`McpThrottleGuard`), refused requests per client address; registration 10 an hour and tokens 120 a
-  minute per client address. **By design (review W5-26 F8):** the bucket is per grant, so a person with N
-  connections gets N×60 a minute; the allowance bounds what paid calls cost.
+  person and role — never the arguments. Throttle (`McpThrottleGuard`): per workspace + person + grant,
+  two independent 60-second buckets — 300/min for explicit protocol lifecycle, read-only catalog
+  discovery (`initialize`, `notifications/initialized`, `notifications/cancelled`,
+  `notifications/roots/list_changed`, `ping`, `tools/list`, `resources/list`,
+  `resources/templates/list`, `prompts/list`) and authenticated `GET`/`DELETE` Streamable HTTP probes
+  (answered `405` before touching tools), and 60/min for `tools/call`, resource reads, prompts/get,
+  unknown/malformed/batch payloads and other non-POST requests; unauthenticated/refused requests are counted
+  separately at 60/min per client address. Exceeding any bucket answers `429` (`mcp_rate_limited`) with
+  remaining-block `Retry-After` in seconds. OAuth doors stay separate per client address or person:
+  registration 10 an hour, tokens 120 a minute, consent decisions 20 a minute. **By design (review W5-26 F8):**
+  the bucket is per grant, so a person with N connections gets N×60 tool calls a minute; the allowance
+  bounds what paid calls cost.
 - **Authorization server** — an extension of the product's OAuth, not `server-legacy`; the third-party
   app flow (`/oauth/authorize`, `/oauth/token`, `OAuthApp`) is unchanged:
   - discovery: `/.well-known/oauth-protected-resource` (and `/mcp`; RFC 9728) and
