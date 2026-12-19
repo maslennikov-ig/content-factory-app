@@ -105,6 +105,7 @@ describe('Telegram update routing', () => {
         discussionChatId: '-10030',
         discussionMessageId: '10',
         parentDiscussionMessageId: '9',
+        text: 'Nested comment',
       },
     ]);
   });

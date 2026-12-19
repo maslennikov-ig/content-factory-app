@@ -2415,7 +2415,7 @@
   "audience_comments_insights_period": "Последние 30 дней, до 100 недавних веток комментариев.",
   "audience_comments_insights_problems": "Повторяющиеся проблемы",
   "audience_comments_insights_questions": "Частые вопросы",
-  "audience_comments_insights_readonly": "Вносить изменения могут редакторы и администраторы рабочей области.",
+  "audience_comments_insights_readonly": "Вносить изменения могут редакторы и администраторы пространства.",
   "audience_comments_insights_ready": "По результатам проверки можно рассмотреть расширение автоматизации.",
   "audience_comments_insights_requests": "Запросы инструкций",
   "audience_comments_insights_revert_confirm": "Отменить это правило?",

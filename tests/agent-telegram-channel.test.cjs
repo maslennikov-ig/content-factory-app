@@ -383,6 +383,7 @@ describe('Two-way Telegram assistant channel (content-factory-next-bxeb.5)', () 
       expect.objectContaining({
         allowed_updates: [
           'message',
+          'edited_message',
           'channel_post',
           'message_reaction_count',
           'callback_query',

@@ -489,6 +489,9 @@ describe('kcxz.49: scheduling and moving over MCP ask in the conversation', () =
       ['post.publish_ready', 'ask'],
       ['video.heygen_voice_intake', 'ask'],
       ['video.heygen_voice_select', 'ask'],
+      ['comments.send', 'ask'],
+      ['comments.settings_update', 'ask'],
+      ['comments.automation_resume', 'ask'],
       ['plan.schedule', 'request'],
       ['plan.move', 'request'],
     ]);

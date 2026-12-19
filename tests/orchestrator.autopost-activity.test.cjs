@@ -57,6 +57,8 @@ describe('orchestrator autopost activity registration', () => {
     class IntegrationsActivity {}
     class AnalyticsActivityV1 {}
     class PostMetricsSyncActivityV1 {}
+    class AudienceCommentsActivityV1 {}
+    class AudienceCommentsModule {}
     class AnalyticsResultsModule {}
     class NewsletterActivityV1 {}
     class ContentLeadCheckActivity {}
@@ -137,6 +139,10 @@ describe('orchestrator autopost activity registration', () => {
       './activities/post.metrics.sync.activity.v1': {
         PostMetricsSyncActivityV1,
       },
+      './activities/audience-comments.activity.v1': { AudienceCommentsActivityV1 },
+      '@contentfactory/nestjs-libraries/audience-comments/audience-comments.module': {
+        AudienceCommentsModule,
+      },
       '@contentfactory/nestjs-libraries/analytics-results/analytics-results.module': {
         AnalyticsResultsModule,
       },
@@ -149,6 +155,8 @@ describe('orchestrator autopost activity registration', () => {
     });
 
     expect(registeredActivities).toContain(AutopostActivity);
+    expect(registeredActivities).toContain(AudienceCommentsActivityV1);
+    expect(moduleMetadata.imports).toContain(AudienceCommentsModule);
     expect(registeredActivities).toContain(AutopostDraftV2Activity);
     expect(registeredActivities).toContain(PostActivityV108);
     expect(registeredActivities).toContain(PostActivityV109);

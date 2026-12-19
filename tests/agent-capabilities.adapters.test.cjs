@@ -22,6 +22,14 @@ const {
 } = require('./helpers/agent-capabilities.cjs');
 
 const registry = loadRegistry();
+const commentTools = [
+  'comments_list', 'comments_get', 'comments_thread', 'comments_sync',
+  'comments_draft', 'comments_edit', 'comments_approve', 'comments_send',
+  'comments_skip', 'comments_escalate', 'comments_mark_read', 'comments_history',
+  'comments_settings', 'comments_settings_update', 'comments_insights',
+  'comments_leads', 'comments_ideas', 'comments_automation_pause',
+  'comments_automation_resume', 'comments_capabilities',
+];
 const catalogue = registry.CAPABILITY_CATALOGUE;
 const find = (id) => catalogue.find((capability) => capability.id === id);
 const HEYGEN_TOOLS = [
@@ -301,6 +309,7 @@ describe('native Mastra tools', () => {
       'voice_pronunciation_set',
       'voice_narrate_post',
       'voice_narrate_reel',
+      ...commentTools,
       'workspace_snapshot',
       'channels_list',
       'piece_list',
@@ -899,6 +908,7 @@ describe('MCP tools from the same registry', () => {
       'voice_pronunciation_set',
       'voice_narrate_post',
       'voice_narrate_reel',
+      ...commentTools,
       'workspace_snapshot',
       'channels_list',
       'piece_list',
@@ -1006,6 +1016,8 @@ describe('MCP tools from the same registry', () => {
       'post_publication_status',
       ...VIDEO_READ_TOOLS.filter(name => !['video_personal_assets', 'video_avatar_consent_status', 'video_personal_readiness'].includes(name)),
       'voice_status',
+      'comments_list', 'comments_get', 'comments_thread', 'comments_history',
+      'comments_settings', 'comments_insights', 'comments_leads', 'comments_capabilities',
       'workspace_snapshot',
       'channels_list',
       'piece_list',

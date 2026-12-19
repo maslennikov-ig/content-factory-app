@@ -728,6 +728,7 @@ describe('persistent Telegram update consumer', () => {
       timeout: 20,
       allowed_updates: [
         'message',
+        'edited_message',
         'channel_post',
         'message_reaction_count',
         'business_connection',

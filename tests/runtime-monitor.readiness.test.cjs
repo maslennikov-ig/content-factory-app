@@ -681,6 +681,8 @@ describe('actual Nest wiring and public routes', () => {
         './routes/video-heygen-controls.controller.v2': { VideoHeygenControlsControllerV2: class VideoHeygenControlsControllerV2 {} },
         './routes/video-heygen-style-voice.controller.v1': { VideoHeygenStyleVoiceControllerV1: class VideoHeygenStyleVoiceControllerV1 {} },
         './routes/elevenlabs.controller': { ElevenLabsController: class ElevenLabsController {} },
+        './routes/audience-comments.controller': { AudienceCommentsController: class AudienceCommentsController {} },
+        './routes/audience-comments-webhook.controller': { AudienceCommentsWebhookController: class AudienceCommentsWebhookController {} },
       },
       {
         sources,
@@ -737,6 +739,12 @@ describe('actual Nest wiring and public routes', () => {
       }),
     });
     expect(protectedRoutes).not.toContain(monitor);
+    const inbox = controllers.find((c) => c.name === 'AudienceCommentsController');
+    const webhook = controllers.find((c) => c.name === 'AudienceCommentsWebhookController');
+    expect(inbox).toBeDefined();
+    expect(webhook).toBeDefined();
+    expect(protectedRoutes).toContain(inbox);
+    expect(protectedRoutes).not.toContain(webhook);
     expect(h.forbidden).not.toHaveBeenCalled();
   });
 
