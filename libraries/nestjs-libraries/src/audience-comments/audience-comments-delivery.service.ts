@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { AudienceCommentsRepository } from './audience-comments.repository';
+import { AudienceCommentsAccess } from './audience-comments-access';
 import { AudienceCommentsPolicyService } from './audience-comments-policy.service';
 import { AudienceCommentsLearningService } from './audience-comments-learning.service';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
@@ -36,6 +37,7 @@ export class AudienceCommentsDeliveryService {
     private readonly policy: AudienceCommentsPolicyService,
     private readonly learning: AudienceCommentsLearningService,
     private readonly registry: CommentProviderRegistry,
+    private readonly access: AudienceCommentsAccess,
     @Optional()
     private readonly customAdapterResolver?: (
       provider: string
@@ -51,14 +53,7 @@ export class AudienceCommentsDeliveryService {
   private async loadIntegrationAuth(
     organizationId: string,
     integrationId: string
-  ): Promise<
-    CommentAdapterAuthContext & {
-      disabled: boolean;
-      refreshNeeded: boolean;
-      canReply: boolean;
-      canAutomate: boolean;
-    }
-  > {
+  ): Promise<CommentAdapterAuthContext & { canAutomate: boolean }> {
     const integration = await this.prisma.integration.findFirst({
       where: { id: integrationId, organizationId },
     });
@@ -68,21 +63,25 @@ export class AudienceCommentsDeliveryService {
       );
     }
     const caps = this.registry.resolveChannelCapabilities(integration);
+    if (!caps.connected || !caps.matrix.supportsReply || integration.deletedAt) {
+      throw new ConflictException('Проверьте подключение канала и доступ к ответам.');
+    }
+    const accessToken = await this.access.tokenFor(integration);
+    if (!accessToken) {
+      throw new ConflictException('Не удалось продлить доступ к каналу. Проверьте подключение.');
+    }
     return {
       organizationId,
       integrationId: integration.id,
-      canReply: caps.connected && caps.matrix.supportsReply,
       canAutomate: caps.availableModes.AUTOMATIC.available,
       platform: integration.providerIdentifier,
       internalId: integration.internalId,
-      accessToken: integration.token,
+      accessToken,
       refreshToken: integration.refreshToken,
       profile: integration.profile,
       name: integration.name,
       customInstanceDetails: integration.customInstanceDetails,
       additionalSettings: integration.additionalSettings,
-      disabled: Boolean(integration.disabled || integration.deletedAt),
-      refreshNeeded: Boolean(integration.refreshNeeded),
     };
   }
 
@@ -652,18 +651,10 @@ export class AudienceCommentsDeliveryService {
       organizationId,
       thread.integrationId
     );
-    if (!auth.canReply || (via === 'AUTO_WORKER' && !auth.canAutomate)) {
+    if (via === 'AUTO_WORKER' && !auth.canAutomate) {
       throw new ConflictException(
         'Площадка не поддерживает выбранный режим ответа.'
       );
-    }
-    if (auth.disabled) {
-      throw new ConflictException(
-        'Канал отключён. Переподключите его перед отправкой.'
-      );
-    }
-    if (auth.refreshNeeded) {
-      throw new ConflictException('Токен канала истёк. Обновите авторизацию.');
     }
 
     const adapter = this.adapterFor(auth.platform);

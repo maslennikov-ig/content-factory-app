@@ -236,7 +236,7 @@ function createMemoryEnv() {
   return { prisma, threads, drafts, deliveries, leads, audits, feedback, trackedPosts, integrations };
 }
 
-function buildServices(prisma, adapterMap) {
+function buildServices(prisma, adapterMap, refresh = jest.fn()) {
   const types = loadTypeScriptModule(`${ROOT}/audience-comments.types.ts`);
   const sec = loadTypeScriptModule(`${ROOT}/audience-comments-security.ts`);
   const matrix = loadTypeScriptModule(`${ROOT}/providers/comment-provider.matrix.ts`);
@@ -309,8 +309,10 @@ function buildServices(prisma, adapterMap) {
   const learning = new AudienceCommentsLearningService(repo, prisma);
   const insights = new AudienceCommentsInsightsService(repo, prisma);
   const resolver = (p) => adapterMap[p];
-  const delivery = new AudienceCommentsDeliveryService(prisma, repo, policy, learning, registry, resolver);
-  const sync = new AudienceCommentsSyncService(prisma, repo, policy, context, ai, delivery, registry, resolver);
+  const { AudienceCommentsAccess } = loadTypeScriptModule(`${ROOT}/audience-comments-access.ts`);
+  const access = new AudienceCommentsAccess({ refresh });
+  const delivery = new AudienceCommentsDeliveryService(prisma, repo, policy, learning, registry, access, resolver);
+  const sync = new AudienceCommentsSyncService(prisma, repo, policy, context, ai, delivery, registry, access, resolver);
   return { repo, registry, policy, context, ai, learning, insights, delivery, sync, pTypes, sec };
 }
 
@@ -509,6 +511,64 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     const idea = await svc.insights.convertThreadsToIdea('org-a', 'user-1', { threadIds: [thread1.id], title: 'Разбор сравнения моделей' });
     expect(idea.title).toBe('Разбор сравнения моделей');
     expect(env.leads).toHaveLength(1);
+  });
+
+  test('concurrent renewal is shared only within one channel and workspace', async () => {
+    const { AudienceCommentsAccess } = loadTypeScriptModule(`${ROOT}/audience-comments-access.ts`);
+    const refresh = jest.fn(async channel => ({ accessToken: channel.organizationId }));
+    const access = new AudienceCommentsAccess({ refresh });
+    const channel = { ...createMemoryEnv().integrations.get('ch-yt'), tokenExpiration: new Date(0), refreshToken: 'offline' };
+    expect(await Promise.all([access.tokenFor(channel), access.tokenFor(channel),
+      access.tokenFor({ ...channel, organizationId: 'org-b' })])).toEqual(['org-a', 'org-a', 'org-b']);
+    expect(await access.tokenFor({ ...channel, disabled: true })).toBeNull();
+    expect(await access.tokenFor({ ...channel, refreshNeeded: true })).toBeNull();
+    expect(await access.tokenFor({ ...channel, providerIdentifier: 'telegram' })).toBe(channel.token);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  test('renews expired channel access silently before reading and before reserving a reply', async () => {
+    const env = createMemoryEnv();
+    const channel = env.integrations.get('ch-yt');
+    Object.assign(channel, { tokenExpiration: new Date(0), refreshToken: 'offline' });
+    const refresh = jest.fn().mockResolvedValueOnce({ accessToken: 'read' })
+      .mockResolvedValueOnce({ accessToken: 'reply' });
+    const listComments = jest.fn(async () => ({ comments: [{
+      externalCommentId: 'message', externalThreadId: 'message', bodyText: 'Когда урок?',
+      publishedAt: new Date('2026-03-04T00:02:00Z'), remoteState: 'VISIBLE', isChannelOwner: false,
+    }], hasMore: false }));
+    const replyToComment = jest.fn(async () => ({ externalReplyId: 'reply-id' }));
+    const svc = buildServices(env.prisma, { youtube: { listComments, replyToComment } }, refresh);
+    const options = { posts: [{ externalPostId: 'video' }] };
+    await svc.sync.syncChannel('org-b', 'ch-yt', options);
+    await svc.sync.syncChannel('org-a', 'ch-tt', options);
+    expect(refresh).not.toHaveBeenCalled();
+    await expect(svc.sync.syncChannel('org-a', 'ch-yt', options)).resolves.toMatchObject({ ok: true, ingestedCount: 1 });
+    expect(refresh).toHaveBeenCalledWith(channel, '', { silent: true });
+    expect(listComments.mock.calls[0][0].accessToken).toBe('read');
+    const threadId = [...env.threads.values()].find(t => t.integrationId === 'ch-yt').id;
+    await svc.delivery.sendManualReply('org-a', 'user-1', 'WEB_UI', { threadId, text: 'Завтра!' });
+    expect(replyToComment.mock.calls[0][0].accessToken).toBe('reply');
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  test('failed renewal does not expose credentials, call the provider or reserve delivery', async () => {
+    const env = createMemoryEnv();
+    Object.assign(env.integrations.get('ch-yt'), { tokenExpiration: new Date(0), refreshToken: 'offline' });
+    const refresh = jest.fn().mockRejectedValue(new Error('sensitive-fixture'));
+    const listComments = jest.fn(), replyToComment = jest.fn();
+    const svc = buildServices(env.prisma, { youtube: { listComments, replyToComment } }, refresh);
+    const result = await svc.sync.syncChannel('org-a', 'ch-yt', { posts: [{ externalPostId: 'video' }] });
+    expect(result).toMatchObject({ ok: false, errorCode: 'token_expired' });
+    expect(JSON.stringify(result)).not.toContain('sensitive-fixture');
+    const { threadId } = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', { externalPostId: 'video' }, {
+      externalThreadId: 'm', externalCommentId: 'm', bodyText: 'Когда?', publishedAt: new Date(0), remoteState: 'VISIBLE',
+    }, { isHistoricalBackfill: false });
+    await expect(svc.delivery.sendManualReply('org-a', 'user-1', 'WEB_UI', { threadId, text: 'Завтра!' }))
+      .rejects.toMatchObject({ status: 409 });
+    expect(listComments).not.toHaveBeenCalled();
+    expect(replyToComment).not.toHaveBeenCalled();
+    expect(env.deliveries.size).toBe(0);
   });
 
   test('regrouping Bluesky replies retires old drafts and preserves the owner reply', async () => {

@@ -1,4 +1,6 @@
 import { Global, Module } from '@nestjs/common';
+import { RefreshIntegrationService } from '@contentfactory/nestjs-libraries/integrations/refresh.integration.service';
+import { AudienceCommentsAccess } from './audience-comments-access';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
 import { AudienceCommentsPolicyService } from './audience-comments-policy.service';
@@ -13,6 +15,11 @@ import { AudienceCommentsTelegramService } from './telegram/audience-comments-te
 @Global()
 @Module({
   providers: [
+    {
+      provide: AudienceCommentsAccess,
+      inject: [RefreshIntegrationService],
+      useFactory: (sessions: RefreshIntegrationService) => new AudienceCommentsAccess(sessions),
+    },
     AudienceCommentsRepository,
     CommentProviderRegistry,
     AudienceCommentsPolicyService,

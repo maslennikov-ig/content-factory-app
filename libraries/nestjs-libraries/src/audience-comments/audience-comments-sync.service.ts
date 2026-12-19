@@ -1,6 +1,7 @@
 import { HttpException, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { AudienceCommentsRepository } from './audience-comments.repository';
+import { AudienceCommentsAccess } from './audience-comments-access';
 import {
   AudienceCommentsPolicyService,
   computeAutoReplyDelayDate,
@@ -81,6 +82,7 @@ export class AudienceCommentsSyncService {
     private readonly ai: AudienceCommentsAiService,
     private readonly delivery: AudienceCommentsDeliveryService,
     private readonly registry: CommentProviderRegistry,
+    private readonly access: AudienceCommentsAccess,
     @Optional()
     private readonly customAdapterResolver?: (
       provider: string
@@ -304,6 +306,16 @@ export class AudienceCommentsSyncService {
     const syncCursor = () => ({ version: 1, posts: Object.fromEntries(continuations) });
 
     try {
+      if (posts.length) {
+        const token = await this.access.tokenFor(integration);
+        if (!token) {
+          throw new CommentProviderError(
+            'token_expired', integration.providerIdentifier,
+            'Не удалось продлить доступ к каналу. Проверьте подключение.'
+          );
+        }
+        auth.accessToken = token;
+      }
       for (const post of posts) {
         const previous = continuations.get(post.externalPostId);
         const postHistorical = isHistorical || previous?.historical === true;
