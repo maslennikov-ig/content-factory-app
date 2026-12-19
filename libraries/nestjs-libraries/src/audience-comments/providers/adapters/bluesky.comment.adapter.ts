@@ -32,6 +32,7 @@ export class BlueskyCommentAdapter implements CommentProviderAdapter {
     rootUri: string,
     rootCid: string,
     parentUri: string | null,
+    topLevelThreadUri: string | null,
     out: RemoteCommentItem[]
   ) {
     for (const reply of node?.replies ?? []) {
@@ -41,11 +42,12 @@ export class BlueskyCommentAdapter implements CommentProviderAdapter {
       const cid = String(post.cid ?? '');
       const authorDid = String(post?.author?.did ?? '');
       const record = post?.record ?? {};
+      const threadUri = topLevelThreadUri ?? uri;
       const handle = post?.author?.handle ?? null;
       const rkey = uri.split('/').pop();
       out.push({
         externalCommentId: uri,
-        externalThreadId: parentUri ? rootUri : uri,
+        externalThreadId: threadUri,
         parentExternalCommentId: parentUri ?? rootUri,
         authorExternalId: authorDid,
         authorHandle: handle,
@@ -61,7 +63,7 @@ export class BlueskyCommentAdapter implements CommentProviderAdapter {
         editedAt: null,
         rawMetadata: { cid, rootUri, rootCid },
       });
-      this.flattenReplies(reply, ownerDid, rootUri, rootCid, uri, out);
+      this.flattenReplies(reply, ownerDid, rootUri, rootCid, uri, threadUri, out);
     }
   }
 
@@ -81,7 +83,7 @@ export class BlueskyCommentAdapter implements CommentProviderAdapter {
     const rootUri = String(thread?.post?.uri ?? post.externalPostId);
     const rootCid = String(thread?.post?.cid ?? '');
     const comments: RemoteCommentItem[] = [];
-    this.flattenReplies(thread, auth.internalId, rootUri, rootCid, null, comments);
+    this.flattenReplies(thread, auth.internalId, rootUri, rootCid, null, null, comments);
     return { comments, hasMore: false };
   }
 

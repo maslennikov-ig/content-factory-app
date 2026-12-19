@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { HttpException, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import {
@@ -37,6 +37,38 @@ export interface SyncChannelOptions {
     threadId: string;
     draftId: string;
   }) => Promise<void>;
+}
+
+const MAX_COMMENT_PAGES_PER_POST = 10;
+
+type PostSyncContinuation = {
+  cursor: string | null;
+  historical: boolean;
+  touchedThreadIds: string[];
+};
+
+function readPostSyncContinuations(value: unknown): Map<string, PostSyncContinuation> {
+  const saved = value as { version?: unknown; posts?: unknown } | null;
+  const continuations = new Map<string, PostSyncContinuation>();
+  if (saved?.version !== 1 || !saved.posts || typeof saved.posts !== 'object') {
+    return continuations;
+  }
+  for (const [postId, entry] of Object.entries(saved.posts)) {
+    const state = entry as Partial<PostSyncContinuation> | null;
+    if (
+      state &&
+      (typeof state.cursor === 'string' || state.cursor === null) &&
+      typeof state.historical === 'boolean' &&
+      Array.isArray(state.touchedThreadIds)
+    ) {
+      continuations.set(postId, {
+        cursor: state.cursor,
+        historical: state.historical,
+        touchedThreadIds: state.touchedThreadIds.filter((id) => typeof id === 'string'),
+      });
+    }
+  }
+  return continuations;
 }
 
 @Injectable()
@@ -261,62 +293,131 @@ export class AudienceCommentsSyncService {
     let invalidatedDraftsCount = 0;
     let generatedDraftsCount = 0;
     let externallyAnsweredCount = 0;
-    const touchedThreadIds = new Set<string>();
+    let skippedPostsCount = 0;
+    let incompletePostsCount = 0;
+    const processedThreadIds = new Set<string>();
+    const continuations = readPostSyncContinuations(existingSync?.syncCursorJson);
+    const selectedPostIds = new Set(posts.map((post) => post.externalPostId));
+    for (const postId of continuations.keys()) {
+      if (!selectedPostIds.has(postId)) continuations.delete(postId);
+    }
+    const syncCursor = () => ({ version: 1, posts: Object.fromEntries(continuations) });
 
     try {
       for (const post of posts) {
-        const res = await adapter.listComments(auth, post, { limit: 50 });
-        for (const item of res.comments) {
-          const outcome = await this.ingestRemoteComment(
-            organizationId,
-            integration.id,
-            integration.providerIdentifier,
-            post,
-            item,
-            { isHistoricalBackfill: isHistorical }
-          );
-          ingestedCount += 1;
-          invalidatedDraftsCount += outcome.invalidatedDrafts;
-          if (outcome.externallyAnswered) externallyAnsweredCount += 1;
-          if (outcome.needsProcessing) {
-            touchedThreadIds.add(outcome.threadId);
-          }
-        }
-      }
+        const previous = continuations.get(post.externalPostId);
+        const postHistorical = isHistorical || previous?.historical === true;
+        const postThreadIds = new Set(previous?.touchedThreadIds ?? []);
+        let cursor = previous?.cursor ?? null;
+        const seenCursors = new Set(cursor ? [cursor] : []);
+        let complete = false;
+        const rememberProgress = () => continuations.set(post.externalPostId, {
+          cursor,
+          historical: postHistorical,
+          touchedThreadIds: [...postThreadIds],
+        });
 
-      // Run classification/drafting only for fresh non-backfill threads.
-      for (const threadId of touchedThreadIds) {
-        const draftOutcome = await this.processIncomingThreadPolicy(
-          organizationId,
-          threadId,
-          options
-        );
-        if (draftOutcome?.draftCreated) generatedDraftsCount += 1;
+        try {
+          for (let page = 0; page < MAX_COMMENT_PAGES_PER_POST; page += 1) {
+            rememberProgress();
+            const res = await adapter.listComments(auth, post, {
+              limit: 50,
+              ...(cursor ? { cursor } : {}),
+            });
+            if (res.unavailableReason && res.unavailableReason !== 'supported') {
+              throw new CommentProviderError(
+                res.unavailableReason,
+                integration.providerIdentifier,
+                res.message ?? 'Чтение комментариев недоступно.'
+              );
+            }
+            for (const item of res.comments) {
+              const outcome = await this.ingestRemoteComment(
+                organizationId,
+                integration.id,
+                integration.providerIdentifier,
+                post,
+                item,
+                { isHistoricalBackfill: postHistorical }
+              );
+              ingestedCount += 1;
+              invalidatedDraftsCount += outcome.invalidatedDrafts;
+              if (outcome.externallyAnswered) externallyAnsweredCount += 1;
+              if (outcome.needsProcessing) postThreadIds.add(outcome.threadId);
+            }
+
+            if (!res.hasMore) {
+              complete = true;
+              break;
+            }
+            if (!res.nextCursor || seenCursors.has(res.nextCursor)) {
+              // An adapter that cannot advance has not completed this post.
+              // Start from the first page next time instead of a stuck cursor.
+              cursor = null;
+              break;
+            }
+            cursor = res.nextCursor;
+            seenCursors.add(cursor);
+          }
+        } catch (error) {
+          if (error instanceof CommentProviderError && error.options?.providerErrorCode === 'POST_UNAVAILABLE') {
+            skippedPostsCount += 1;
+            continuations.delete(post.externalPostId);
+            continue;
+          }
+          rememberProgress();
+          throw error;
+        }
+
+        if (complete) {
+          continuations.delete(post.externalPostId);
+          // Only complete post scans may trigger drafting. A failure on a
+          // later publication cannot strand the already collected fresh threads.
+          for (const threadId of postThreadIds) {
+            if (processedThreadIds.has(threadId)) continue;
+            processedThreadIds.add(threadId);
+            const draftOutcome = await this.processIncomingThreadPolicy(
+              organizationId,
+              threadId,
+              options
+            );
+            if (draftOutcome?.draftCreated) generatedDraftsCount += 1;
+          }
+        } else {
+          incompletePostsCount += 1;
+          rememberProgress();
+        }
       }
 
       await this.repo.upsertSyncState({
         organizationId,
         integrationId,
         platform: integration.providerIdentifier,
-        lastSyncSucceededAt: new Date(),
-        lastSyncStatus: 'OK',
-        lastErrorCode: null,
-        lastErrorMessage: null,
+        syncCursorJson: syncCursor(),
+        lastSyncStatus: incompletePostsCount || skippedPostsCount ? 'PARTIAL' : 'OK',
+        lastErrorCode: incompletePostsCount ? 'pagination_incomplete' : skippedPostsCount ? 'post_unavailable' : null,
+        lastErrorMessage: incompletePostsCount
+          ? 'Синхронизация части публикаций ещё не завершена.'
+          : skippedPostsCount ? 'Некоторые публикации недоступны на площадке.' : null,
         backoffUntil: null,
-        backfillCompletedAt: existingSync?.backfillCompletedAt ?? new Date(),
-        initialSyncCommentCutoffAt:
-          existingSync?.initialSyncCommentCutoffAt ?? new Date(),
+        ...(!incompletePostsCount ? {
+          lastSyncSucceededAt: new Date(),
+          backfillCompletedAt: existingSync?.backfillCompletedAt ?? new Date(),
+          initialSyncCommentCutoffAt: existingSync?.initialSyncCommentCutoffAt ?? new Date(),
+        } : {}),
         capabilitiesJson: capabilities as any,
       });
 
       return {
         integrationId,
         platform: integration.providerIdentifier,
-        ok: true,
+        ok: !incompletePostsCount,
         ingestedCount,
         invalidatedDraftsCount,
         externallyAnsweredCount,
         generatedDraftsCount,
+        skippedPostsCount,
+        incompletePostsCount,
         isHistoricalBackfill: isHistorical,
       };
     } catch (err) {
@@ -333,6 +434,7 @@ export class AudienceCommentsSyncService {
         organizationId,
         integrationId,
         platform: integration.providerIdentifier,
+        syncCursorJson: syncCursor(),
         lastSyncFailedAt: new Date(),
         lastSyncStatus: 'ERROR',
         lastErrorCode: providerErr?.code ?? 'temporary_failure',
@@ -874,27 +976,17 @@ export class AudienceCommentsSyncService {
     );
     const results = [];
     for (const draft of dueDrafts) {
-      const effective = await this.policy.resolveEffectivePolicy(
-        organizationId,
-        {
-          integrationId: draft.integrationId,
-          trackedPostId: draft.thread?.trackedPostId,
-        }
-      );
-      const beforeActivation =
-        effective.activatedAt &&
-        (draft.createdAt < effective.activatedAt ||
-          draft.thread?.latestCommentAt < effective.activatedAt);
-      if (
-        effective.paused ||
-        !effective.enabledForAutoReply ||
-        beforeActivation
-      ) {
-        // A superseded or paused schedule must never fire on a later resume.
-        await this.repo.updateDraft(
-          organizationId,
-          draft.id,
-          {
+      const expected = {
+        revision: draft.revision,
+        status: 'APPROVED',
+        approvedVia: draft.approvedVia,
+        scheduledSendAt: draft.scheduledSendAt,
+      };
+      const clearSchedule = () => this.repo.updateDraft(organizationId, draft.id, {
+        scheduledSendAt: null,
+      }, expected);
+      const review = () => draft.approvedVia === 'AUTO_WORKER'
+        ? this.repo.updateDraft(organizationId, draft.id, {
             status: 'PROPOSED',
             scheduledSendAt: null,
             approvedVia: null,
@@ -902,25 +994,48 @@ export class AudienceCommentsSyncService {
             approvedDigest: null,
             approvedAt: null,
             approvedByUserId: null,
-          },
-          { revision: draft.revision, status: 'APPROVED' }
-        );
-        results.push({
-          draftId: draft.id,
-          skipped: true,
-          reason: beforeActivation ? 'BEFORE_ACTIVATION' : 'PAUSED_OR_DISABLED',
-        });
-        continue;
-      }
-      if (!isWithinOperatingHours(effective.rules, now)) {
-        results.push({
-          draftId: draft.id,
-          skipped: true,
-          reason: 'OUTSIDE_OPERATING_HOURS',
-        });
-        continue;
-      }
+          }, expected)
+        : clearSchedule();
+      const defer = (delayMs: number) => this.repo.updateDraft(organizationId, draft.id, {
+        scheduledSendAt: new Date(now.getTime() + delayMs),
+      }, expected);
+      let dispatchAttempted = false;
+
       try {
+        const effective = await this.policy.resolveEffectivePolicy(
+          organizationId,
+          {
+            integrationId: draft.integrationId,
+            trackedPostId: draft.thread?.trackedPostId,
+          }
+        );
+        const beforeActivation = effective.activatedAt && (
+          draft.createdAt < effective.activatedAt ||
+          draft.thread?.latestCommentAt < effective.activatedAt
+        );
+        if (
+          effective.paused || effective.mode !== 'AUTOMATIC' ||
+          !effective.enabledForAutoReply || beforeActivation ||
+          draft.approvedVia !== 'AUTO_WORKER' ||
+          effective.rules.maxAutoRepliesPerHour === 0 ||
+          effective.rules.maxAutoRepliesPerDay === 0
+        ) {
+          // A superseded or paused schedule must never fire on a later resume.
+          await review();
+          results.push({
+            draftId: draft.id,
+            skipped: true,
+            reason: beforeActivation ? 'BEFORE_ACTIVATION' : 'PAUSED_OR_DISABLED',
+          });
+          continue;
+        }
+        if (!isWithinOperatingHours(effective.rules, now)) {
+          await defer(15 * 60_000);
+          results.push({ draftId: draft.id, skipped: true, reason: 'OUTSIDE_OPERATING_HOURS' });
+          continue;
+        }
+
+        dispatchAttempted = true;
         const res = await this.delivery.sendApprovedDraft(
           organizationId,
           null,
@@ -930,16 +1045,57 @@ export class AudienceCommentsSyncService {
             expectedDigest: draft.approvedDigest ?? undefined,
           }
         );
+        // A prior receipt (including an unresolved claim) owns this send.
+        // Remove any leftover schedule without rewriting its delivery state.
+        if (res.duplicatePrevented || res.delivery?.status !== 'SENT') {
+          await clearSchedule();
+        }
         results.push({
           draftId: draft.id,
           ok: res.delivery?.status === 'SENT',
           result: res,
         });
       } catch (err) {
+        const error = (err as Error)?.message ?? String(err);
+        let reason = 'TRANSIENT_FAILURE';
+        try {
+          const receipt = dispatchAttempted
+            ? await this.repo.findDeliveryByDraftAction(organizationId, draft.id, 'REPLY')
+            : null;
+          if (receipt || (err instanceof CommentProviderError && err.options?.uncertain)) {
+            await clearSchedule();
+            reason = 'DELIVERY_ALREADY_CLAIMED';
+          } else {
+            const response = err instanceof HttpException ? err.getResponse() : null;
+            const status = err instanceof HttpException ? err.getStatus() : null;
+            const code = typeof response === 'object' && response && 'code' in response
+              ? response.code
+              : null;
+            if (code === 'AUTO_REPLY_HOURLY_LIMIT' || code === 'AUTO_REPLY_DAILY_LIMIT') {
+              await defer(code === 'AUTO_REPLY_HOURLY_LIMIT' ? 3600_000 : 24 * 3600_000);
+              reason = code;
+            } else if (err instanceof CommentProviderError && err.code === 'rate_limited') {
+              await defer((err.options?.retryAfterSeconds ?? 120) * 1000);
+              reason = 'RATE_LIMITED';
+            } else if ((status !== null && [400, 401, 403, 404, 409, 422].includes(status)) ||
+                (err instanceof CommentProviderError && err.options?.retryable === false)) {
+              await review();
+              reason = 'MANUAL_REVIEW_REQUIRED';
+            } else {
+              await defer(15 * 60_000);
+            }
+          }
+        } catch {
+          // The claim could not be verified. Do not schedule another automated
+          // attempt until its state is known, and continue the other drafts.
+          try { await clearSchedule(); } catch { /* The delivery gate will recheck any surviving claim. */ }
+          reason = 'DELIVERY_STATE_UNKNOWN';
+        }
         results.push({
           draftId: draft.id,
           ok: false,
-          error: (err as Error)?.message ?? String(err),
+          reason,
+          error,
         });
       }
     }

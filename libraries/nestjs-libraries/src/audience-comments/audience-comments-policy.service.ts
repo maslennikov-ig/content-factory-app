@@ -4,12 +4,53 @@ import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
 import {
+  DEFAULT_COMMENT_POLICY_RULES,
   mergePolicyRules,
   type CommentEffectivePolicy,
   type CommentOperatingMode,
   type CommentPolicyRules,
   type CommentPolicyScopeType,
 } from './audience-comments.types';
+
+function mergeExplicitRules(
+  existing: Partial<CommentPolicyRules> | null,
+  patch: Partial<CommentPolicyRules> | null
+): Partial<CommentPolicyRules> {
+  // Persist only the rules owned by this scope. Effective rules (including
+  // defaults and parent layers) are calculated on read, so saving a mode
+  // cannot freeze today's parent limits or notification settings.
+  const result = { ...existing };
+  for (const key of Object.keys(DEFAULT_COMMENT_POLICY_RULES) as Array<keyof CommentPolicyRules>) {
+    const value = patch?.[key];
+    if (value === undefined) continue;
+    const defaultValue = DEFAULT_COMMENT_POLICY_RULES[key];
+    if (key === 'operatingHours' || key === 'telegramNotifications' || key === 'learning') {
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const previous = { ...result[key] } as Record<string, unknown>;
+        const incoming = value as Record<string, unknown>;
+        const merged = { ...previous, ...incoming };
+        // Preserve the same array validation as mergePolicyRules. In
+        // particular a malformed allowlist must not erase a scoped restriction.
+        const arrayFields = key === 'telegramNotifications'
+          ? ['allowedTelegramUserIds']
+          : key === 'learning'
+            ? ['enabledRuleIds', 'stylePreferences', 'confirmedFactCorrections']
+            : [];
+        for (const field of arrayFields) {
+          if (field in incoming && !Array.isArray(incoming[field])) {
+            if (field in previous) merged[field] = previous[field];
+            else delete merged[field];
+          }
+        }
+        Object.assign(result, { [key]: merged });
+      }
+    } else if (Array.isArray(defaultValue) ? Array.isArray(value)
+      : typeof value === (key === 'toneInstructions' ? 'string' : typeof defaultValue)) {
+      Object.assign(result, { [key]: value });
+    }
+  }
+  return result;
+}
 
 export function buildPolicyScopeKey(
   scopeType: CommentPolicyScopeType,
@@ -193,8 +234,14 @@ export class AudienceCommentsPolicyService {
       organizationId,
       scopeKey
     );
+    const parent =
+      !input.mode && !existing && input.scopeType !== 'WORKSPACE_DEFAULT'
+        ? await this.resolveEffectivePolicy(organizationId, {
+            integrationId: input.scopeType === 'PUBLICATION' ? input.integrationId : undefined,
+          })
+        : null;
     const nextMode: CommentOperatingMode =
-      input.mode ?? ((existing?.mode as CommentOperatingMode) || 'MANUAL');
+      input.mode ?? (existing?.mode as CommentOperatingMode | undefined) ?? parent?.mode ?? 'MANUAL';
 
     if (input.scopeType === 'PUBLICATION') {
       const post =
@@ -243,7 +290,7 @@ export class AudienceCommentsPolicyService {
       }
     }
 
-    const mergedRules = mergePolicyRules(
+    const mergedRules = mergeExplicitRules(
       (existing?.rulesJson as Partial<CommentPolicyRules>) ?? null,
       input.rules ?? null
     );

@@ -124,7 +124,7 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
     auth: CommentAdapterAuthContext,
     post: RemotePostRef,
     externalThreadId: string
-  ): Promise<RemoteCommentItem[]> {
+  ): Promise<ListCommentsResult> {
     const url = new URL(
       `${this.host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(externalThreadId)}/replies`
     );
@@ -135,7 +135,7 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
     url.searchParams.set('access_token', auth.accessToken);
 
     const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString());
-    return (data?.data ?? []).map((reply: any) =>
+    const comments = (Array.isArray(data?.data) ? data.data : []).map((reply: any) =>
       this.mapComment(
         reply,
         externalThreadId,
@@ -145,6 +145,11 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
         externalThreadId
       )
     );
+    return {
+      comments,
+      nextCursor: data?.paging?.next ? data?.paging?.cursors?.after ?? null : null,
+      hasMore: !Array.isArray(data?.data) || Boolean(data?.paging?.next),
+    };
   }
 
   async replyToComment(

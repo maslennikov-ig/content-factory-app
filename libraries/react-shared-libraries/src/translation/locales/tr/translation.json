@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "Bağlantı kesildi",
   "audience_comments_settings_token_expired": "Kanalı yeniden bağla",
   "audience_comments_settings_rate_limited": "API istek sınırı",
+  "audience_comments_settings_post_unavailable": "Bazı gönderilere ulaşılamıyor",
+  "audience_comments_settings_sync_incomplete": "Tüm yorumlar yüklenmedi",
   "audience_comments_settings_sync_error": "Senkronizasyon başarısız",
   "audience_comments_settings_restricted_auto": "Otomatik yanıtlar kısıtlı",
   "audience_comments_settings_not_applicable": "Uygulanamaz",

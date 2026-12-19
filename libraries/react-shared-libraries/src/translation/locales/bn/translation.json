@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "সংযোগ বিচ্ছিন্ন",
   "audience_comments_settings_token_expired": "চ্যানেল আবার সংযুক্ত করুন",
   "audience_comments_settings_rate_limited": "API অনুরোধের সীমা",
+  "audience_comments_settings_post_unavailable": "কিছু পোস্ট পাওয়া যাচ্ছে না",
+  "audience_comments_settings_sync_incomplete": "সব মন্তব্য লোড হয়নি",
   "audience_comments_settings_sync_error": "সিঙ্ক ব্যর্থ",
   "audience_comments_settings_restricted_auto": "স্বয়ংক্রিয় উত্তর সীমিত",
   "audience_comments_settings_not_applicable": "প্রযোজ্য নয়",

@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "Отключён",
   "audience_comments_settings_token_expired": "Переподключите канал",
   "audience_comments_settings_rate_limited": "Лимит запросов API",
+  "audience_comments_settings_post_unavailable": "Часть публикаций недоступна",
+  "audience_comments_settings_sync_incomplete": "Загрузились не все комментарии",
   "audience_comments_settings_sync_error": "Ошибка синхронизации",
   "audience_comments_settings_restricted_auto": "Автоответы ограничены",
   "audience_comments_settings_not_applicable": "Неприменимо",

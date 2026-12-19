@@ -64,6 +64,13 @@ describe('Audience inbox', () => {
       'unanswered=true'
     );
   });
+  test('clearing a deep link survives reload without leaking search text to the URL', () => {
+    const url = new URL('https://example.test/comments?integrationId=c&externalPostId=p&campaignId=a&trackedPostId=t&thread=m&lang=ru#top');
+    expect(model.inboxLocation(url, {})).toBe('/comments?lang=ru#top');
+    expect(model.inboxLocation(url, { integrationId: 'new & one', search: 'private' }))
+      .toBe('/comments?integrationId=new+%26+one&lang=ru#top');
+    expect(url.searchParams.get('thread')).toBe('m');
+  });
   test('requires an available channel and no outstanding delivery', () => {
     expect(model.replyState(base, channel)).toBe('reply');
     expect(model.replyState(base)).toBe('unavailable');

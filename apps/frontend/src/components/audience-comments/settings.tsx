@@ -524,6 +524,11 @@ export function CommentsSettings({
       });
       if (!result.ok) throw new Error('Comments settings update failed');
       const body = await result.json();
+      // The per-channel summary below shows why this sync was partial.
+      if (
+        command.path === '/audience-comments/sync' &&
+        (body.incompletePostsCount > 0 || body.skippedPostsCount > 0)
+      ) return;
       if (body.ok === false) throw new Error('Comments sync failed');
       setSaved(true);
     } catch {
@@ -834,9 +839,20 @@ export function CommentsSettings({
           const readiness = channel.paused
             ? t('audience_comments_settings_paused', 'Automation paused')
             : words.readiness[cap.readiness];
+          const health = channel.syncHealth;
           const sync =
-            words.sync[channel.syncHealth.status as keyof typeof words.sync] ||
-            t('audience_comments_settings_unknown', 'Unknown status');
+            health.status === 'PARTIAL'
+              ? health.lastErrorCode === 'post_unavailable'
+                ? t(
+                    'audience_comments_settings_post_unavailable',
+                    'Some posts are unavailable'
+                  )
+                : t(
+                    'audience_comments_settings_sync_incomplete',
+                    'Not all comments have loaded'
+                  )
+              : words.sync[health.status as keyof typeof words.sync] ||
+                t('audience_comments_settings_unknown', 'Unknown status');
           const summary = Array.from(
             new Set([words.modes[channel.mode], readiness, sync])
           );

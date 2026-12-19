@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "غير متصل",
   "audience_comments_settings_token_expired": "أعد توصيل القناة",
   "audience_comments_settings_rate_limited": "حد طلبات API",
+  "audience_comments_settings_post_unavailable": "بعض المنشورات غير متاحة",
+  "audience_comments_settings_sync_incomplete": "لم يتم تحميل جميع التعليقات",
   "audience_comments_settings_sync_error": "فشلت المزامنة",
   "audience_comments_settings_restricted_auto": "الردود التلقائية مقيدة",
   "audience_comments_settings_not_applicable": "لا ينطبق",

@@ -1,11 +1,16 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { TelegramUpdatesService } from '@contentfactory/nestjs-libraries/integrations/telegram.updates.service';
 import { AudienceCommentsRepository } from '../audience-comments.repository';
 import { AudienceCommentsPolicyService } from '../audience-comments-policy.service';
 import { AudienceCommentsDeliveryService } from '../audience-comments-delivery.service';
 import { AudienceCommentsSyncService } from '../audience-comments-sync.service';
-import { COMMENT_CATEGORY_LABELS_RU, type CommentCategory } from '../audience-comments.types';
+import {
+  COMMENT_CATEGORY_LABELS_RU,
+  type CommentCategory,
+  type CommentPolicyRules,
+} from '../audience-comments.types';
 
 export interface TelegramBotSenderPort {
   sendMessage(
@@ -362,7 +367,7 @@ export class AudienceCommentsTelegramService {
         !['AI_SEMI_AUTO', 'AI_AUTO'].includes(draft.source))) {
       return { sent: false, reason: 'AUTOMATION_DISABLED' };
     }
-    if (tgCfg.mode === 'OFF' || tgCfg.mode === 'DIGEST') {
+    if (tgCfg.mode !== 'IMMEDIATE' && tgCfg.mode !== 'PRIORITY_ONLY') {
       return { sent: false, reason: `MODE_${tgCfg.mode}` };
     }
     if (
@@ -377,29 +382,9 @@ export class AudienceCommentsTelegramService {
       return { sent: false, reason: 'QUIET_HOURS' };
     }
 
-    // Comment content may only leave the workspace for its configured, bound
-    // private Telegram chat. An allowlisted single bound admin is the
-    // legacy fallback when no explicit destination was configured.
-    let chatId = tgCfg.chatId?.trim() || '';
-    if (!chatId && tgCfg.allowedTelegramUserIds.length > 0) {
-      const admins = await this.prisma.userOrganization.findMany({
-        where: {
-          organizationId,
-          role: { in: ['ADMIN', 'SUPERADMIN'] },
-          user: { telegramChatId: { in: tgCfg.allowedTelegramUserIds } },
-        },
-        include: { user: { select: { telegramChatId: true } } },
-        take: 2,
-      });
-      chatId = admins.length === 1 ? admins[0].user.telegramChatId ?? '' : '';
-    }
-    if (!/^[1-9]\d*$/.test(chatId)) {
-      return { sent: false, reason: 'NO_DESTINATION_CHAT' };
-    }
-    const recipient = await this.isAuthorizedActor(
-      organizationId, chatId, draft.integrationId, thread.trackedPostId
-    );
-    if (!recipient.authorized) return { sent: false, reason: 'UNAUTHORIZED_DESTINATION' };
+    const destination = await this.resolveNotificationDestination(organizationId, tgCfg);
+    if ('reason' in destination) return { sent: false, reason: destination.reason };
+    const { chatId } = destination;
 
     const integration = await this.prisma.integration.findFirst({
       where: { id: thread.integrationId, organizationId },
@@ -447,6 +432,14 @@ export class AudienceCommentsTelegramService {
       trackedPostId,
     });
     const allowlist = effective.rules.telegramNotifications.allowedTelegramUserIds;
+    return this.authorizeBoundActor(organizationId, telegramUserId, allowlist);
+  }
+
+  private async authorizeBoundActor(
+    organizationId: string,
+    telegramUserId: string,
+    allowlist: string[]
+  ): Promise<{ authorized: boolean; userId: string | null }> {
     if (allowlist.length > 0 && !allowlist.includes(String(telegramUserId))) {
       return { authorized: false, userId: null };
     }
@@ -471,6 +464,32 @@ export class AudienceCommentsTelegramService {
       return { authorized: false, userId: null };
     }
     return { authorized: true, userId: users[0].id };
+  }
+
+  private async resolveNotificationDestination(
+    organizationId: string,
+    config: CommentPolicyRules['telegramNotifications']
+  ): Promise<{ chatId: string } | { reason: 'NO_DESTINATION_CHAT' | 'UNAUTHORIZED_DESTINATION' }> {
+    // Comment data may only leave the workspace for its configured, bound
+    // private chat, or a single explicitly allowlisted bound admin.
+    let chatId = config.chatId?.trim() || '';
+    if (!chatId && config.allowedTelegramUserIds.length > 0) {
+      const admins = await this.prisma.userOrganization.findMany({
+        where: {
+          organizationId,
+          role: { in: ['ADMIN', 'SUPERADMIN'] },
+          user: { telegramChatId: { in: config.allowedTelegramUserIds } },
+        },
+        include: { user: { select: { telegramChatId: true } } },
+        take: 2,
+      });
+      chatId = admins.length === 1 ? admins[0].user.telegramChatId ?? '' : '';
+    }
+    if (!/^[1-9]\d*$/.test(chatId)) return { reason: 'NO_DESTINATION_CHAT' };
+    const recipient = await this.authorizeBoundActor(
+      organizationId, chatId, config.allowedTelegramUserIds
+    );
+    return recipient.authorized ? { chatId } : { reason: 'UNAUTHORIZED_DESTINATION' };
   }
 
   async handleCallback(
@@ -692,7 +711,8 @@ export class AudienceCommentsTelegramService {
       summary.unread === 0 &&
       summary.waitingApproval === 0 &&
       summary.escalated === 0 &&
-      summary.leads === 0
+      summary.leads === 0 &&
+      summary.errors === 0
     ) {
       return null;
     }
@@ -706,5 +726,76 @@ export class AudienceCommentsTelegramService {
       '',
       `Открыть в Контент-заводе: ${(process.env.FRONTEND_URL || 'https://factory.aidevteam.ru').replace(/\/+$/, '')}/comments`,
     ].join('\n');
+  }
+
+  async sendDailyDigest(organizationId: string, now: Date = new Date()): Promise<
+    { sent: true; length: number } | { sent: false; reason: string }
+  > {
+    const bot = this.telegramUpdates?.getAudienceCommentsBot();
+    if (!bot) return { sent: false, reason: 'NO_TRANSPORT' };
+    try {
+      const effective = await this.policy.resolveEffectivePolicy(organizationId);
+      const config = effective.rules.telegramNotifications;
+      if (config.mode !== 'DIGEST') return { sent: false, reason: 'NOT_OPTED_IN' };
+      if (!Number.isInteger(config.digestHourUtc) || config.digestHourUtc < 0 ||
+          config.digestHourUtc > 23 || now.getUTCHours() < config.digestHourUtc) {
+        return { sent: false, reason: 'NOT_DUE' };
+      }
+      if (isInTelegramQuietHours(config, now)) return { sent: false, reason: 'QUIET_HOURS' };
+      const destination = await this.resolveNotificationDestination(organizationId, config);
+      if ('reason' in destination) return { sent: false, reason: destination.reason };
+      const text = await this.buildDigestText(organizationId);
+      if (!text) return { sent: false, reason: 'EMPTY_DIGEST' };
+
+      const dayUtc = now.toISOString().slice(0, 10);
+      const claimId = createHash('sha256')
+        .update(`telegram-audience-digest-v1:${organizationId}:${dayUtc}`)
+        .digest('hex');
+      try {
+        // The audit table's primary key provides a durable atomic claim across
+        // concurrent schedules and worker retries without a schema change.
+        await this.prisma.audienceCommentAuditLog.create({
+          data: {
+            id: claimId,
+            organizationId,
+            action: 'TELEGRAM_DIGEST_CLAIMED',
+            actorType: 'SYSTEM',
+            detailsJson: { dayUtc },
+          },
+        });
+      } catch (error) {
+        if ((error as { code?: string })?.code === 'P2002') {
+          return { sent: false, reason: 'ALREADY_CLAIMED' };
+        }
+        throw error;
+      }
+
+      try {
+        await bot.sendMessage(destination.chatId, text, { disable_web_page_preview: true });
+      } catch {
+        // Telegram does not supply an idempotency key. A timeout may already
+        // mean delivery, so keep the claim and never repeat an unknown send.
+        await this.repo.writeAuditLog({
+          organizationId,
+          action: 'TELEGRAM_DIGEST_UNCERTAIN',
+          actorType: 'SYSTEM',
+          detailsJson: { dayUtc, claimId },
+        });
+        this.logger.warn('Telegram comment digest delivery could not be confirmed.');
+        return { sent: false, reason: 'DELIVERY_UNCERTAIN' };
+      }
+      await this.repo.writeAuditLog({
+        organizationId,
+        action: 'TELEGRAM_DIGEST_SENT',
+        actorType: 'SYSTEM',
+        detailsJson: { dayUtc, claimId },
+      });
+      return { sent: true, length: text.length };
+    } catch {
+      // Do not turn a notification failure into a retry of the comment-sync
+      // activity. A persisted delivery claim remains authoritative.
+      this.logger.warn('Telegram comment digest could not be completed.');
+      return { sent: false, reason: 'DIGEST_FAILED' };
+    }
   }
 }

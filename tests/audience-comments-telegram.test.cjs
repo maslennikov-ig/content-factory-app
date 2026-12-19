@@ -109,7 +109,11 @@ describe('Telegram audience comments approval workflow & parser', () => {
     expect(repo.writeAuditLog).toHaveBeenCalled();
   });
 
-  function approvalFixture({ mode = 'SEMI_AUTOMATIC', notification = {}, user = true, transport = true, admins = [] } = {}) {
+  function approvalFixture({
+    mode = 'SEMI_AUTOMATIC', notification = {}, user = true,
+    transport = true, admins = [], claims = new Map(),
+    summary = { unread: 2, waitingApproval: 1, escalated: 0, leads: 1, errors: 0 },
+  } = {}) {
     const bot = {
       sendMessage: jest.fn(async () => ({ message_id: 8 })),
       editMessageText: jest.fn(),
@@ -121,6 +125,7 @@ describe('Telegram audience comments approval workflow & parser', () => {
       findDraftById: jest.fn(async () => draft),
       findThreadById: jest.fn(async () => thread),
       updateDraft: jest.fn(async (_org, _id, update) => Object.assign(draft, update)),
+      getInboxSummary: jest.fn(async () => summary),
       writeAuditLog: jest.fn(),
     };
     const policy = {
@@ -139,6 +144,11 @@ describe('Telegram audience comments approval workflow & parser', () => {
       integration: { findFirst: jest.fn(async () => ({ name: 'Channel' })) },
       user: { findMany: jest.fn(async () => user ? [{ id: 'user1', organizations: [{ role: 'EDITOR' }] }] : []) },
       userOrganization: { findMany: jest.fn(async () => admins) },
+      audienceCommentAuditLog: { create: jest.fn(async ({ data }) => {
+        if (claims.has(data.id)) throw Object.assign(new Error('duplicate claim'), { code: 'P2002' });
+        claims.set(data.id, data);
+        return data;
+      }) },
     };
     const delivery = { approveDraft: jest.fn(), sendApprovedDraft: jest.fn() };
     const updates = {
@@ -203,6 +213,78 @@ describe('Telegram audience comments approval workflow & parser', () => {
     expect(delivery.approveDraft).not.toHaveBeenCalled();
   });
 
+  test('opted-in digest is sent once per workspace and UTC day across overlapping workers', async () => {
+    const claims = new Map();
+    const options = { mode: 'MANUAL', notification: { mode: 'DIGEST' }, claims };
+    const first = approvalFixture(options);
+    const second = approvalFixture(options);
+    const now = new Date('2026-01-03T09:05:00Z');
+    const results = await Promise.all([
+      first.service.sendDailyDigest('org-1', now),
+      second.service.sendDailyDigest('org-1', now),
+    ]);
+    expect(results.filter((result) => result.sent)).toHaveLength(1);
+    expect(results).toContainEqual({ sent: false, reason: 'ALREADY_CLAIMED' });
+    expect(first.bot.sendMessage.mock.calls.length + second.bot.sendMessage.mock.calls.length).toBe(1);
+    const call = first.bot.sendMessage.mock.calls[0] ?? second.bot.sendMessage.mock.calls[0];
+    expect(call).toEqual(['111', expect.stringContaining('Ждут согласования: 1'), { disable_web_page_preview: true }]);
+    expect(first.repo.getInboxSummary).toHaveBeenCalledWith('org-1');
+    expect(first.prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ telegramChatId: '111', organizations: { some: { organizationId: 'org-1', role: { in: ['EDITOR', 'ADMIN', 'SUPERADMIN'] } } } }),
+    }));
+    await expect(second.service.sendDailyDigest('org-2', now)).resolves.toMatchObject({ sent: true });
+    await expect(first.service.sendDailyDigest('org-1', new Date('2026-01-04T09:05:00Z'))).resolves.toMatchObject({ sent: true });
+    expect(claims.size).toBe(3);
+    expect(Array.from(claims.values())).toEqual(expect.arrayContaining([
+      expect.objectContaining({ organizationId: 'org-1', action: 'TELEGRAM_DIGEST_CLAIMED', detailsJson: { dayUtc: '2026-01-03' } }),
+      expect.objectContaining({ organizationId: 'org-2', action: 'TELEGRAM_DIGEST_CLAIMED', detailsJson: { dayUtc: '2026-01-03' } }),
+    ]));
+  });
+
+  test.each([
+    ['default immediate mode', { notification: { mode: 'IMMEDIATE' } }],
+    ['OFF mode', { notification: { mode: 'OFF' } }],
+    ['priority-only mode', { notification: { mode: 'PRIORITY_ONLY' } }],
+    ['unbound recipient', { user: false }],
+    ['group destination', { notification: { chatId: '-100111' } }],
+    ['missing recipient', { notification: { chatId: undefined, allowedTelegramUserIds: [] } }],
+    ['outside allowlist', { notification: { allowedTelegramUserIds: ['222'] } }],
+    ['no transport', { transport: false }],
+    ['empty report', { summary: { unread: 0, waitingApproval: 0, escalated: 0, leads: 0, errors: 0 } }],
+  ])('does not claim or deliver a digest for %s', async (_title, options) => {
+    const config = { ...options, notification: { mode: 'DIGEST', ...options.notification } };
+    const { service, bot, prisma } = approvalFixture(config);
+    await expect(service.sendDailyDigest('org-1', new Date('2026-01-03T11:00:00Z'))).resolves.toMatchObject({ sent: false });
+    expect(bot.sendMessage).not.toHaveBeenCalled();
+    expect(prisma.audienceCommentAuditLog.create).not.toHaveBeenCalled();
+  });
+
+  test('digest respects the configured hour and waits until quiet hours end without consuming its daily claim', async () => {
+    const { service, bot, prisma } = approvalFixture({
+      notification: { mode: 'DIGEST', digestHourUtc: 2, quietHoursEnabled: true, quietHoursStartHour: 23, quietHoursEndHour: 8 },
+      summary: { unread: 0, waitingApproval: 0, escalated: 0, leads: 0, errors: 1 },
+    });
+    await expect(service.sendDailyDigest('org-1', new Date('2026-01-03T01:00:00Z'))).resolves.toMatchObject({ reason: 'NOT_DUE' });
+    await expect(service.sendDailyDigest('org-1', new Date('2026-01-03T02:05:00Z'))).resolves.toMatchObject({ reason: 'QUIET_HOURS' });
+    expect(prisma.audienceCommentAuditLog.create).not.toHaveBeenCalled();
+    await expect(service.sendDailyDigest('org-1', new Date('2026-01-03T08:05:00Z'))).resolves.toMatchObject({ sent: true });
+    expect(bot.sendMessage).toHaveBeenCalledWith('111', expect.stringContaining('Ошибок доставки: 1'), expect.any(Object));
+  });
+
+  test('ambiguous and uncertain digest deliveries are never retried', async () => {
+    const admin = { user: { telegramChatId: '111' } };
+    const ambiguous = approvalFixture({ notification: { mode: 'DIGEST', chatId: undefined }, admins: [admin, admin] });
+    const now = new Date('2026-01-03T09:05:00Z');
+    await expect(ambiguous.service.sendDailyDigest('org-1', now)).resolves.toMatchObject({ reason: 'NO_DESTINATION_CHAT' });
+    expect(ambiguous.bot.sendMessage).not.toHaveBeenCalled();
+    const uncertain = approvalFixture({ notification: { mode: 'DIGEST' } });
+    uncertain.bot.sendMessage.mockRejectedValueOnce(new Error('simulated network timeout'));
+    await expect(uncertain.service.sendDailyDigest('org-1', now)).resolves.toMatchObject({ reason: 'DELIVERY_UNCERTAIN' });
+    await expect(uncertain.service.sendDailyDigest('org-1', now)).resolves.toMatchObject({ reason: 'ALREADY_CLAIMED' });
+    expect(uncertain.bot.sendMessage).toHaveBeenCalledTimes(1);
+    expect(uncertain.repo.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org-1', action: 'TELEGRAM_DIGEST_UNCERTAIN' }));
+  });
+
   test('discussion ingestion preserves timestamps and separates top-level viewers before processing policy', async () => {
     const messages = new Map();
     const threads = new Map();
@@ -255,17 +337,26 @@ describe('Telegram audience comments approval workflow & parser', () => {
     );
     const payload = { organizationId: 'org', threadId: 'thread', draftId: 'draft' };
     const notifyDraftReady = jest.fn(async () => undefined);
+    const sendDailyDigest = jest.fn(async () => ({ sent: true, length: 10 }));
     const activity = new AudienceCommentsActivityV1(
-      { integration: { findMany: async () => [{ organizationId: 'org' }] } },
+      {
+        integration: { findMany: async () => [{ organizationId: 'org' }] },
+        audienceCommentPolicy: { findMany: async () => [{ organizationId: 'org' }] },
+      },
       {
         syncWorkspaceChannels: async (_org, opts) => opts.onDraftReady(payload),
         syncChannel: async (_org, _channel, opts) => opts.onDraftReady(payload),
       },
-      { notifyDraftReady }
+      { notifyDraftReady, sendDailyDigest }
     );
     await activity.syncDueAudienceCommentsV1();
     await activity.syncChannelAudienceCommentsV1({ organizationId: 'org', integrationId: 'c' });
     expect(notifyDraftReady.mock.calls).toEqual([[payload], [payload]]);
+    expect(sendDailyDigest.mock.calls).toEqual([['org']]);
+    await expect(activity.sendAudienceCommentsDigestsV1()).resolves.toEqual({
+      prepared: 1, digests: [{ organizationId: 'org', prepared: true, length: 10 }],
+    });
+    expect(sendDailyDigest.mock.calls).toEqual([['org'], ['org']]);
   });
 
   test('quiet hours helper correctly handles overnight ranges', () => {

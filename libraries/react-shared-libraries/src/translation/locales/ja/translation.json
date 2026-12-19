@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "未接続",
   "audience_comments_settings_token_expired": "チャンネルを再接続",
   "audience_comments_settings_rate_limited": "API の利用制限",
+  "audience_comments_settings_post_unavailable": "一部の投稿を利用できません",
+  "audience_comments_settings_sync_incomplete": "一部のコメントが読み込まれていません",
   "audience_comments_settings_sync_error": "同期失敗",
   "audience_comments_settings_restricted_auto": "自動返信が制限されています",
   "audience_comments_settings_not_applicable": "対象外",

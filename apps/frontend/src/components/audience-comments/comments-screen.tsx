@@ -31,6 +31,7 @@ import {
 } from './comment-thread';
 import {
   viewPreference,
+  inboxLocation,
   readScope,
   listQuery,
   queues,
@@ -66,7 +67,7 @@ export function CommentsScreen() {
   if (!user?.orgId || !user.id) return null;
   return (
     <CommentsWorkspace
-      key={JSON.stringify([user.orgId, user.id, params.toString()])}
+      key={JSON.stringify([user.orgId, user.id])}
       actor={user.id}
       org={user.orgId}
       canAdmin={isOrganizationAdmin(user.role)}
@@ -199,7 +200,29 @@ function CommentsWorkspace({
       return next;
     });
   }
+  // A filter change must not remount the workspace and discard unsent replies.
+  const locationKey = JSON.stringify([startScope, startThread]);
+  const lastLocation = useRef(locationKey);
+  useLayoutEffect(() => {
+    if (locationKey === lastLocation.current) return;
+    lastLocation.current = locationKey;
+    resetList({ ...initial, scope: startScope });
+    setLinked(startThread);
+    setPublication(undefined);
+  }, [locationKey, startScope, startThread]);
+
+  function replaceScope(next: Scope) {
+    const current = new URL(window.location.href);
+    const path = inboxLocation(current, next);
+    if (path === current.pathname + current.search + current.hash) return;
+    lastLocation.current = JSON.stringify([readScope(new URLSearchParams(next)), '']);
+    window.history.replaceState(null, '', path);
+  }
   function apply(next: Filters) {
+    replaceScope(next.scope);
+    resetList(next);
+  }
+  function resetList(next: Filters) {
     setFilters(next);
     setSection(next.queue);
     setOffset(0);
@@ -240,7 +263,10 @@ function CommentsWorkspace({
           ''
       );
     }
-    if (next === 'overview') setLinked('');
+    if (next === 'overview') {
+      replaceScope(filters.scope);
+      setLinked('');
+    }
     restore.current = true;
     setView(next);
     pref.set(next);

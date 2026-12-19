@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "已断开连接",
   "audience_comments_settings_token_expired": "重新连接频道",
   "audience_comments_settings_rate_limited": "API 请求受限",
+  "audience_comments_settings_post_unavailable": "部分帖子不可用",
+  "audience_comments_settings_sync_incomplete": "部分评论尚未加载",
   "audience_comments_settings_sync_error": "同步失败",
   "audience_comments_settings_restricted_auto": "自动回复受限",
   "audience_comments_settings_not_applicable": "不适用",

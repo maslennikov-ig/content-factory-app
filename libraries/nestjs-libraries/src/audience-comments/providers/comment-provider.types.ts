@@ -114,7 +114,7 @@ export interface CommentProviderAdapter {
     auth: CommentAdapterAuthContext,
     post: RemotePostRef,
     externalThreadId: string
-  ): Promise<RemoteCommentItem[]>;
+  ): Promise<ListCommentsResult>;
   replyToComment(
     auth: CommentAdapterAuthContext,
     req: ReplySendRequest
@@ -151,7 +151,25 @@ export function parseHttpStatusToError(
   bodyText: string,
   headers?: Headers
 ): CommentProviderError {
-  const snippet = bodyText.slice(0, 300);
+  // Only a structured, post-specific reason may skip a video. A generic
+  // permission or quota failure must still stop the channel sync.
+  if (provider === 'youtube' && (status === 404 || status === 403)) {
+    let errors: unknown;
+    try {
+      errors = JSON.parse(bodyText)?.error?.errors;
+    } catch {
+      // An unrecognized response falls through to the standard HTTP error.
+    }
+    const reason = status === 404 ? 'videoNotFound' : 'commentsDisabled';
+    if (Array.isArray(errors) && errors.length && errors.every((e) => e?.reason === reason)) {
+      return new CommentProviderError(
+        'temporary_failure',
+        provider,
+        'Видео недоступно или комментарии к нему отключены.',
+        { retryable: false, httpStatus: status, providerErrorCode: 'POST_UNAVAILABLE' }
+      );
+    }
+  }
   if (status === 401) {
     return new CommentProviderError(
       'token_expired',
@@ -178,7 +196,7 @@ export function parseHttpStatusToError(
     return new CommentProviderError(
       'missing_permissions',
       provider,
-      `Недостаточно прав или одобрения API для ${provider}: ${snippet}`,
+      `Недостаточно прав или одобрения API для ${provider} (HTTP 403).`,
       { retryable: false, httpStatus: status, providerErrorCode: 'HTTP_403' }
     );
   }
@@ -200,14 +218,14 @@ export function parseHttpStatusToError(
     return new CommentProviderError(
       'temporary_failure',
       provider,
-      `Временная ошибка сервера ${provider} (HTTP ${status}): ${snippet}`,
+      `Временная ошибка сервера ${provider} (HTTP ${status}).`,
       { retryable: true, httpStatus: status, providerErrorCode: `HTTP_${status}` }
     );
   }
   return new CommentProviderError(
     'temporary_failure',
     provider,
-    `Ошибка API ${provider} (HTTP ${status}): ${snippet}`,
+    `Ошибка API ${provider} (HTTP ${status}).`,
     { retryable: false, httpStatus: status, providerErrorCode: `HTTP_${status}` }
   );
 }
@@ -248,7 +266,7 @@ export async function safeJsonFetch(
       provider,
       isAbort
         ? `Таймаут запроса к ${provider}. Результат отправки требует сверки.`
-        : `Сетевая ошибка при обращении к ${provider}: ${(err as Error)?.message ?? String(err)}`,
+        : `Сетевая ошибка при обращении к ${provider}.`,
       {
         retryable: !isWrite,
         uncertain: isWrite,

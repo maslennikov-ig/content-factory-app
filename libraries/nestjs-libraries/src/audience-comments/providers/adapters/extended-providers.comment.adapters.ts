@@ -225,9 +225,11 @@ export class GmbCommentAdapter implements CommentProviderAdapter {
   readonly matrix = COMMENT_PROVIDER_MATRIX.gmb;
   constructor(private readonly fetchImpl: FetchLike = fetch) {}
 
-  async listComments(auth: CommentAdapterAuthContext, post: RemotePostRef): Promise<ListCommentsResult> {
-    const url = `https://mybusiness.googleapis.com/v4/${auth.internalId}/reviews?pageSize=50`;
-    const data = await safeJsonFetch(this.fetchImpl, this.identifier, url, {
+  async listComments(auth: CommentAdapterAuthContext, post: RemotePostRef, params?: { cursor?: string | null; limit?: number }): Promise<ListCommentsResult> {
+    const url = new URL(`https://mybusiness.googleapis.com/v4/${auth.internalId}/reviews`);
+    url.searchParams.set('pageSize', String(Math.min(50, params?.limit ?? 50)));
+    if (params?.cursor) url.searchParams.set('pageToken', params.cursor);
+    const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
       headers: { Authorization: `Bearer ${auth.accessToken}` },
     });
     const comments: RemoteCommentItem[] = (data?.reviews ?? []).map((r: any): RemoteCommentItem => ({

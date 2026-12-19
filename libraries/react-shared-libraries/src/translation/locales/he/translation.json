@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "מנותק",
   "audience_comments_settings_token_expired": "חיבור מחדש של הערוץ",
   "audience_comments_settings_rate_limited": "מגבלת בקשות API",
+  "audience_comments_settings_post_unavailable": "חלק מהפוסטים אינם זמינים",
+  "audience_comments_settings_sync_incomplete": "לא כל התגובות נטענו",
   "audience_comments_settings_sync_error": "הסנכרון נכשל",
   "audience_comments_settings_restricted_auto": "תגובות אוטומטיות מוגבלות",
   "audience_comments_settings_not_applicable": "לא רלוונטי",

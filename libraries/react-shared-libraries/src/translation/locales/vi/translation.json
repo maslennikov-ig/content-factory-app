@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "Đã ngắt kết nối",
   "audience_comments_settings_token_expired": "Kết nối lại kênh",
   "audience_comments_settings_rate_limited": "Giới hạn yêu cầu API",
+  "audience_comments_settings_post_unavailable": "Một số bài đăng không khả dụng",
+  "audience_comments_settings_sync_incomplete": "Chưa tải hết bình luận",
   "audience_comments_settings_sync_error": "Đồng bộ thất bại",
   "audience_comments_settings_restricted_auto": "Trả lời tự động bị hạn chế",
   "audience_comments_settings_not_applicable": "Không áp dụng",

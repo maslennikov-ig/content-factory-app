@@ -446,6 +446,8 @@ describe('34-provider audience comment matrix & official API adapters', () => {
   const publishedAt = '2026-12-10T10:00:00Z';
   const commentText = 'Как это работает?';
   const replyId = 'r-1';
+  const wordpressCredentials = { domain: 'https://wp.example', username: 'owner', password: 'application-password' };
+  const wordpressToken = Buffer.from(JSON.stringify(wordpressCredentials)).toString('base64');
   const pollCases = [
     {
       id: 'facebook', post: 'p-1', comment: 'c-1', read: 'https://graph.facebook.com/v25.0/p-1/comments', write: 'https://graph.facebook.com/v25.0/c-1/comments',
@@ -480,9 +482,10 @@ describe('34-provider audience comment matrix & official API adapters', () => {
       headers: { 'Idempotency-Key': defaultReply.idempotencyKey },
     },
     {
-      id: 'wordpress', post: '10', comment: '11', auth: { customInstanceDetails: 'https://wp.example' }, read: 'https://wp.example/wp-json/wp/v2/comments', write: 'https://wp.example/wp-json/wp/v2/comments',
+      id: 'wordpress', post: '10', comment: '11', auth: { internalId: 'https://wp.example_42', profile: 'owner', accessToken: wordpressToken }, read: 'https://wp.example/wp-json/wp/v2/comments', write: 'https://wp.example/wp-json/wp/v2/comments',
       response: [{ id: 11, author: 2, content: { rendered: `<p>${commentText}</p>` }, status: 'approved' }],
       receipt: { id: replyId }, json: { post: 10, parent: 11, content: defaultReply.text },
+      headers: { Authorization: `Basic ${Buffer.from('owner:application-password').toString('base64')}` },
     },
     {
       id: 'discord', post: 'p-1', comment: 'c-1', read: 'https://discord.com/api/v10/channels/p-1/messages', write: 'https://discord.com/api/v10/channels/p-1/messages',
@@ -564,6 +567,73 @@ describe('34-provider audience comment matrix & official API adapters', () => {
     expect(request.mock.calls[0][0]).toBe('https://dev.to/api/comments?a_id=p-1');
     await expect(adapter.replyToComment(auth, defaultReply)).rejects.toMatchObject({ code: 'unsupported_by_provider_api' });
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  test('WordPress decodes saved credentials, recognizes the numeric owner ID and uses the pagination header', async () => {
+    const request = jest.fn()
+      .mockResolvedValueOnce(mockJsonResponse([
+        { id: 10, author: 42, content: { rendered: '<p>Owner reply</p>' } },
+      ], 200, { 'x-wp-totalpages': '2' }))
+      .mockResolvedValueOnce(mockJsonResponse([
+        { id: 11, author: 7, content: { rendered: '<p>Viewer</p>' } },
+      ], 200, { 'x-wp-totalpages': '2' }))
+      .mockResolvedValueOnce(mockJsonResponse({ id: 12 }));
+    const wordpress = new adapters.WordpressCommentAdapter(request);
+    const auth = { ...defaultAuth, platform: 'wordpress', internalId: 'https://wp.example_42', profile: 'owner', accessToken: wordpressToken, customInstanceDetails: 'https://ignored.example' };
+    const first = await wordpress.listComments(auth, { externalPostId: '10' }, { limit: 1 });
+    expect(first).toMatchObject({ comments: [{ isChannelOwner: true, externalCommentId: '10' }], hasMore: true, nextCursor: '2' });
+    const second = await wordpress.listComments(auth, { externalPostId: '10' }, { limit: 1, cursor: first.nextCursor });
+    expect(second).toMatchObject({ comments: [{ isChannelOwner: false, externalCommentId: '11' }], hasMore: false, nextCursor: null });
+    expect(new URL(request.mock.calls[0][0]).host).toBe('wp.example');
+    expect(new URL(request.mock.calls[1][0]).searchParams.get('page')).toBe('2');
+    expect(await wordpress.replyToComment(auth, { ...defaultReply, externalPostId: '10', parentExternalCommentId: '11' })).toMatchObject({ externalReplyId: '12' });
+    const basic = `Basic ${Buffer.from('owner:application-password').toString('base64')}`;
+    expect(request.mock.calls.every(([, options]) => options.headers.Authorization === basic)).toBe(true);
+  });
+
+  test.each([
+    'not-valid-base64-json',
+    Buffer.from(JSON.stringify({ domain: 'https://wp.example', username: 'owner' })).toString('base64'),
+    Buffer.from(JSON.stringify({ domain: 'ftp://wp.example', username: 'owner', password: 'secret' })).toString('base64'),
+    Buffer.from(JSON.stringify({ domain: 'https://user:secret@wp.example', username: 'owner', password: 'secret' })).toString('base64'),
+  ])('WordPress refuses malformed stored credentials before any HTTP request', async (accessToken) => {
+    const request = jest.fn();
+    const wordpress = new adapters.WordpressCommentAdapter(request);
+    const auth = { ...defaultAuth, platform: 'wordpress', accessToken, internalId: 'https://wp.example_42' };
+    await expect(wordpress.listComments(auth, { externalPostId: '10' })).rejects.toMatchObject({ code: 'disconnected', message: expect.not.stringContaining('secret') });
+    await expect(wordpress.replyToComment(auth, defaultReply)).rejects.toMatchObject({ code: 'disconnected' });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  test('Bluesky keeps each first-level reply conversation separate through nested replies', async () => {
+    const rootUri = 'at://owner/post/root';
+    const node = (uri, cid, replies = []) => ({ post: { uri, cid, author: { did: 'viewer' }, record: { text: uri } }, replies });
+    const first = node('at://viewer/post/a', 'cid-a', [node('at://viewer/post/a-child', 'cid-child', [node('at://viewer/post/deep', 'cid-deep')])]);
+    const second = node('at://viewer/post/b', 'cid-b', [node('at://viewer/post/b-child', 'cid-other')]);
+    const request = jest.fn().mockResolvedValue(mockJsonResponse({ thread: { post: { uri: rootUri, cid: 'root-cid' }, replies: [first, second] } }));
+    const bluesky = new adapters.BlueskyCommentAdapter(request);
+    const result = await bluesky.listComments({ ...defaultAuth, platform: 'bluesky' }, { externalPostId: rootUri });
+    expect(result.comments.map((item) => [item.externalCommentId, item.externalThreadId, item.parentExternalCommentId])).toEqual([
+      ['at://viewer/post/a', 'at://viewer/post/a', rootUri],
+      ['at://viewer/post/a-child', 'at://viewer/post/a', 'at://viewer/post/a'],
+      ['at://viewer/post/deep', 'at://viewer/post/a', 'at://viewer/post/a-child'],
+      ['at://viewer/post/b', 'at://viewer/post/b', rootUri],
+      ['at://viewer/post/b-child', 'at://viewer/post/b', 'at://viewer/post/b'],
+    ]);
+    expect(result.comments[2].rawMetadata).toEqual({ cid: 'cid-deep', rootUri, rootCid: 'root-cid' });
+  });
+
+  test('Google Business Profile forwards the provider page token', async () => {
+    const request = jest.fn()
+      .mockResolvedValueOnce(mockJsonResponse({ reviews: [], nextPageToken: 'next-page' }))
+      .mockResolvedValueOnce(mockJsonResponse({ reviews: [] }));
+    const gmb = new adapters.GmbCommentAdapter(request);
+    const auth = { ...defaultAuth, platform: 'gmb', internalId: 'accounts/a/locations/l' };
+    const first = await gmb.listComments(auth, { externalPostId: 'p-1' }, { limit: 10 });
+    expect(first).toMatchObject({ hasMore: true, nextCursor: 'next-page' });
+    expect(await gmb.listComments(auth, { externalPostId: 'p-1' }, { limit: 10, cursor: first.nextCursor })).toMatchObject({ hasMore: false });
+    expect(new URL(request.mock.calls[1][0]).searchParams.get('pageToken')).toBe('next-page');
+    expect(new URL(request.mock.calls[0][0]).searchParams.get('pageSize')).toBe('10');
   });
 
   test('Meta HMAC-SHA256 & VK Callback secret webhook verification reject invalid signatures', () => {

@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "연결 해제됨",
   "audience_comments_settings_token_expired": "채널 다시 연결",
   "audience_comments_settings_rate_limited": "API 요청 제한",
+  "audience_comments_settings_post_unavailable": "일부 게시물을 볼 수 없습니다",
+  "audience_comments_settings_sync_incomplete": "일부 댓글을 불러오지 못했습니다",
   "audience_comments_settings_sync_error": "동기화 실패",
   "audience_comments_settings_restricted_auto": "자동 답글 제한됨",
   "audience_comments_settings_not_applicable": "해당 없음",

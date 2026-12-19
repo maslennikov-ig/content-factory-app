@@ -23,8 +23,15 @@ function createMemoryEnv() {
   ]);
   let seq = 1;
   const nextId = (p) => `${p}-${seq++}`;
+  let transactionTail = Promise.resolve();
 
   const prisma = {
+    $transaction: async (work, options) => {
+      expect(options).toMatchObject({ isolationLevel: 'Serializable' });
+      const run = transactionTail.then(() => work(prisma));
+      transactionTail = run.catch(() => {});
+      return run;
+    },
     integration: {
       findFirst: async ({ where }) => {
         const it = integrations.get(where.id);
@@ -113,7 +120,10 @@ function createMemoryEnv() {
       updateMany: async ({ where, data }) => {
         let count = 0;
         for (const [k, t] of threads.entries()) {
-          if (t.organizationId === where.organizationId && t.id === where.id && (!where.status || t.status === where.status)) {
+          if (t.organizationId === where.organizationId && t.id === where.id && (!where.status || t.status === where.status) &&
+              (where.latestCommentAt === undefined || t.latestCommentAt.getTime() === where.latestCommentAt.getTime()) &&
+              (where.latestCommentHash === undefined || t.latestCommentHash === where.latestCommentHash) &&
+              (where.deletedRemoteAt === undefined || (t.deletedRemoteAt ?? null) === where.deletedRemoteAt)) {
             const next = { ...t };
             for (const [dk, dv] of Object.entries(data)) {
               next[dk] = dv && typeof dv === 'object' && 'increment' in dv ? (next[dk] ?? 0) + dv.increment : dv;
@@ -159,6 +169,9 @@ function createMemoryEnv() {
           if (where.id && d.id !== where.id) continue;
           if (where.threadId && d.threadId !== where.threadId) continue;
           if (where.revision !== undefined && d.revision !== where.revision) continue;
+          if (where.approvedDigest !== undefined && d.approvedDigest !== where.approvedDigest) continue;
+          if (where.approvedVia !== undefined && d.approvedVia !== where.approvedVia) continue;
+          if (where.scheduledSendAt !== undefined && (d.scheduledSendAt?.getTime() ?? null) !== (where.scheduledSendAt?.getTime() ?? null)) continue;
           if (typeof where.status === 'string' && d.status !== where.status) continue;
           if (where.status?.in && !where.status.in.includes(d.status)) continue;
           drafts.set(k, { ...d, ...data, updatedAt: new Date() });
@@ -177,11 +190,15 @@ function createMemoryEnv() {
     audienceCommentDelivery: {
       findFirst: async ({ where }) => [...deliveries.values()].find((d) => d.organizationId === where.organizationId && (where.id ? d.id === where.id : d.externalReplyId === where.externalReplyId)) ?? null,
       findUnique: async ({ where }) => {
+        if (where.organizationId_idempotencyKey) {
+          const key = where.organizationId_idempotencyKey;
+          return [...deliveries.values()].find((d) => d.organizationId === key.organizationId && d.idempotencyKey === key.idempotencyKey) ?? null;
+        }
         const u = where.organizationId_draftId_actionType;
         return [...deliveries.values()].find((d) => d.organizationId === u.organizationId && d.draftId === u.draftId && d.actionType === u.actionType) ?? null;
       },
       create: async ({ data }) => {
-        const dup = [...deliveries.values()].find((d) => d.organizationId === data.organizationId && d.draftId === data.draftId && d.actionType === data.actionType);
+        const dup = [...deliveries.values()].find((d) => d.organizationId === data.organizationId && (d.idempotencyKey === data.idempotencyKey || (d.draftId === data.draftId && d.actionType === data.actionType)));
         if (dup) { const err = new Error('Unique constraint'); err.code = 'P2002'; throw err; }
         const row = { id: nextId('del'), createdAt: new Date(), updatedAt: new Date(), ...data };
         deliveries.set(row.id, row);
@@ -339,7 +356,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     const ytAdapter = {
       identifier: 'youtube',
       listComments: async () => ({ comments: remoteList, hasMore: false }),
-      listThread: async () => remoteList,
+      listThread: async () => ({ comments: remoteList, hasMore: false }),
       replyToComment: async (_auth, req) => {
         if (nextReplyShouldTimeout) {
           nextReplyShouldTimeout = false;
@@ -463,6 +480,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     ytAdapter.listThread = savedListThread;
     // Simulate reply actually landed remotely despite timeout
     remoteList.push({ externalCommentId: 'landed-1', externalThreadId: 'c-to', authorName: 'Owner', bodyText: 'Да, REST и MCP!', isChannelOwner: true, remoteState: 'VISIBLE', publishedAt: new Date() });
+    ytAdapter.listThread = async () => ({ comments: remoteList, hasMore: true, nextCursor: 'another-page' });
     const reconciled = await svc.delivery.reconcileDelivery('org-a', 'user-1', timeoutRes.delivery.id);
     expect(reconciled.status).toBe('RECONCILED_SENT');
     expect(reconciled.duplicatePrevented).toBe(true);
@@ -522,6 +540,69 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     await expect(svc.delivery.sendApprovedDraft('org-a', 'user-1', 'WEB_UI', { draftId: draft.id, expectedDigest: approved.approvedDigest })).rejects.toMatchObject({ status: 409 });
     expect(replyToComment).not.toHaveBeenCalled();
     expect(env.deliveries.size).toBe(0);
+  });
+
+  test.each(['manual/manual', 'draft/draft', 'manual/draft'])('competing %s actions claim a viewer comment only once', async (pair) => {
+    const env = createMemoryEnv();
+    let releaseProvider;
+    let firstProviderCall;
+    const waitForRelease = new Promise((resolve) => { releaseProvider = resolve; });
+    const waitForProvider = new Promise((resolve) => { firstProviderCall = resolve; });
+    const replyToComment = jest.fn(async (_auth, request) => {
+      firstProviderCall();
+      await waitForRelease;
+      return { externalReplyId: `sent-${request.parentExternalCommentId}` };
+    });
+    const svc = buildServices(env.prisma, { youtube: { identifier: 'youtube', replyToComment } });
+    const post = { externalPostId: 'v1', title: 'Публикация' };
+    const comment = { externalCommentId: 'comment-1', externalThreadId: 'thread-1', bodyText: 'Первый вопрос?', authorName: 'Ольга', isChannelOwner: false, remoteState: 'VISIBLE', publishedAt: new Date('2030-01-01T10:00:00Z') };
+    const { threadId } = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', post, comment, { isHistoricalBackfill: false });
+    const send = async (kind, index) => {
+      const text = `Ответ ${index}`;
+      if (kind === 'manual') return svc.delivery.sendManualReply('org-a', 'user-1', 'WEB_UI', { threadId, text, idempotencyKey: `manual-${index}` });
+      const draft = await svc.repo.createDraft({ organizationId: 'org-a', threadId, integrationId: 'ch-yt', targetExternalCommentId: comment.externalCommentId, targetCommentHash: svc.sec.computeCommentHash(comment.bodyText), source: 'AI_ON_DEMAND', status: 'PROPOSED', suggestedText: text, currentText: text });
+      const approved = await svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', draft.id, draft.revision);
+      return svc.delivery.sendApprovedDraft('org-a', 'owner', 'TELEGRAM', { draftId: draft.id, expectedDigest: approved.approvedDigest, idempotencyKey: `draft-${index}` });
+    };
+    const [a, b] = pair.split('/');
+    const competing = Promise.allSettled([send(a, 1), send(b, 2)]);
+    await waitForProvider;
+
+    // A follow-up can arrive even while the first provider call is outstanding.
+    const followup = { ...comment, externalCommentId: 'comment-2', bodyText: 'Второй вопрос?', publishedAt: new Date('2030-01-01T10:01:00Z') };
+    await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', post, followup, { isHistoricalBackfill: false });
+    await expect(svc.delivery.sendManualReply('org-a', 'user-1', 'WEB_UI', { threadId, text: 'Рано отвечать повторно.' })).rejects.toMatchObject({ status: 409, response: { code: 'COMMENT_REPLY_PENDING' } });
+    releaseProvider();
+    const results = await competing;
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+    expect(env.deliveries.size).toBe(1);
+    expect(await svc.repo.findThreadById('org-a', threadId)).toMatchObject({ unanswered: true, latestCommentText: followup.bodyText });
+    const next = await svc.delivery.sendManualReply('org-a', 'owner', 'WEB_UI', { threadId, text: 'Ответ на второй вопрос.', idempotencyKey: 'follow-up' });
+    expect(next.delivery.status).toBe('SENT');
+    const replay = await svc.delivery.sendManualReply('org-a', 'owner', 'WEB_UI', { threadId, text: 'Ответ на второй вопрос.', idempotencyKey: 'follow-up' });
+    expect(replay).toMatchObject({ duplicatePrevented: true, delivery: { id: next.delivery.id } });
+    expect(replyToComment).toHaveBeenCalledTimes(2);
+    expect(replyToComment.mock.calls.map((call) => call[1].parentExternalCommentId)).toEqual(['comment-1', 'comment-2']);
+  });
+
+  test('partial thread page keeps an uncertain delivery blocked; only a complete page can permit retry', async () => {
+    const env = createMemoryEnv();
+    let page = { comments: [], hasMore: true, nextCursor: 'page-2' };
+    const adapter = { identifier: 'youtube', listThread: async () => page, replyToComment: async () => { throw new svc.pTypes.CommentProviderError('temporary_failure', 'youtube', 'timeout', { uncertain: true }); } };
+    const svc = buildServices(env.prisma, { youtube: adapter });
+    const comment = { externalCommentId: 'comment-1', externalThreadId: 'comment-1', bodyText: 'Где скачать?', authorName: 'Ольга', isChannelOwner: false, remoteState: 'VISIBLE', publishedAt: new Date('2030-01-01T10:00:00Z') };
+    const { threadId } = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', { externalPostId: 'v1' }, comment, { isHistoricalBackfill: false });
+    const uncertain = await svc.delivery.sendManualReply('org-a', 'owner', 'WEB_UI', { threadId, text: 'Ссылка в описании.' });
+    expect(uncertain.delivery.status).toBe('UNCERTAIN');
+    expect(await svc.delivery.reconcileDelivery('org-a', 'owner', uncertain.delivery.id)).toMatchObject({ status: 'UNCERTAIN', safeToRetry: false });
+    await expect(svc.delivery.sendManualReply('org-a', 'owner', 'WEB_UI', { threadId, text: 'Повтор ответа.' })).rejects.toMatchObject({ status: 409, response: { code: 'COMMENT_REPLY_PENDING' } });
+    page = { comments: [], hasMore: false };
+    expect(await svc.delivery.reconcileDelivery('org-a', 'owner', uncertain.delivery.id)).toMatchObject({ status: 'RECONCILED_ABSENT', safeToRetry: true });
+    adapter.replyToComment = jest.fn(async () => ({ externalReplyId: 'sent-after-confirmed-absence' }));
+    expect(await svc.delivery.sendManualReply('org-a', 'owner', 'WEB_UI', { threadId, text: 'Ссылка в описании.' })).toMatchObject({ delivery: { status: 'SENT' } });
+    expect(adapter.replyToComment).toHaveBeenCalledTimes(1);
   });
 
   test('a fresh follow-up reopens a thread while an old page cannot replace its latest question', async () => {

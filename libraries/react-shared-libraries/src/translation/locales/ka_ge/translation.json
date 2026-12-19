@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "კავშირი გაწყვეტილია",
   "audience_comments_settings_token_expired": "არხის ხელახლა დაკავშირება",
   "audience_comments_settings_rate_limited": "API მოთხოვნების ლიმიტი",
+  "audience_comments_settings_post_unavailable": "ზოგიერთი პოსტი მიუწვდომელია",
+  "audience_comments_settings_sync_incomplete": "ყველა კომენტარი არ ჩაიტვირთა",
   "audience_comments_settings_sync_error": "სინქრონიზაცია ვერ მოხერხდა",
   "audience_comments_settings_restricted_auto": "ავტომატური პასუხები შეზღუდულია",
   "audience_comments_settings_not_applicable": "არ გამოიყენება",

@@ -24,8 +24,8 @@ import {
 } from './audience-comments-security';
 import type { CommentActionSource } from './audience-comments.types';
 
-function isUniqueConstraintError(err: unknown): boolean {
-  return (err as { code?: string })?.code === 'P2002';
+function deliveryConflict(code: string, message: string) {
+  return new ConflictException({ code, message });
 }
 
 @Injectable()
@@ -383,6 +383,22 @@ export class AudienceCommentsDeliveryService {
     if (!cleaned)
       throw new BadRequestException('Текст ответа не может быть пустым.');
 
+    if (params.idempotencyKey) {
+      const previous = await this.repo.findDeliveryByIdempotencyKey(organizationId, params.idempotencyKey);
+      if (previous) {
+        const draft = await this.repo.findDraftById(organizationId, previous.draftId);
+        if (
+          previous.threadId === thread.id &&
+          previous.sentText === cleaned &&
+          draft?.source === 'MANUAL_OWNER' &&
+          (params.expectedCommentHash === undefined || params.expectedCommentHash === draft.targetCommentHash)
+        ) {
+          return { duplicatePrevented: true, delivery: previous, draft };
+        }
+        throw deliveryConflict('COMMENT_IDEMPOTENCY_CONFLICT', 'Ключ отправки уже использован для другого ответа.');
+      }
+    }
+
     const targetMessage = [...thread.messages]
       .reverse()
       .find(
@@ -392,23 +408,22 @@ export class AudienceCommentsDeliveryService {
     if (
       !targetMessage ||
       thread.deletedRemoteAt ||
-      !thread.unanswered ||
-      thread.deliveries.some((d) =>
-        ['CLAIMED', 'UNCERTAIN'].includes(d.status)
-      ) ||
       (params.expectedCommentHash !== undefined &&
         params.expectedCommentHash !== targetMessage.bodyHash)
     ) {
-      throw new ConflictException(
+      throw deliveryConflict('COMMENT_TARGET_CHANGED',
         'Перед ответом обновите ветку и проверьте состояние комментария.'
       );
     }
+    if (thread.deliveries.some((d) => ['CLAIMED', 'UNCERTAIN'].includes(d.status))) {
+      throw deliveryConflict('COMMENT_REPLY_PENDING', 'В этой ветке уже есть незавершённая отправка.');
+    }
+    if (!thread.unanswered) {
+      throw deliveryConflict('COMMENT_TARGET_ANSWERED', 'На этот комментарий уже ответили.');
+    }
 
-    const targetExternalCommentId =
-      targetMessage?.externalCommentId ?? thread.externalThreadId;
-    const targetCommentHash =
-      targetMessage?.bodyHash ??
-      computeCommentHash(thread.latestCommentText ?? '');
+    const targetExternalCommentId = targetMessage.externalCommentId;
+    const targetCommentHash = targetMessage.bodyHash;
 
     const draft = await this.repo.createDraft({
       organizationId,
@@ -438,11 +453,22 @@ export class AudienceCommentsDeliveryService {
       approvedDigest: digest,
     });
 
-    return this.sendApprovedDraft(organizationId, actorUserId, via, {
-      draftId: draft.id,
-      expectedDigest: digest,
-      idempotencyKey: params.idempotencyKey,
-    });
+    try {
+      const result = await this.sendApprovedDraft(organizationId, actorUserId, via, {
+        draftId: draft.id,
+        expectedDigest: digest,
+        idempotencyKey: params.idempotencyKey,
+      });
+      if (result.duplicatePrevented && result.delivery?.draftId !== draft.id) {
+        await this.repo.updateDraft(organizationId, draft.id, { status: 'DISMISSED' }, { revision: draft.revision, status: 'APPROVED' });
+      }
+      return result;
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        await this.repo.updateDraft(organizationId, draft.id, { status: 'DISMISSED' }, { revision: draft.revision, status: 'APPROVED' });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -480,7 +506,7 @@ export class AudienceCommentsDeliveryService {
     }
 
     if (draft.status !== 'APPROVED') {
-      throw new ConflictException(
+      throw deliveryConflict('COMMENT_DRAFT_CHANGED',
         `Отправить можно только согласованный черновик (текущий статус: ${draft.status}).`
       );
     }
@@ -492,20 +518,12 @@ export class AudienceCommentsDeliveryService {
     if (!thread) throw new NotFoundException('Ветка не найдена.');
 
     // Pre-send staleness checks.
-    if (
-      !thread.unanswered ||
-      thread.deliveries.some((d) => ['CLAIMED', 'UNCERTAIN'].includes(d.status))
-    ) {
-      throw new ConflictException(
-        'В этой ветке уже есть ответ или незавершённая отправка.'
-      );
-    }
     if (thread.deletedRemoteAt) {
       await this.repo.updateDraft(organizationId, draft.id, {
         status: 'INVALIDATED_STALE',
         invalidatedReason: 'Комментарий удалён на платформе.',
-      });
-      throw new ConflictException('Комментарий удалён на платформе.');
+      }, { revision: draft.revision, status: 'APPROVED' });
+      throw deliveryConflict('COMMENT_TARGET_CHANGED', 'Комментарий удалён на платформе.');
     }
 
     const targetMsg = thread.messages.find(
@@ -516,16 +534,16 @@ export class AudienceCommentsDeliveryService {
         await this.repo.updateDraft(organizationId, draft.id, {
           status: 'INVALIDATED_STALE',
           invalidatedReason: 'Целевой комментарий удалён на платформе.',
-        });
-        throw new ConflictException('Целевой комментарий удалён на платформе.');
+        }, { revision: draft.revision, status: 'APPROVED' });
+        throw deliveryConflict('COMMENT_TARGET_CHANGED', 'Целевой комментарий удалён на платформе.');
       }
       if (targetMsg.bodyHash !== draft.targetCommentHash) {
         await this.repo.updateDraft(organizationId, draft.id, {
           status: 'INVALIDATED_STALE',
           invalidatedReason:
             'Комментарий был изменён зрителем после подготовки ответа.',
-        });
-        throw new ConflictException(
+        }, { revision: draft.revision, status: 'APPROVED' });
+        throw deliveryConflict('COMMENT_TARGET_CHANGED',
           'Комментарий был изменён зрителем — черновик устарел и требует пересмотра.'
         );
       }
@@ -546,7 +564,7 @@ export class AudienceCommentsDeliveryService {
       draft.approvedDigest !== recomputedDigest ||
       (params.expectedDigest && params.expectedDigest !== recomputedDigest)
     ) {
-      throw new ConflictException(
+      throw deliveryConflict('COMMENT_DRAFT_CHANGED',
         'Контрольная сумма утверждённой версии не совпадает — отправка отменена.'
       );
     }
@@ -619,12 +637,12 @@ export class AudienceCommentsDeliveryService {
         ),
       ]);
       if (hourly >= effectivePolicy.rules.maxAutoRepliesPerHour) {
-        throw new ConflictException(
+        throw deliveryConflict('AUTO_REPLY_HOURLY_LIMIT',
           'Достигнут часовой лимит автоответов канала.'
         );
       }
       if (daily >= effectivePolicy.rules.maxAutoRepliesPerDay) {
-        throw new ConflictException(
+        throw deliveryConflict('AUTO_REPLY_DAILY_LIMIT',
           'Достигнут дневной лимит автоответов канала.'
         );
       }
@@ -652,10 +670,8 @@ export class AudienceCommentsDeliveryService {
     const idempotencyKey =
       params.idempotencyKey ?? `draft:${draft.id}:r${draft.revision}`;
 
-    // Atomic unique claim prevents dual delivery across UI + MCP + Telegram + worker.
-    let delivery;
-    try {
-      delivery = await this.repo.claimDelivery({
+    // Reserve the conversation target and exact approved draft in one database transaction.
+    const claim = await this.repo.claimDelivery({
         organizationId,
         threadId: thread.id,
         draftId: draft.id,
@@ -665,39 +681,20 @@ export class AudienceCommentsDeliveryService {
         actionType: 'REPLY',
         sentText: exactText,
         sentDigest: recomputedDigest,
+        draftRevision: draft.revision,
         initiatedVia: via,
         initiatedByUserId: actorUserId,
         policyRevision: effectivePolicy.policyRevision,
-      });
-    } catch (err) {
-      if (isUniqueConstraintError(err)) {
-        const claimed = await this.repo.findDeliveryByDraftAction(
-          organizationId,
-          draft.id,
-          'REPLY'
-        );
-        return {
-          duplicatePrevented: true,
-          delivery: claimed,
-          draft,
-        };
-      }
-      throw err;
+    });
+    if (claim.outcome === 'duplicate') {
+      return { duplicatePrevented: true, delivery: claim.delivery, draft: await this.repo.findDraftById(organizationId, claim.delivery.draftId) };
     }
-
-    const locked = await this.repo.updateDraft(
-      organizationId,
-      draft.id,
-      { status: 'SENDING' },
-      { revision: draft.revision, status: 'APPROVED' }
-    );
-    if (!locked.count) {
-      await this.repo.updateDelivery(organizationId, delivery.id, {
-        status: 'FAILED',
-        completedAt: new Date(),
-      });
-      throw new ConflictException('Черновик изменился перед отправкой.');
-    }
+    if (claim.outcome === 'pending') throw deliveryConflict('COMMENT_REPLY_PENDING', 'В этой ветке уже есть незавершённая отправка.');
+    if (claim.outcome === 'answered') throw deliveryConflict('COMMENT_TARGET_ANSWERED', 'На этот комментарий уже ответили.');
+    if (claim.outcome === 'target_changed') throw deliveryConflict('COMMENT_TARGET_CHANGED', 'Комментарий изменился перед отправкой.');
+    if (claim.outcome === 'key_conflict') throw deliveryConflict('COMMENT_IDEMPOTENCY_CONFLICT', 'Ключ отправки уже использован для другого ответа.');
+    if (claim.outcome !== 'claimed') throw deliveryConflict('COMMENT_DRAFT_CHANGED', 'Черновик изменился перед отправкой.');
+    const { delivery } = claim;
 
     try {
       const result = await adapter.replyToComment(auth, {
@@ -753,10 +750,10 @@ export class AudienceCommentsDeliveryService {
         });
       }
 
-      await this.repo.updateThread(organizationId, thread.id, {
-        status: 'ANSWERED',
-        unanswered: false,
-        unread: false,
+      await this.repo.recordAnsweredThread(organizationId, thread.id, {
+        latestCommentAt: claim.latestCommentAt,
+        latestCommentHash: claim.latestCommentHash,
+      }, {
         ownerReplyCount: { increment: 1 },
         ...(via === 'AUTO_WORKER' ? { autoReplyCount: { increment: 1 } } : {}),
       });
@@ -875,14 +872,7 @@ export class AudienceCommentsDeliveryService {
     };
 
     const result = adapter.listThread
-      ? {
-          comments: await adapter.listThread(
-            auth,
-            postRef,
-            thread.externalThreadId
-          ),
-          hasMore: false,
-        }
+      ? await adapter.listThread(auth, postRef, thread.externalThreadId)
       : await adapter.listComments(auth, postRef);
 
     const targetHash = computeCommentHash(delivery.sentText);
@@ -905,10 +895,18 @@ export class AudienceCommentsDeliveryService {
       await this.repo.updateDraft(organizationId, delivery.draftId, {
         status: 'SENT',
       });
-      await this.repo.updateThread(organizationId, thread.id, {
-        status: 'ANSWERED',
-        unanswered: false,
-      });
+      const target = thread.drafts.find((draft) => draft.id === delivery.draftId);
+      const latest = [...thread.messages].reverse().find((message) =>
+        message.direction === 'INBOUND_VIEWER' && message.remoteState !== 'DELETED');
+      // Reconciliation can take place after a fresh viewer reply has arrived.
+      // Complete the older delivery without closing the new question.
+      if (target && latest?.externalCommentId === target.targetExternalCommentId &&
+          latest.bodyHash === target.targetCommentHash) {
+        await this.repo.recordAnsweredThread(organizationId, thread.id, {
+          latestCommentAt: thread.latestCommentAt,
+          latestCommentHash: thread.latestCommentHash,
+        });
+      }
       await this.repo.writeAuditLog({
         organizationId,
         integrationId: thread.integrationId,
@@ -929,7 +927,7 @@ export class AudienceCommentsDeliveryService {
     }
 
     // A partial post page or an events-only provider cannot prove non-delivery.
-    if (result.hasMore || result.unavailableReason || !adapter.listThread) {
+    if (result.hasMore !== false || result.nextCursor || result.unavailableReason || !adapter.listThread) {
       return {
         delivery,
         status: 'UNCERTAIN',

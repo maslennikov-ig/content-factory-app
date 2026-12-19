@@ -139,7 +139,7 @@ export class YoutubeCommentAdapter implements CommentProviderAdapter {
     auth: CommentAdapterAuthContext,
     post: RemotePostRef,
     externalThreadId: string
-  ): Promise<RemoteCommentItem[]> {
+  ): Promise<ListCommentsResult> {
     const url = new URL(`${YOUTUBE_API_BASE}/comments`);
     url.searchParams.set('part', 'snippet');
     url.searchParams.set('parentId', externalThreadId);
@@ -150,7 +150,7 @@ export class YoutubeCommentAdapter implements CommentProviderAdapter {
       headers: this.authHeaders(auth.accessToken),
     });
 
-    return (data?.items ?? []).map((item: any) =>
+    const comments = (Array.isArray(data?.items) ? data.items : []).map((item: any) =>
       this.mapCommentResource(
         item,
         post.externalPostId,
@@ -160,6 +160,12 @@ export class YoutubeCommentAdapter implements CommentProviderAdapter {
         externalThreadId
       )
     );
+    return {
+      comments,
+      nextCursor: data?.nextPageToken ?? null,
+      hasMore: !Array.isArray(data?.items) || Boolean(data?.nextPageToken),
+      quotaUnitsUsed: 1,
+    };
   }
 
   async replyToComment(

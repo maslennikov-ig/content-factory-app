@@ -76,18 +76,31 @@ export function viewPreference(
   };
 }
 
+const scopeKeys = [
+  'integrationId',
+  'externalPostId',
+  'trackedPostId',
+  'campaignId',
+] as const;
+
 export function readScope(params: Pick<URLSearchParams, 'get'>): Scope {
   const scope: Scope = {};
-  for (const key of [
-    'integrationId',
-    'externalPostId',
-    'trackedPostId',
-    'campaignId',
-  ] as const) {
+  for (const key of scopeKeys) {
     const value = params.get(key);
     if (value) scope[key] = value;
   }
   return scope;
+}
+
+export function inboxLocation(current: URL, scope: Scope) {
+  const next = new URL(current);
+  next.searchParams.delete('thread');
+  for (const key of scopeKeys) {
+    const value = scope[key];
+    if (value) next.searchParams.set(key, value);
+    else next.searchParams.delete(key);
+  }
+  return next.pathname + next.search + next.hash;
 }
 
 export function listQuery(

@@ -2344,6 +2344,8 @@
   "audience_comments_settings_disconnected": "Déconnecté",
   "audience_comments_settings_token_expired": "Reconnecter le canal",
   "audience_comments_settings_rate_limited": "Limite de requêtes API",
+  "audience_comments_settings_post_unavailable": "Certaines publications sont indisponibles",
+  "audience_comments_settings_sync_incomplete": "Certains commentaires n’ont pas été chargés",
   "audience_comments_settings_sync_error": "Échec de la synchronisation",
   "audience_comments_settings_restricted_auto": "Réponses automatiques limitées",
   "audience_comments_settings_not_applicable": "Non applicable",

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { sha256Hex } from './audience-comments-security';
@@ -27,21 +28,9 @@ export class AudienceCommentsContextService {
 
     const sourcesUsed: string[] = [];
 
-    // Re-use cached context when the thread has not changed and no forced refresh is requested.
-    if (
-      !forceRefresh &&
-      thread.contextSnapshotJson &&
-      thread.contextDigest
-    ) {
-      const existing = thread.contextSnapshotJson as unknown as CommentThreadContextSnapshot;
-      if (
-        existing.version === 1 &&
-        existing.threadHistory.length === thread.messages.length
-      ) {
-        return { snapshot: existing, digest: thread.contextDigest };
-      }
-    }
-
+    // A comment edit or deletion can leave the history length unchanged.
+    // Profile, fact, publication and learning changes can leave every thread
+    // field unchanged. Always resolve those sources before comparing digests.
     const [
       integration,
       trackedPost,
@@ -75,9 +64,9 @@ export class AudienceCommentsContextService {
         where: {
           organizationId,
           kind: 'channel_profile',
+          id: thread.integrationId,
           deletedAt: null,
         },
-        orderBy: { updatedAt: 'desc' },
       }),
       thread.campaignId
         ? this.prisma.socialFactoryRecord.findFirst({
@@ -107,9 +96,15 @@ export class AudienceCommentsContextService {
         take: 15,
         select: { id: true, statement: true },
       }),
-      this.repo.listFeedbackEvents(organizationId, {
-        integrationId: thread.integrationId,
-        limit: 20,
+      this.prisma.audienceCommentFeedbackEvent.findMany({
+        where: {
+          organizationId,
+          integrationId: thread.integrationId,
+          appliedToLearning: true,
+          revertedAt: null,
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        select: { appliedToLearning: true, learningRuleJson: true },
       }),
     ]);
 
@@ -240,7 +235,9 @@ export class AudienceCommentsContextService {
           (integration?.writingProfile as Record<string, unknown> | null) ?? null,
         channelEditorialProfile:
           (channelEditorialRecord?.payload as Record<string, unknown> | null) ?? null,
-        learnedRules: [...new Set([...learnedRulesFromAvatar, ...appliedCommentRules])],
+        // The channel's explicitly approved corrections take precedence over
+        // general avatar examples in the reply model's bounded rule list.
+        learnedRules: [...new Set([...appliedCommentRules, ...learnedRulesFromAvatar])],
       },
       verifiedFacts: facts.map((f) => ({ id: f.id, statement: f.statement })),
       threadHistory,
@@ -248,19 +245,14 @@ export class AudienceCommentsContextService {
       sourcesUsed,
     };
 
-    const digest = sha256Hex(
-      JSON.stringify({
-        publication: snapshot.publication,
-        threadHistory: snapshot.threadHistory,
-        verifiedFacts: snapshot.verifiedFacts,
-        learnedRules: snapshot.voice.learnedRules,
-      })
-    );
+    const digest = sha256Hex(JSON.stringify({ ...snapshot, capturedAt: undefined }));
 
-    await this.repo.updateThread(organizationId, threadId, {
-      contextSnapshotJson: snapshot as any,
-      contextDigest: digest,
-    });
+    if (forceRefresh || !thread.contextSnapshotJson || thread.contextDigest !== digest) {
+      await this.repo.updateThread(organizationId, threadId, {
+        contextSnapshotJson: snapshot as unknown as Prisma.InputJsonObject,
+        contextDigest: digest,
+      });
+    }
 
     return { snapshot, digest };
   }

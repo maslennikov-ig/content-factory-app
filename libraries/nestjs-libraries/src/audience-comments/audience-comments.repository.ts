@@ -256,13 +256,17 @@ export class AudienceCommentsRepository {
     });
   }
 
-  async findThreadById(organizationId: string, threadId: string) {
-    return this.prisma.audienceCommentThread.findFirst({
+  async findThreadById(
+    organizationId: string,
+    threadId: string,
+    transaction?: Prisma.TransactionClient
+  ) {
+    return (transaction ?? this.prisma).audienceCommentThread.findFirst({
       where: { organizationId, id: threadId },
       include: {
         messages: {
           where: { organizationId },
-          orderBy: { publishedAt: 'asc' },
+          orderBy: [{ publishedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         },
         drafts: {
           where: { organizationId },
@@ -777,7 +781,12 @@ export class AudienceCommentsRepository {
     organizationId: string,
     draftId: string,
     data: Prisma.AudienceCommentDraftUpdateManyMutationInput,
-    expected?: { revision: number; status: string }
+    expected?: {
+      revision: number;
+      status: string;
+      approvedVia?: string | null;
+      scheduledSendAt?: Date | null;
+    }
   ) {
     return this.prisma.audienceCommentDraft.updateMany({
       where: { organizationId, id: draftId, ...expected },
@@ -830,6 +839,14 @@ export class AudienceCommentsRepository {
     });
   }
 
+  async findDeliveryByIdempotencyKey(organizationId: string, key: string) {
+    return this.prisma.audienceCommentDelivery.findUnique({
+      where: {
+        organizationId_idempotencyKey: { organizationId, idempotencyKey: key },
+      },
+    });
+  }
+
   async claimDelivery(params: {
     organizationId: string;
     threadId: string;
@@ -840,27 +857,159 @@ export class AudienceCommentsRepository {
     actionType?: string;
     sentText: string;
     sentDigest: string;
+    draftRevision: number;
     initiatedVia: CommentActionSource;
     initiatedByUserId?: string | null;
     policyRevision?: number | null;
   }) {
-    return this.prisma.audienceCommentDelivery.create({
-      data: {
-        organizationId: params.organizationId,
-        threadId: params.threadId,
-        draftId: params.draftId,
-        integrationId: params.integrationId,
-        platform: params.platform,
-        idempotencyKey: params.idempotencyKey,
-        actionType: params.actionType ?? 'REPLY',
-        sentText: params.sentText,
-        sentDigest: params.sentDigest,
-        status: 'CLAIMED',
-        initiatedVia: params.initiatedVia,
-        initiatedByUserId: params.initiatedByUserId ?? null,
-        policyRevision: params.policyRevision ?? null,
-      },
+    const { organizationId, draftId, threadId, idempotencyKey } = params;
+    const actionType = params.actionType ?? 'REPLY';
+    // Both the conversation and the existing claims are read in this transaction.
+    // PostgreSQL serializable isolation rejects competing claims even when the
+    // two drafts and their caller-supplied idempotency keys are different.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (transaction) => {
+          const existing = await transaction.audienceCommentDelivery.findUnique({
+            where: {
+              organizationId_draftId_actionType: { organizationId, draftId, actionType },
+            },
+          });
+          if (existing) return { outcome: 'duplicate', delivery: existing } as const;
+
+          const thread = await this.findThreadById(
+            organizationId,
+            threadId,
+            transaction
+          );
+          const draft = thread?.drafts.find((row) => row.id === draftId);
+          if (!thread || !draft) return { outcome: 'draft_changed' } as const;
+
+          const sameKey = await transaction.audienceCommentDelivery.findUnique({
+            where: {
+              organizationId_idempotencyKey: { organizationId, idempotencyKey },
+            },
+          });
+          if (sameKey) {
+            const previousDraft = thread.drafts.find((row) => row.id === sameKey.draftId);
+            if (
+              previousDraft?.source === 'MANUAL_OWNER' &&
+              draft.source === 'MANUAL_OWNER' &&
+              sameKey.threadId === threadId &&
+              sameKey.sentText === params.sentText &&
+              previousDraft.targetExternalCommentId === draft.targetExternalCommentId &&
+              previousDraft.targetCommentHash === draft.targetCommentHash
+            ) {
+              return { outcome: 'duplicate', delivery: sameKey } as const;
+            }
+            return { outcome: 'key_conflict' } as const;
+          }
+
+          if (
+            draft.revision !== params.draftRevision ||
+            draft.status !== 'APPROVED' ||
+            draft.approvedDigest !== params.sentDigest ||
+            (params.initiatedVia === 'AUTO_WORKER' &&
+              (draft.approvedVia !== 'AUTO_WORKER' || !draft.scheduledSendAt))
+          ) {
+            return { outcome: 'draft_changed' } as const;
+          }
+          const latest = [...thread.messages].reverse().find(
+            (message) => message.direction === 'INBOUND_VIEWER' && message.remoteState !== 'DELETED'
+          );
+          if (
+            !latest ||
+            thread.deletedRemoteAt ||
+            latest.externalCommentId !== draft.targetExternalCommentId ||
+            latest.bodyHash !== draft.targetCommentHash ||
+            (thread.latestCommentHash && thread.latestCommentHash !== latest.bodyHash) ||
+            thread.latestCommentAt > latest.publishedAt
+          ) {
+            return { outcome: 'target_changed' } as const;
+          }
+          if (thread.deliveries.some((delivery) =>
+            !['SENT', 'RECONCILED_SENT', 'FAILED', 'RECONCILED_ABSENT'].includes(delivery.status)
+          )) {
+            return { outcome: 'pending' } as const;
+          }
+          const sameTarget = new Set(
+            thread.drafts
+              .filter((row) => row.targetExternalCommentId === draft.targetExternalCommentId)
+              .map((row) => row.id)
+          );
+          if (
+            !thread.unanswered ||
+            thread.deliveries.some((delivery) =>
+              ['SENT', 'RECONCILED_SENT'].includes(delivery.status) && sameTarget.has(delivery.draftId)
+            )
+          ) {
+            return { outcome: 'answered' } as const;
+          }
+
+          const locked = await transaction.audienceCommentDraft.updateMany({
+            where: {
+              organizationId,
+              id: draftId,
+              revision: params.draftRevision,
+              status: 'APPROVED',
+              approvedDigest: params.sentDigest,
+            },
+            data: { status: 'SENDING' },
+          });
+          if (!locked.count) return { outcome: 'draft_changed' } as const;
+
+          const delivery = await transaction.audienceCommentDelivery.create({
+            data: {
+              organizationId,
+              threadId,
+              draftId,
+              integrationId: params.integrationId,
+              platform: params.platform,
+              idempotencyKey,
+              actionType,
+              sentText: params.sentText,
+              sentDigest: params.sentDigest,
+              status: 'CLAIMED',
+              initiatedVia: params.initiatedVia,
+              initiatedByUserId: params.initiatedByUserId ?? null,
+              policyRevision: params.policyRevision ?? null,
+            },
+          });
+          return {
+            outcome: 'claimed',
+            delivery,
+            latestCommentAt: thread.latestCommentAt,
+            latestCommentHash: thread.latestCommentHash,
+          } as const;
+        }, { isolationLevel: 'Serializable' });
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (attempt === 2 || !['P2034', 'P2002'].includes(code ?? '')) throw error;
+      }
+    }
+  }
+
+  async recordAnsweredThread(
+    organizationId: string,
+    threadId: string,
+    target: { latestCommentAt: Date; latestCommentHash: string | null },
+    counters: {
+      ownerReplyCount?: { increment: number };
+      autoReplyCount?: { increment: number };
+    } = {}
+  ) {
+    // A newer viewer reply may arrive while the provider request is in flight.
+    // Keep that comment open, while recording the successful older reply.
+    const updated = await this.prisma.audienceCommentThread.updateMany({
+      where: { organizationId, id: threadId, ...target, deletedRemoteAt: null },
+      data: { status: 'ANSWERED', unanswered: false, unread: false, ...counters },
     });
+    if (!updated.count && Object.keys(counters).length) {
+      await this.prisma.audienceCommentThread.updateMany({
+        where: { organizationId, id: threadId },
+        data: counters,
+      });
+    }
   }
 
   async updateDelivery(

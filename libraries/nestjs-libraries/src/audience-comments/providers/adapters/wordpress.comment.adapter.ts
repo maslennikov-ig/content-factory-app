@@ -1,4 +1,5 @@
 import { COMMENT_PROVIDER_MATRIX } from '../comment-provider.matrix';
+import { getSsrfSafeDispatcher } from '@contentfactory/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import {
   CommentProviderError,
   safeJsonFetch,
@@ -26,25 +27,45 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
 
   constructor(private readonly fetchImpl: FetchLike = fetch) {}
 
-  private resolveBaseUrl(auth: CommentAdapterAuthContext): string {
-    const raw = auth.customInstanceDetails || auth.profile || '';
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      return raw.replace(/\/+$/, '');
+  private connection(auth: CommentAdapterAuthContext) {
+    // WordpressProvider stores the original base64 JSON connection form and
+    // an internal ID consisting of the domain and numeric WordPress user ID.
+    try {
+      const credentials = JSON.parse(Buffer.from(auth.accessToken, 'base64').toString('utf8')) as {
+        domain?: unknown;
+        username?: unknown;
+        password?: unknown;
+      } | null;
+      if (
+        typeof credentials?.domain !== 'string' ||
+        typeof credentials.username !== 'string' ||
+        !credentials.username.trim() ||
+        credentials.username.includes(':') ||
+        typeof credentials.password !== 'string' ||
+        !credentials.password.trim()
+      ) throw new Error('Invalid credentials');
+      const domain = credentials.domain.trim().replace(/\/+$/, '');
+      const url = new URL(domain);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        throw new Error('Invalid site URL');
+      }
+      const ownerId = /(?:^|_)(\d+)$/.exec(auth.internalId)?.[1];
+      if (!ownerId) throw new Error('Invalid WordPress user ID');
+      const options: RequestInit & { dispatcher: ReturnType<typeof getSsrfSafeDispatcher> } = {
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString('base64')}`,
+          'Content-Type': 'application/json',
+        },
+        dispatcher: getSsrfSafeDispatcher(),
+      };
+      return { domain, ownerId, options };
+    } catch {
+      throw new CommentProviderError(
+        'disconnected',
+        this.identifier,
+        'Некорректное подключение WordPress. Переподключите сайт и пароль приложения.'
+      );
     }
-    throw new CommentProviderError(
-      'disconnected',
-      this.identifier,
-      'Не указан URL сайта WordPress для чтения комментариев.'
-    );
-  }
-
-  private headers(auth: CommentAdapterAuthContext) {
-    return {
-      Authorization: auth.accessToken.includes(':')
-        ? `Basic ${Buffer.from(auth.accessToken).toString('base64')}`
-        : `Bearer ${auth.accessToken}`,
-      'Content-Type': 'application/json',
-    };
   }
 
   async listComments(
@@ -54,15 +75,23 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
   ): Promise<ListCommentsResult> {
     const page = params?.cursor ? Number(params.cursor) : 1;
     const perPage = Math.min(100, params?.limit ?? 50);
-    const url = new URL(`${this.resolveBaseUrl(auth)}/wp-json/wp/v2/comments`);
+    const connection = this.connection(auth);
+    const url = new URL(`${connection.domain}/wp-json/wp/v2/comments`);
     url.searchParams.set('post', post.externalPostId);
     url.searchParams.set('page', String(page));
     url.searchParams.set('per_page', String(perPage));
     url.searchParams.set('status', 'any');
 
-    const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
-      headers: this.headers(auth),
-    });
+    let totalPages: number | null = null;
+    const fetchWithPagination: FetchLike = async (input, init) => {
+      const response = await this.fetchImpl(input, init);
+      const count = response.headers.get('x-wp-totalpages');
+      if (count !== null && /^\d+$/.test(count) && Number.isSafeInteger(Number(count))) {
+        totalPages = Number(count);
+      }
+      return response;
+    };
+    const data = await safeJsonFetch(fetchWithPagination, this.identifier, url.toString(), connection.options);
 
     const items = Array.isArray(data) ? data : [];
     const comments: RemoteCommentItem[] = items.map((c: any) => ({
@@ -73,7 +102,7 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
       authorHandle: null,
       authorName: c.author_name ?? null,
       authorAvatarUrl: c.author_avatar_urls?.['48'] ?? null,
-      isChannelOwner: Boolean(auth.internalId && String(c.author) === auth.internalId),
+      isChannelOwner: String(c.author) === connection.ownerId,
       bodyText: stripWpHtml(c?.content?.rendered ?? c?.content?.raw ?? ''),
       remoteState:
         c.status === 'trash'
@@ -89,10 +118,11 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
       rawMetadata: { status: c.status },
     }));
 
+    const hasMore = totalPages !== null ? page < totalPages : items.length === perPage;
     return {
       comments,
-      nextCursor: items.length === perPage ? String(page + 1) : null,
-      hasMore: items.length === perPage,
+      nextCursor: hasMore ? String(page + 1) : null,
+      hasMore,
     };
   }
 
@@ -100,13 +130,14 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
     auth: CommentAdapterAuthContext,
     req: ReplySendRequest
   ): Promise<ReplySendResult> {
+    const connection = this.connection(auth);
     const data = await safeJsonFetch(
       this.fetchImpl,
       this.identifier,
-      `${this.resolveBaseUrl(auth)}/wp-json/wp/v2/comments`,
+      `${connection.domain}/wp-json/wp/v2/comments`,
       {
+        ...connection.options,
         method: 'POST',
-        headers: this.headers(auth),
         body: JSON.stringify({
           post: Number(req.externalPostId),
           parent: Number(req.parentExternalCommentId) || 0,
@@ -124,13 +155,14 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
     auth: CommentAdapterAuthContext,
     params: { externalPostId: string; externalCommentId: string; text: string }
   ): Promise<CommentMutationResult> {
+    const connection = this.connection(auth);
     await safeJsonFetch(
       this.fetchImpl,
       this.identifier,
-      `${this.resolveBaseUrl(auth)}/wp-json/wp/v2/comments/${encodeURIComponent(params.externalCommentId)}`,
+      `${connection.domain}/wp-json/wp/v2/comments/${encodeURIComponent(params.externalCommentId)}`,
       {
+        ...connection.options,
         method: 'POST',
-        headers: this.headers(auth),
         body: JSON.stringify({ content: params.text }),
       }
     );
@@ -141,13 +173,14 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
     auth: CommentAdapterAuthContext,
     params: { externalPostId: string; externalCommentId: string }
   ): Promise<CommentMutationResult> {
+    const connection = this.connection(auth);
     await safeJsonFetch(
       this.fetchImpl,
       this.identifier,
-      `${this.resolveBaseUrl(auth)}/wp-json/wp/v2/comments/${encodeURIComponent(params.externalCommentId)}`,
+      `${connection.domain}/wp-json/wp/v2/comments/${encodeURIComponent(params.externalCommentId)}`,
       {
+        ...connection.options,
         method: 'DELETE',
-        headers: this.headers(auth),
       }
     );
     return { ok: true };
@@ -157,13 +190,14 @@ export class WordpressCommentAdapter implements CommentProviderAdapter {
     auth: CommentAdapterAuthContext,
     params: { externalCommentId: string; hidden: boolean }
   ): Promise<CommentMutationResult> {
+    const connection = this.connection(auth);
     await safeJsonFetch(
       this.fetchImpl,
       this.identifier,
-      `${this.resolveBaseUrl(auth)}/wp-json/wp/v2/comments/${encodeURIComponent(params.externalCommentId)}`,
+      `${connection.domain}/wp-json/wp/v2/comments/${encodeURIComponent(params.externalCommentId)}`,
       {
+        ...connection.options,
         method: 'POST',
-        headers: this.headers(auth),
         body: JSON.stringify({ status: params.hidden ? 'hold' : 'approved' }),
       }
     );
