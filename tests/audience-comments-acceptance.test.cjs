@@ -511,6 +511,40 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     expect(env.leads).toHaveLength(1);
   });
 
+  test('regrouping Bluesky replies retires old drafts and preserves the owner reply', async () => {
+    const env = createMemoryEnv();
+    const svc = buildServices(env.prisma, {});
+    const ingest = (item) => svc.sync.ingestRemoteComment('org-a', 'ch-blue', 'bluesky',
+      { externalPostId: 'root' }, item, { isHistoricalBackfill: false });
+    const question = { externalThreadId: 'root', externalCommentId: 'nested', bodyText: 'Где скачать?',
+      publishedAt: new Date('2026-03-04T00:02:00Z'), remoteState: 'VISIBLE', isChannelOwner: false };
+    const owner = { ...question, externalCommentId: 'answer', isChannelOwner: true, bodyText: 'На сайте',
+      publishedAt: new Date('2026-03-04T00:03:00Z') };
+    const old = await ingest(question);
+    const oldThread = await svc.repo.findThreadById('org-a', old.threadId);
+    const draft = await env.prisma.audienceCommentDraft.create({ data: {
+      threadId: old.threadId, organizationId: 'org-a', revision: 1, status: 'APPROVED',
+      targetExternalCommentId: 'nested', targetCommentHash: oldThread.latestCommentHash, approvedDigest: 'digest',
+      approvedVia: 'AUTO_WORKER', scheduledSendAt: question.publishedAt,
+    } });
+    await expect(svc.repo.claimDelivery({
+      organizationId: 'org-a', integrationId: 'ch-blue', threadId: old.threadId, draftId: draft.id,
+      draftRevision: 1, sentDigest: 'digest', initiatedVia: 'AUTO_WORKER', idempotencyKey: 'old',
+    })).resolves.toMatchObject({ outcome: 'target_changed' });
+    const first = await ingest({ ...question, externalThreadId: 'first', externalCommentId: 'first',
+      bodyText: 'Подскажите', publishedAt: new Date('2026-03-04T00:01:00Z') });
+    const moved = await ingest({ ...question, externalThreadId: 'first' });
+    expect(moved).toMatchObject({ threadId: first.threadId, invalidatedDrafts: 1, needsProcessing: false });
+    expect(await svc.repo.findDraftById('org-a', draft.id)).toMatchObject({ status: 'INVALIDATED_STALE', scheduledSendAt: null });
+    expect(await svc.repo.findThreadById('org-a', old.threadId)).toMatchObject({ unanswered: false, messages: [] });
+    await ingest(owner);
+    await ingest({ ...owner, externalThreadId: 'first' });
+    await ingest({ ...owner, externalThreadId: 'first' });
+    const current = await svc.repo.findThreadById('org-a', first.threadId);
+    expect(current).toMatchObject({ status: 'EXTERNALLY_ANSWERED', unanswered: false, ownerReplyCount: 1, latestCommentText: question.bodyText });
+    expect(current.messages.map((m) => m.externalCommentId)).toEqual(['first', 'nested', 'answer']);
+  });
+
   test.each(['edited', 'deleted'])('remote %s comment invalidates an approved answer before delivery', async (remoteChange) => {
     const env = createMemoryEnv();
     const replyToComment = jest.fn();

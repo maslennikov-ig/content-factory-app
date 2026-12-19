@@ -214,7 +214,8 @@
         "input:{ organizationId: string; integrationId: string; isBackfill?: boolean; }"
       ],
       "AudienceCommentsActivityV1.processDueAutoRepliesV1": [],
-      "AudienceCommentsActivityV1.sendAudienceCommentsDigestsV1": []
+      "AudienceCommentsActivityV1.sendAudienceCommentsDigestsV1": [],
+      "AudienceCommentsActivityV1.sendAudienceCommentsDigestsV2": []
     },
     "apps/orchestrator/src/activities/hgg-pilot-stage.activity.v1.ts": {
       "HggPilotStageActivityV1.stepHggPilotStageV1": [
@@ -433,7 +434,8 @@
       "audienceCommentsChannelSyncWorkflowV1": [
         "input:{ organizationId: string; integrationId: string; isBackfill?: boolean; }"
       ],
-      "audienceCommentsDigestWorkflowV1": []
+      "audienceCommentsDigestWorkflowV1": [],
+      "audienceCommentsDigestWorkflowV2": []
     }
   }
 }

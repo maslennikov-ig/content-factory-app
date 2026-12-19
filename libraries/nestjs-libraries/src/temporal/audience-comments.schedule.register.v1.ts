@@ -22,14 +22,11 @@ const syncAction = {
   args: [],
 } as const;
 
-const digestSpec = {
-  calendars: [{ hour: 9, minute: 0 }],
-  timezone: 'UTC',
-};
-
+// Reuse the schedule ID to avoid duplicate timers. Each run checks the
+// workspace's delivery hour, quiet hours and durable daily receipt.
 const digestAction = {
   type: 'startWorkflow',
-  workflowType: 'audienceCommentsDigestWorkflowV1',
+  workflowType: 'audienceCommentsDigestWorkflowV2',
   taskQueue: 'main',
   args: [],
 } as const;
@@ -46,7 +43,7 @@ export class AudienceCommentsScheduleRegisterV1 implements OnModuleInit {
 
   private async ensureSchedule(
     scheduleId: string,
-    spec: typeof syncSpec | typeof digestSpec,
+    spec: typeof syncSpec,
     action: typeof syncAction | typeof digestAction
   ) {
     const schedule = this.temporal.client.getRawClient().schedule;
@@ -77,7 +74,7 @@ export class AudienceCommentsScheduleRegisterV1 implements OnModuleInit {
       return;
     }
     await this.ensureSchedule(audienceCommentsSyncScheduleIdV1, syncSpec, syncAction);
-    await this.ensureSchedule(audienceCommentsDigestScheduleIdV1, digestSpec, digestAction);
+    await this.ensureSchedule(audienceCommentsDigestScheduleIdV1, syncSpec, digestAction);
   }
 }
 

@@ -347,16 +347,34 @@ describe('Telegram audience comments approval workflow & parser', () => {
         syncWorkspaceChannels: async (_org, opts) => opts.onDraftReady(payload),
         syncChannel: async (_org, _channel, opts) => opts.onDraftReady(payload),
       },
-      { notifyDraftReady, sendDailyDigest }
+      { notifyDraftReady, sendDailyDigest, buildDigestText: async () => '0123456789' }
     );
     await activity.syncDueAudienceCommentsV1();
     await activity.syncChannelAudienceCommentsV1({ organizationId: 'org', integrationId: 'c' });
     expect(notifyDraftReady.mock.calls).toEqual([[payload], [payload]]);
-    expect(sendDailyDigest.mock.calls).toEqual([['org']]);
     await expect(activity.sendAudienceCommentsDigestsV1()).resolves.toEqual({
       prepared: 1, digests: [{ organizationId: 'org', prepared: true, length: 10 }],
     });
-    expect(sendDailyDigest.mock.calls).toEqual([['org'], ['org']]);
+    expect(sendDailyDigest).not.toHaveBeenCalled();
+    await expect(activity.sendAudienceCommentsDigestsV2()).resolves.toEqual({ sent: 1 });
+    expect(sendDailyDigest.mock.calls).toEqual([['org']]);
+  });
+
+  test('old digest workflow retries only prepare text and the new entrypoint sends', async () => {
+    const prepare = jest.fn();
+    const send = jest.fn();
+    const workflows = loadTypeScriptModule(
+      'apps/orchestrator/src/workflows/audience-comments.workflow.v1.ts',
+      { '@temporalio/workflow': { proxyActivities: () => ({
+        sendAudienceCommentsDigestsV1: prepare,
+        sendAudienceCommentsDigestsV2: send,
+      }) } }
+    );
+    await workflows.audienceCommentsDigestWorkflowV1();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    await workflows.audienceCommentsDigestWorkflowV2();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   test('quiet hours helper correctly handles overnight ranges', () => {

@@ -598,7 +598,7 @@ export class AudienceCommentsSyncService {
         !!previous &&
         (item.isChannelOwner ||
           !!older ||
-          (!!existingMsg && existingMsg.bodyHash === bodyHash)),
+          (!!existingMsg && existingMsg.threadId === previous.id && existingMsg.bodyHash === bodyHash)),
       ...(reopen
         ? { status: 'NEW' as const, unread: true, unanswered: true }
         : {}),
@@ -608,6 +608,18 @@ export class AudienceCommentsSyncService {
       ? 'OUTBOUND_EXTERNAL_OWNER'
       : 'INBOUND_VIEWER';
 
+    let invalidatedDrafts = 0;
+    const regrouped = platform === 'bluesky' && existingMsg && existingMsg.threadId !== thread.id;
+    if (regrouped) {
+      // Retire the mixed root bucket before moving its messages. Repeated polls
+      // can safely finish an interrupted migration without re-queuing replies.
+      invalidatedDrafts += (await this.repo.invalidatePendingDrafts(
+        organizationId, existingMsg.threadId, 'Структура обсуждения изменилась.'
+      )).count;
+      await this.repo.updateThread(organizationId, existingMsg.threadId, {
+        status: 'SKIPPED', unread: false, unanswered: false,
+      });
+    }
     await this.repo.upsertMessage({
       organizationId,
       threadId: thread.id,
@@ -634,7 +646,6 @@ export class AudienceCommentsSyncService {
       deletedAt: item.remoteState === 'DELETED' ? new Date() : null,
     });
 
-    let invalidatedDrafts = 0;
     let externallyAnswered = false;
     let needsProcessing = false;
 
@@ -663,7 +674,7 @@ export class AudienceCommentsSyncService {
         thread.id,
         reason
       );
-      invalidatedDrafts = inv.count;
+      invalidatedDrafts += inv.count;
       if (item.remoteState === 'DELETED') {
         await this.repo.updateThread(organizationId, thread.id, {
           deletedRemoteAt: new Date(),
@@ -688,7 +699,7 @@ export class AudienceCommentsSyncService {
     }
 
     // Detect replies posted directly on the platform by the channel owner.
-    if (item.isChannelOwner && !existingMsg && !older) {
+    if (item.isChannelOwner && (!existingMsg || regrouped) && !older) {
       // Only mark EXTERNALLY_ANSWERED if there is no existing CF delivery for this externalReplyId.
       const existingDelivery =
         await this.prisma.audienceCommentDelivery.findFirst({

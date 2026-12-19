@@ -6,6 +6,7 @@ const {
   syncChannelAudienceCommentsV1,
   processDueAutoRepliesV1,
   sendAudienceCommentsDigestsV1,
+  sendAudienceCommentsDigestsV2,
 } = proxyActivities<AudienceCommentsActivityV1>({
   startToCloseTimeout: '20 minutes',
   retry: {
@@ -31,4 +32,8 @@ export async function audienceCommentsChannelSyncWorkflowV1(input: {
 
 export async function audienceCommentsDigestWorkflowV1() {
   return sendAudienceCommentsDigestsV1();
+}
+
+export async function audienceCommentsDigestWorkflowV2() {
+  return sendAudienceCommentsDigestsV2();
 }

@@ -654,6 +654,7 @@ export class AudienceCommentsRepository {
         deletedAt: params.deletedAt ?? null,
       },
       update: {
+        ...(params.platform === 'bluesky' ? { threadId: params.threadId } : {}),
         bodyText: params.bodyText,
         bodyHash: params.bodyHash,
         ...(params.remoteState !== undefined
@@ -919,6 +920,11 @@ export class AudienceCommentsRepository {
           );
           if (
             !latest ||
+            // Legacy Bluesky root buckets mix several independent conversations.
+            // Block delivery even before their first sync with the new grouping.
+            (thread.platform === 'bluesky' &&
+              (thread.externalThreadId === thread.externalPostId ||
+                thread.externalThreadId === (latest.rawMetadataJson as { rootUri?: string } | null)?.rootUri)) ||
             thread.deletedRemoteAt ||
             latest.externalCommentId !== draft.targetExternalCommentId ||
             latest.bodyHash !== draft.targetCommentHash ||

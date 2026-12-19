@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { AudienceCommentsSyncService } from '@contentfactory/nestjs-libraries/audience-comments/audience-comments-sync.service';
@@ -25,14 +25,6 @@ export class AudienceCommentsActivityV1 {
       results.push(await this.sync.syncWorkspaceChannels(organizationId, {
         onDraftReady: (payload) => this.telegram.notifyDraftReady(payload),
       }));
-    }
-    // The existing daily schedule fires at 09:00 UTC. Check again on the
-    // regular sync cadence for custom digest hours and quiet-hours deferral.
-    // sendDailyDigest owns the shared durable per-day delivery claim.
-    try {
-      await this.sendAudienceCommentsDigestsV1();
-    } catch {
-      new Logger(AudienceCommentsActivityV1.name).warn('Could not check due audience comment digests.');
     }
     return { organizations: orgs.length, results };
   }
@@ -74,11 +66,24 @@ export class AudienceCommentsActivityV1 {
     });
     const digests = [];
     for (const { organizationId } of policies) {
-      const digest = await this.telegram.sendDailyDigest(organizationId);
-      if (digest.sent) {
-        digests.push({ organizationId, prepared: true, length: digest.length });
+      const text = await this.telegram.buildDigestText(organizationId);
+      if (text) {
+        digests.push({ organizationId, prepared: true, length: text.length });
       }
     }
     return { prepared: digests.length, digests };
+  }
+
+  @ActivityMethod()
+  async sendAudienceCommentsDigestsV2() {
+    const policies = await this.prisma.audienceCommentPolicy.findMany({
+      where: { scopeType: 'WORKSPACE_DEFAULT' },
+      select: { organizationId: true },
+    });
+    let sent = 0;
+    for (const { organizationId } of policies) {
+      if ((await this.telegram.sendDailyDigest(organizationId)).sent) sent++;
+    }
+    return { sent };
   }
 }
