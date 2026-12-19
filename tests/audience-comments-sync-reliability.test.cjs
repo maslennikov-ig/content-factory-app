@@ -82,6 +82,31 @@ describe('comment sync reliability', () => {
     expect(env.state().syncCursorJson.posts['post-a'].touchedThreadIds).toHaveLength(10);
     expect(await env.run()).toMatchObject({ ok: true, generatedDraftsCount: 11 });
     expect(env.triage.mock.calls.map((call) => call[1])).toEqual(Array.from({ length: 11 }, (_, i) => `comment-${i}`));
+    expect(list.mock.calls.at(-1)[2]).toEqual({ limit: 50 });
+    expect(env.triage.mock.calls.every((call) => call[2].requireReview)).toBe(true);
+  });
+
+  test('a direct owner reply between two passes is ingested before any delayed draft', async () => {
+    const list = jest.fn()
+      .mockResolvedValueOnce({ comments: [], hasMore: false })
+      .mockResolvedValueOnce(page('answered', true, 'more'));
+    const env = syncEnv(list, { backfillCompletedAt: NOW, syncCursorJson: { version: 1, posts: {
+      'post-a': { cursor: 'resume', historical: false, touchedThreadIds: ['answered', 'other'] },
+    } } });
+    env.ingest.mockResolvedValueOnce({ threadId: 'answered', externallyAnswered: true, needsProcessing: false, invalidatedDrafts: 1 });
+    expect(await env.run()).toMatchObject({ externallyAnsweredCount: 1, generatedDraftsCount: 1 });
+    expect(list.mock.calls.map((c) => c[2].cursor)).toEqual(['resume', undefined]);
+    expect(env.triage).toHaveBeenCalledWith('org-a', 'other', expect.objectContaining({ requireReview: true }));
+    expect(env.triage).toHaveBeenCalledTimes(1);
+  });
+
+  test('a resumed scan cannot auto-approve unseen owner replies even in automatic mode', async () => {
+    const repo = { findThreadById: async () => ({ integrationId: 'channel', platform: 'youtube', unanswered: true }) };
+    const policy = { resolveEffectivePolicy: async () => ({ mode: 'AUTOMATIC' }) };
+    const service = new AudienceCommentsSyncService({}, repo, policy, {}, {}, {}, {});
+    const generate = jest.spyOn(service, 'generateDraftForThread').mockResolvedValue(null);
+    await service.processIncomingThreadPolicy('org-a', 't', { requireReview: true });
+    expect(generate).toHaveBeenCalledWith('org-a', 't', expect.objectContaining({ source: 'AI_SEMI_AUTO' }));
   });
 
   test.each([null, 'repeat'])('never marks initial history complete if the provider cannot advance a cursor (%s)', async (cursor) => {

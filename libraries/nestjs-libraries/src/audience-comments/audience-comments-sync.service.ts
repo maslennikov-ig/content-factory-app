@@ -318,11 +318,10 @@ export class AudienceCommentsSyncService {
         });
 
         try {
-          for (let page = 0; page < MAX_COMMENT_PAGES_PER_POST; page += 1) {
-            rememberProgress();
+          const readPage = async (after: string | null) => {
             const res = await adapter.listComments(auth, post, {
               limit: 50,
-              ...(cursor ? { cursor } : {}),
+              ...(after ? { cursor: after } : {}),
             });
             if (res.unavailableReason && res.unavailableReason !== 'supported') {
               throw new CommentProviderError(
@@ -342,10 +341,17 @@ export class AudienceCommentsSyncService {
               );
               ingestedCount += 1;
               invalidatedDraftsCount += outcome.invalidatedDrafts;
-              if (outcome.externallyAnswered) externallyAnsweredCount += 1;
-              if (outcome.needsProcessing) postThreadIds.add(outcome.threadId);
+              if (outcome.externallyAnswered) {
+                externallyAnsweredCount += 1;
+                postThreadIds.delete(outcome.threadId);
+              } else if (outcome.needsProcessing) postThreadIds.add(outcome.threadId);
             }
+            return res;
+          };
 
+          for (let page = 0; page < MAX_COMMENT_PAGES_PER_POST; page += 1) {
+            rememberProgress();
+            const res = await readPage(cursor);
             if (!res.hasMore) {
               complete = true;
               break;
@@ -358,6 +364,12 @@ export class AudienceCommentsSyncService {
             }
             cursor = res.nextCursor;
             seenCursors.add(cursor);
+          }
+          // A resumed cursor omits newer replies on the platform. Refresh the
+          // head before triage. Older pages can still be stale, so drafts from
+          // a split scan always require a person to approve them.
+          if (complete && previous?.cursor && !postHistorical && postThreadIds.size) {
+            await readPage(null);
           }
         } catch (error) {
           if (error instanceof CommentProviderError && error.options?.providerErrorCode === 'POST_UNAVAILABLE') {
@@ -379,7 +391,7 @@ export class AudienceCommentsSyncService {
             const draftOutcome = await this.processIncomingThreadPolicy(
               organizationId,
               threadId,
-              options
+              previous ? { ...options, requireReview: true } : options
             );
             if (draftOutcome?.draftCreated) generatedDraftsCount += 1;
           }
@@ -718,7 +730,9 @@ export class AudienceCommentsSyncService {
   async processIncomingThreadPolicy(
     organizationId: string,
     threadId: string,
-    options: Pick<SyncChannelOptions, 'modelRunner' | 'onDraftReady'> = {}
+    options: Pick<SyncChannelOptions, 'modelRunner' | 'onDraftReady'> & {
+      requireReview?: boolean;
+    } = {}
   ) {
     const thread = await this.repo.findThreadById(organizationId, threadId);
     if (
@@ -774,7 +788,7 @@ export class AudienceCommentsSyncService {
     }
 
     return this.generateDraftForThread(organizationId, threadId, {
-      source: effective.mode === 'AUTOMATIC' ? 'AI_AUTO' : 'AI_SEMI_AUTO',
+      source: effective.mode === 'AUTOMATIC' && !options.requireReview ? 'AI_AUTO' : 'AI_SEMI_AUTO',
       modelRunner: options.modelRunner,
       onDraftReady: options.onDraftReady,
     });
