@@ -283,6 +283,7 @@ export const useMenuItem = () => {
     { ...entry('/content'), step: 3 },
     { ...entry('/launches'), step: 4 },
     { ...entry('/analytics'), step: 5 },
+    { name: t('audience_comments_title', 'Comments'), path: '/comments', icon: null, step: 6 },
   ];
   // «Интеграции» и «Оплата» выпали из меню 08.09.2026 при переходе на
   // конвейер (`5b6d2a1ae`): в макете `NavConveyor.dc.html` их не было, а

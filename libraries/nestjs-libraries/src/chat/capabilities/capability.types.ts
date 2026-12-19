@@ -43,6 +43,7 @@ export const CAPABILITY_GROUPS = [
   'media',
   'ai-settings',
   'analytics',
+  'comments',
 ] as const;
 export type CapabilityGroup = (typeof CAPABILITY_GROUPS)[number];
 

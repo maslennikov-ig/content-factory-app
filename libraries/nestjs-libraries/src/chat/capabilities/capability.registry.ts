@@ -121,6 +121,7 @@ import {
 import { VIDEO_ACCESS_CAPABILITIES_V2 } from './catalogue/video-access.capabilities.v2';
 import { VIDEO_CAPABILITIES_V1 } from './catalogue/video.capabilities';
 import { ELEVENLABS_CAPABILITIES } from './catalogue/elevenlabs.capabilities';
+import { AUDIENCE_COMMENTS_CAPABILITIES } from './catalogue/audience-comments.capabilities';
 import { mediaGenerate, mediaKeep, mediaLibrary } from './catalogue/media.capabilities';
 import { MEDIA_UPLOAD_CAPABILITIES_V1 } from './catalogue/media-upload.capabilities.v1';
 import {
@@ -165,6 +166,7 @@ export const CAPABILITY_CATALOGUE: readonly CapabilityDeclaration[] = [
   ...VIDEO_CAPABILITIES_V1 as readonly CapabilityDeclaration[],
   ...VIDEO_ACCESS_CAPABILITIES_V2 as readonly CapabilityDeclaration[],
   ...ELEVENLABS_CAPABILITIES as readonly CapabilityDeclaration[],
+  ...AUDIENCE_COMMENTS_CAPABILITIES as readonly CapabilityDeclaration[],
   workspaceSnapshot as CapabilityDeclaration,
   channelsList as CapabilityDeclaration,
   pieceList as CapabilityDeclaration,

@@ -116,10 +116,10 @@ function listTsFiles(dirRelativePath) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       out.push(
-        ...listTsFiles(path.join(dirRelativePath, entry.name)).map((f) => f)
+        ...listTsFiles(path.posix.join(dirRelativePath, entry.name)).map((f) => f)
       );
     } else if (entry.name.endsWith('.ts') && entry.name !== 'index.ts') {
-      out.push(path.join(dirRelativePath, entry.name));
+      out.push(path.posix.join(dirRelativePath, entry.name));
     }
   }
   return out;

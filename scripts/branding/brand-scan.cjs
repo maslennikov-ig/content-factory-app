@@ -22,6 +22,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const repositoryRoot = path.resolve(__dirname, '..', '..');
+// Allowlist entries and scan results use repository paths on every OS.
+const repoPath = (root, file) => path.relative(root, file).split(path.sep).join('/');
 
 const BRAND_PATTERN = /postiz|gitroom/i;
 
@@ -249,7 +251,7 @@ function scanLocaleProductName(root) {
       if (value.includes(PRODUCT_NAME)) continue;
 
       violations.push({
-        file: path.relative(root, file),
+        file: repoPath(root, file),
         line: 0,
         text: `${key}: ${value.trim().slice(0, 160)}`,
         kind: 'localised-product-name',
@@ -273,7 +275,7 @@ function scan({ root = repositoryRoot } = {}) {
   const allowed = [];
 
   for (const target of collectTargets(root)) {
-    const relativePath = path.relative(root, target.file);
+    const relativePath = repoPath(root, target.file);
 
     if (BRAND_PATTERN.test(path.basename(target.file))) {
       violations.push({

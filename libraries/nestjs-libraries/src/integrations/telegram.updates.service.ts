@@ -123,7 +123,42 @@ type PostCommitEffect =
       kind: 'answer-callback';
       callbackQueryId: string;
       text: string;
+    }
+  | {
+      kind: 'comment-callback';
+      action: Extract<TelegramUpdateAction, { kind: 'comment-callback' }>;
+    }
+  | {
+      kind: 'discussion-comment';
+      action: Extract<TelegramUpdateAction, { kind: 'discussion-reply' }>;
+      channelChatId: string;
+      channelMessageId: string;
+      context: TelegramDiscussionCommentContext;
     };
+
+export interface TelegramDiscussionCommentContext {
+  publishedAt?: Date;
+  editedAt?: Date;
+  isBot?: boolean;
+  senderChatId?: string;
+}
+
+export interface TelegramAudienceCommentsHandler {
+  handleCallback(
+    bot: unknown,
+    action: Extract<TelegramUpdateAction, { kind: 'comment-callback' }>
+  ): Promise<void>;
+  handleDiscussionReply(
+    action: Extract<TelegramUpdateAction, { kind: 'discussion-reply' }>,
+    channelChatId: string,
+    channelMessageId: string,
+    context: TelegramDiscussionCommentContext
+  ): Promise<void>;
+  handlePendingEdit?(
+    bot: unknown,
+    message: TelegramMessageLike
+  ): Promise<boolean>;
+}
 
 const isDuplicateReceipt = (error: unknown) => {
   const failure = error as {
@@ -177,11 +212,20 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
   private telegramConflictWarningLogged = false;
   private businessConnectionTableWarningLogged = false;
   private agentChannel?: TelegramAgentChannelHandler;
+  private audienceCommentsHandler?: TelegramAudienceCommentsHandler;
 
   constructor(private readonly prisma: PrismaService) {}
 
   registerAgentChannel(handler: TelegramAgentChannelHandler) {
     this.agentChannel = handler;
+  }
+
+  registerAudienceCommentsHandler(handler: TelegramAudienceCommentsHandler) {
+    this.audienceCommentsHandler = handler;
+  }
+
+  getAudienceCommentsBot() {
+    return process.env.TELEGRAM_TOKEN ? this.bot : undefined;
   }
 
   onModuleInit() {
@@ -335,9 +379,23 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
         ? { offset: cursor._max.updateId + 1 }
         : {}),
       timeout: 20,
-      allowed_updates: this.agentChannel
-        ? ['message', 'channel_post', 'message_reaction_count', 'callback_query', 'business_connection']
-        : ['message', 'channel_post', 'message_reaction_count', 'business_connection'],
+      allowed_updates:
+        this.agentChannel || this.audienceCommentsHandler
+          ? [
+              'message',
+              'edited_message',
+              'channel_post',
+              'message_reaction_count',
+              'callback_query',
+              'business_connection',
+            ]
+          : [
+              'message',
+              'edited_message',
+              'channel_post',
+              'message_reaction_count',
+              'business_connection',
+            ],
     })) as unknown as TelegramUpdateLike[];
 
     // The lease was taken before a long poll that runs for up to 20 seconds,
@@ -701,11 +759,18 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
         if (effect.kind === 'send-message') {
           await this.bot.sendMessage(effect.chatId, effect.message);
         } else if (effect.kind === 'agent-message') {
-          await this.agentChannel?.handleIncomingMessage(
-            this.bot,
-            effect.member,
-            effect.message
-          );
+          const consumed =
+            await this.audienceCommentsHandler?.handlePendingEdit?.(
+              this.bot,
+              effect.message
+            );
+          if (!consumed) {
+            await this.agentChannel?.handleIncomingMessage(
+              this.bot,
+              effect.member,
+              effect.message
+            );
+          }
         } else if (effect.kind === 'agent-callback') {
           await this.agentChannel?.handleCallbackQuery(
             this.bot,
@@ -716,6 +781,18 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
           await this.bot.answerCallbackQuery?.(effect.callbackQueryId, {
             text: effect.text,
           });
+        } else if (effect.kind === 'comment-callback') {
+          await this.audienceCommentsHandler?.handleCallback(
+            this.bot,
+            effect.action
+          );
+        } else if (effect.kind === 'discussion-comment') {
+          await this.audienceCommentsHandler?.handleDiscussionReply(
+            effect.action,
+            effect.channelChatId,
+            effect.channelMessageId,
+            effect.context
+          );
         }
       } catch (error) {
         this.logger.warn(
@@ -735,6 +812,16 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
     if (action.kind === 'business-connection') {
       await this.applyBusinessConnectionUpdate(transaction, action);
       return;
+    }
+
+    if (action.kind === 'comment-callback') {
+      if (!this.audienceCommentsHandler) {
+        return;
+      }
+      return {
+        kind: 'comment-callback',
+        action,
+      };
     }
 
     if (action.kind === 'agent-callback') {
@@ -955,8 +1042,37 @@ export class TelegramUpdatesService implements OnModuleInit, OnModuleDestroy {
         channelMessageId: parent.channelMessageId,
         commentCount: 1,
       },
-      update: { commentCount: { increment: 1 } },
+      update: action.isEdit ? {} : { commentCount: { increment: 1 } },
     });
+
+    if (this.audienceCommentsHandler && action.text) {
+      // The parser exposes the discussion linkage. Preserve the native
+      // message timestamp and sender metadata for policy admission.
+      const observed = (update?.edited_message ?? update?.message) as
+        | (TelegramMessageLike & {
+            date?: number;
+            edit_date?: number;
+            from?: { is_bot?: boolean };
+            sender_chat?: { id?: number | string };
+          })
+        | undefined;
+      const telegramDate = (seconds?: number) =>
+        Number.isFinite(seconds) && seconds! > 0 ? new Date(seconds! * 1000) : undefined;
+      return {
+        kind: 'discussion-comment',
+        action,
+        channelChatId: parent.channelChatId,
+        channelMessageId: parent.channelMessageId,
+        context: {
+          publishedAt: telegramDate(observed?.date),
+          editedAt: telegramDate(observed?.edit_date),
+          isBot: observed?.from?.is_bot,
+          senderChatId: observed?.sender_chat?.id != null
+            ? String(observed.sender_chat.id)
+            : undefined,
+        },
+      };
+    }
   }
 
   async getConnection(word: string) {

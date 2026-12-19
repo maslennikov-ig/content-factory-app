@@ -26,12 +26,14 @@ export const PostPreviewDialog = ({
   onClose,
   postId,
   piece,
+  commentsHref,
 }: {
   open: boolean;
   onClose: () => void;
   postId: string;
   /** Provenance only from the authenticated calendar; never from public preview. */
   piece?: { id: string; code: string; title: string } | null;
+  commentsHref?: string;
 }) => {
   const fetch = useFetch();
   const t = useT();
@@ -56,10 +58,17 @@ export const PostPreviewDialog = ({
       title={t('post_preview', 'Post preview')}
       className="max-w-[1400px]"
       footer={
-        <Button variant="secondary" onClick={onClose}>
-          <CloseIconSmall aria-hidden />
-          {t('close', 'Close')}
-        </Button>
+        <>
+          {commentsHref && (
+            <ButtonLink href={commentsHref} variant="secondary" onClick={onClose}>
+              {t('audience_comments_title', 'Comments')}
+            </ButtonLink>
+          )}
+          <Button variant="secondary" onClick={onClose}>
+            <CloseIconSmall aria-hidden />
+            {t('close', 'Close')}
+          </Button>
+        </>
       }
     >
       {piece && <p className="cf-caption text-cf-ink-muted mb-[16px]">

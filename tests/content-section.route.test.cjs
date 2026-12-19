@@ -155,6 +155,14 @@ describe('content lives in the working menu', () => {
 });
 
 describe('the Content screen', () => {
+  // Let language changes and the first SWR response settle before assertions.
+  const renderTab = async (language, initialTab) => {
+    await React.act(async () => {
+      await i18n.changeLanguage(language);
+      render(withLanguage(language, React.createElement(contentScreen.ContentSectionScreen, { initialTab })));
+    });
+  };
+
   // `content-factory-next-odb8` cut the section to three questions
   // (`docs/product/content-section-map.md` §3): who writes, what is written
   // next, and where a fact came from. «Источники» left the strip outright;
@@ -182,29 +190,15 @@ describe('the Content screen', () => {
       'ru',
       ['Черновики', 'Новый черновик', 'Откуда идеи', 'Откуда факты'],
     ],
-  ])('shows five tabs in %s, in the order the design fixed', (locale, labels) => {
-    render(
-      withLanguage(
-        locale,
-        React.createElement(contentScreen.ContentSectionScreen, {
-          initialTab: 'materials',
-        })
-      )
-    );
+  ])('shows five tabs in %s, in the order the design fixed', async (locale, labels) => {
+    await renderTab(locale, 'materials');
 
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual(labels);
   });
 
-  test('leaves the single top heading to the upper shell', () => {
-    render(
-      withLanguage(
-        'en',
-        React.createElement(contentScreen.ContentSectionScreen, {
-          initialTab: 'materials',
-        })
-      )
-    );
+  test('leaves the single top heading to the upper shell', async () => {
+    await renderTab('en', 'materials');
 
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     // The container's own header carries a second `h1` and a second set of
@@ -212,15 +206,8 @@ describe('the Content screen', () => {
     expect(source('screen')).toContain('showHeader={false}');
   });
 
-  test('the Brief tab opens on the intake alone, with no manual brief behind a switch', () => {
-    render(
-      withLanguage(
-        'ru',
-        React.createElement(contentScreen.ContentSectionScreen, {
-          initialTab: 'brief',
-        })
-      )
-    );
+  test('the Brief tab opens on the intake alone, with no manual brief behind a switch', async () => {
+    await renderTab('ru', 'brief');
 
     /*
       Владелец 22.09.2026 (`content-factory-next-97dq.36`): «предлагаю
@@ -240,15 +227,8 @@ describe('the Content screen', () => {
     expect(source('screen')).not.toContain('BriefViewSwitch');
   });
 
-  test('the Material tab mounts the library rather than a placeholder', () => {
-    render(
-      withLanguage(
-        'en',
-        React.createElement(contentScreen.ContentSectionScreen, {
-          initialTab: 'materials',
-        })
-      )
-    );
+  test('the Material tab mounts the library rather than a placeholder', async () => {
+    await renderTab('en', 'materials');
 
     // `content-factory-next-07h.7` filled the tab. The panel now belongs to
     // the container, which asks the server for the pieces; with no server
@@ -261,29 +241,22 @@ describe('the Content screen', () => {
     expect(source('screen')).toContain('PiecesContainer');
   });
 
-  test.each(['materials', 'archive'])('opens the single pieces table for %s', (initialTab) => {
-    render(withLanguage('ru', React.createElement(contentScreen.ContentSectionScreen, { initialTab })));
+  test.each(['materials', 'archive'])('opens the single pieces table for %s', async (initialTab) => {
+    await renderTab('ru', initialTab);
     const panel = screen.getByRole('tabpanel');
     expect(panel.querySelector('[data-content-panel="pieces"]')).not.toBeNull();
     expect(within(panel).queryByRole('radiogroup')).toBeNull();
     expect(panel.textContent).not.toContain('Что уже написали');
   });
 
-  test('content-factory-next-fn33.60 — the address follows the tab, so a reload lands where the screen already is', () => {
+  test('content-factory-next-fn33.60 — the address follows the tab, so a reload lands where the screen already is', async () => {
     dom.window.history.replaceState(null, '', '/content?tab=materials');
-    render(
-      withLanguage(
-        'ru',
-        React.createElement(contentScreen.ContentSectionScreen, {
-          initialTab: 'materials',
-        })
-      )
-    );
+    await renderTab('ru', 'materials');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Новый черновик' }));
+    await React.act(async () => fireEvent.click(screen.getByRole('tab', { name: 'Новый черновик' })));
     expect(dom.window.location.search).toBe('?tab=brief');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Откуда идеи' }));
+    await React.act(async () => fireEvent.click(screen.getByRole('tab', { name: 'Откуда идеи' })));
     expect(dom.window.location.search).toBe('?tab=leads');
   });
 
@@ -418,8 +391,8 @@ describe('the Content frame is reviewable without a network', () => {
  test('NavConveyor keeps its order, step numbers and separate destinations', async () => {
    const { assistantMenu, workMenu, secondaryMenu, adminMenu } = await menuFor('ru');
    expect(assistantMenu.map((item) => item.path)).toEqual(['/agents']);
-   expect(workMenu.map((item) => item.path)).toEqual(['/onboarding', '/content?tab=avatars', '/channels', '/content', '/launches', '/analytics']);
-   expect(workMenu.map((item) => item.step)).toEqual([0, 1, 2, 3, 4, 5]);
+   expect(workMenu.map((item) => item.path)).toEqual(['/onboarding', '/content?tab=avatars', '/channels', '/content', '/launches', '/analytics', '/comments']);
+   expect(workMenu.map((item) => item.step)).toEqual([0, 1, 2, 3, 4, 5, 6]);
    // 2q28.26: «Плагины» and «Интеграции» are upstream surfaces a member is
    // not offered; they stay in the list marked `hide`, so the superadmin sees
    // them marked (97dq.100). «Агент» is back with kcxz.17.
@@ -428,13 +401,23 @@ describe('the Content frame is reviewable without a network', () => {
    expect(adminMenu.map((item) => item.path)).toEqual(['/billing', '/settings']);
  });
 
+ test.each([['ru', 'Комментарии'], ['en', 'Comments']])('the comments route is named and readable by every workspace role (%s)', async (language, name) => {
+   const { workMenu, all } = await menuFor(language);
+   const comments = workMenu.find((item) => item.path === '/comments');
+   expect(comments.name).toBe(name);
+   expect(all).toContain(comments);
+   for (const role of ['USER', 'EDITOR', 'ADMIN']) {
+     expect(menu.filterMenu([comments], { role }, false)).toEqual([comments]);
+   }
+ });
+
  test('a hidden menu entry keeps its page title', async () => {
    const { all } = await menuFor('ru');
    expect(all.map((item) => item.path)).toEqual(
      expect.arrayContaining(['/agents', '/plugs', '/analytics'])
    );
  });
- test('a sidebar navigation updates the already mounted content screen', () => {
+ test('a sidebar navigation updates the already mounted content screen', async () => {
    const { loadWithMocks } = require('./helpers/load-ts-with-mocks.cjs');
    const { ContentSectionScreen } = loadWithMocks(FILES.screen, {
      '@contentfactory/react/helpers/variable.context': {useVariables: () => ({language: 'ru'})},
@@ -443,13 +426,14 @@ describe('the Content frame is reviewable without a network', () => {
      './pieces/pieces.container': {PiecesContainer: () => React.createElement('div', null, 'pieces content')},
    });
    const draw = (initialTab) => React.createElement(ContentSectionScreen, { initialTab });
-   const view = render(draw('materials'));
+   let view;
+   await React.act(async () => { view = render(draw('materials')); });
    expect(screen.getAllByRole('tab')).toHaveLength(4);
-   view.rerender(draw('avatars'));
+   await React.act(async () => view.rerender(draw('avatars')));
    expect(screen.queryAllByRole('tab')).toHaveLength(0);
    expect(screen.queryByRole('heading', {level: 1})).toBeNull();
    expect(screen.getByText(contentScreen.contentSectionCopy.ru.avatarDescription)).toBeTruthy();
-   view.rerender(draw('materials'));
+   await React.act(async () => view.rerender(draw('materials')));
    expect(screen.getAllByRole('tab')).toHaveLength(4);
    expect(screen.queryByRole('heading', {level: 1})).toBeNull();
  });

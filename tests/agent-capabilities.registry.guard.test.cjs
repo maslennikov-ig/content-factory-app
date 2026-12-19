@@ -194,6 +194,9 @@ describe('agent capability registry', () => {
     'ai.key.enter',
     'ai.key.clear',
     'ai.search_key.clear',
+    'comments.settings_update',
+    'comments.automation_pause',
+    'comments.automation_resume',
   ];
 
   test('EDITOR is offered every capability but the channel’s life and the AI settings, which are ADMIN’s', () => {

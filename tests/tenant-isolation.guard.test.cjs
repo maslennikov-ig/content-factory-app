@@ -514,6 +514,10 @@ const ALLOWED = new Map([
     `${LIBRARY}/analytics-results/tracked-links.repository.ts analyticsTrackedLink.findUnique in resolveAndIncrementRedirectClick`,
     'Public short-link redirect (`GET /r/:code`, `honey-6q0pkh`): the random short code in the public URL is how the redirect resolves which workspace owns the link. It selects only `id`, `organizationId` and `targetUrl`, writes the aggregate daily click counter under `organizationId_id` / `organizationId_linkId_dayBucket`, and returns only the validated `http(s)` `targetUrl` (never any workspace or post metadata).',
   ],
+  [
+    `${LIBRARY}/audience-comments/telegram/audience-comments-telegram.service.ts audienceCommentDraft.findFirst in resolveDraftOrganizationByCard`,
+    'Inbound Telegram Bot callback (`cf_cmt:`): resolves the owning workspace strictly from the `(telegramChatId, telegramMessageId)` binding of the sent approval card, selecting only `organizationId` before `handleCallback` authorizes `fromTelegramUserId` against that workspace.',
+  ],
 ]);
 
 /**

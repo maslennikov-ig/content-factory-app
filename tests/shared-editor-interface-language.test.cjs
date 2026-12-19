@@ -398,6 +398,12 @@ const channelsCopy = {
 const ChannelScreen = loadWithMocks(
   'apps/frontend/src/components/channels/channel-screen.tsx',
   {
+    '@contentfactory/react/translation/get.transation.service.client': {
+      useT: () => {
+        const locale = language.useInterfaceLanguage();
+        return (key, fallback) => key === 'audience_comments_title' && locale === 'ru' ? 'Комментарии' : fallback;
+      },
+    },
     '@contentfactory/react/layout/hint': {
       Hint: ({ children }) => h('span', null, children),
     },

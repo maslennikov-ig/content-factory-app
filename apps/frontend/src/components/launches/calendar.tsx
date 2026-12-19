@@ -1505,6 +1505,11 @@ const CalendarItem: FC<{
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const closePreview = useCallback(() => setPreviewId(null), []);
+  const previewPost = members.find((member) => member.id === (previewId || post.id));
+  const commentsHref = previewPost?.state === 'PUBLISHED' &&
+    previewPost.integration?.id && previewPost.releaseId && previewPost.releaseId !== 'missing'
+    ? `/comments?integrationId=${encodeURIComponent(previewPost.integration.id)}&externalPostId=${encodeURIComponent(previewPost.releaseId)}`
+    : undefined;
 
   const [{ opacity }, dragRef] = useDrag(
     () => ({
@@ -1855,7 +1860,8 @@ const CalendarItem: FC<{
         open={Boolean(previewId)}
         onClose={closePreview}
         postId={previewId || post.id}
-        piece={members.find(member => member.id === (previewId || post.id))?.piece ?? null}
+        piece={previewPost?.piece ?? null}
+        commentsHref={commentsHref}
       />
     </div>
   );

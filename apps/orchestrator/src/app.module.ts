@@ -21,6 +21,8 @@ import { HealthController } from '@contentfactory/orchestrator/health.controller
 import { WorkerReadinessService } from './worker-readiness.service';
 import { AnalyticsActivityV1 } from '@contentfactory/orchestrator/activities/analytics.activity.v1';
 import { PostMetricsSyncActivityV1 } from './activities/post.metrics.sync.activity.v1';
+import { AudienceCommentsActivityV1 } from './activities/audience-comments.activity.v1';
+import { AudienceCommentsModule } from '@contentfactory/nestjs-libraries/audience-comments/audience-comments.module';
 import { AnalyticsResultsModule } from '@contentfactory/nestjs-libraries/analytics-results/analytics-results.module';
 import { NewsletterActivityV1 } from '@contentfactory/orchestrator/activities/newsletter.activity.v1';
 import { ContentLeadCheckActivity } from '@contentfactory/orchestrator/activities/content-lead-check.activity';
@@ -47,6 +49,7 @@ const activities = [
   IntegrationsActivity,
   AnalyticsActivityV1,
   PostMetricsSyncActivityV1,
+  AudienceCommentsActivityV1,
   NewsletterActivityV1,
   ContentLeadCheckActivity,
 ];
@@ -54,6 +57,7 @@ const activities = [
   imports: [
     DatabaseModule,
     AnalyticsResultsModule,
+    AudienceCommentsModule,
     SocialFactoryModule,
     VideoModule,
     getTemporalModule(true, require.resolve('./workflows'), activities),

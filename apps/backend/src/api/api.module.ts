@@ -92,6 +92,8 @@ import { ContentTextQualityController } from '@contentfactory/backend/api/routes
 // `IntakeService`, и по той же причине (`content-factory-next-tu3k.9`).
 import { ContentPieceController } from '@contentfactory/backend/api/routes/content-piece.controller';
 import { PreviewReviewControllerV1 } from './routes/preview-review.v1.controller';
+import { AudienceCommentsController } from './routes/audience-comments.controller';
+import { AudienceCommentsWebhookController } from './routes/audience-comments-webhook.controller';
 import { ShortLinkRedirectController } from './routes/short-link-redirect.controller';
 import { PreviewReviewRateGuardV1 } from './routes/preview-review.v1.guard';
 import { PreviewReviewServiceV1 } from '@contentfactory/nestjs-libraries/preview-review/v1/preview-review.service';
@@ -136,6 +138,7 @@ const authenticatedController = [
   ContentIntakeController,
   ContentPieceController,
   ContentTextQualityController,
+  AudienceCommentsController,
 ];
 @Module({
   imports: [UploadModule],
@@ -161,6 +164,7 @@ const authenticatedController = [
     McpOAuthController,
     McpController,
     McpMediaControllerV1,
+    AudienceCommentsWebhookController,
     ...authenticatedController,
   ],
   providers: [

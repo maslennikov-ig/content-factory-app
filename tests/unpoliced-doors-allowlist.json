@@ -74,7 +74,9 @@
     "POST /preview-review/v1/posts/:postId/grants": "The scoped review service requires active team membership for the exact live post before issuing a hashed expiring grant. Guests cannot issue links; the request must pass the application origin/header check.",
     "DELETE /preview-review/v1/posts/:postId/grants/:grantId": "The scoped review service requires active team membership and binds revocation to the verified post/workspace. Guest grants cannot revoke or manage another grant.",
     "POST /preview-review/v1/posts/:postId/grants/:grantId/reissue": "The scoped review service requires active team membership, revokes only the matching post/workspace grant and creates a new hashed bearer in the same transaction. Guests cannot replace links.",
-    "POST /preview-review/v1/posts/:postId/session": "A valid exact-post member/grant is revalidated before a short post-scoped HttpOnly media cookie is issued. The exchange adds no commenting, editing, grant-management or publication authority beyond the original credential."
+    "POST /preview-review/v1/posts/:postId/session": "A valid exact-post member/grant is revalidated before a short post-scoped HttpOnly media cookie is issued. The exchange adds no commenting, editing, grant-management or publication authority beyond the original credential.",
+    "POST /webhooks/comments/meta": "Provider-native inbound webhook mounted outside AuthMiddleware; verifies Meta X-Hub-Signature-256 HMAC-SHA256 before accepting any event, matching POST /stripe.",
+    "POST /webhooks/comments/vk": "Provider-native inbound webhook mounted outside AuthMiddleware; verifies VK Callback API secret in constant time before accepting any event, matching POST /stripe."
   },
   "sideEffectGets": {
     "_about": "GET doors that act rather than read (content-factory-next-zg8w, review F5 of the fifteenth walk). The changing-door scan above skips GET, so each one is named here and must carry @CheckPolicies; tests/roles-matrix.guard.test.cjs holds it.",

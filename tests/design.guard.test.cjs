@@ -4,6 +4,7 @@ const { execFileSync } = require('node:child_process');
 const ts = require('typescript');
 
 const repositoryRoot = path.resolve(__dirname, '..');
+const repositoryRelative = (file) => path.relative(repositoryRoot, file).split(path.sep).join('/');
 
 /**
  * Style guard for the desert-lab design system.
@@ -28,8 +29,8 @@ const scan = (pattern, roots = SCAN_ROOTS) => {
   try {
     output = execFileSync(
       'grep',
-      ['-rlE', pattern, ...roots, '--include=*.tsx', '--include=*.jsx'],
-      { cwd: repositoryRoot, encoding: 'utf8' }
+      ['-rlE', '-f', '-', ...roots, '--include=*.tsx', '--include=*.jsx'],
+      { cwd: repositoryRoot, encoding: 'utf8', input: `${pattern}\n` }
     );
   } catch (error) {
     // grep exits 1 when it matches nothing. That is the state this guard is
@@ -783,7 +784,7 @@ const collectOffRhythmGeometry = (
   sources = Object.fromEntries(
     GEOMETRY_ROOTS.flatMap((root) =>
       geometrySourceFiles(path.join(repositoryRoot, root)).map((filePath) => [
-        path.relative(repositoryRoot, filePath),
+        repositoryRelative(filePath),
         fs.readFileSync(filePath, 'utf8'),
       ])
     )
@@ -809,7 +810,7 @@ const sharedLibrarySources = () =>
     sourceFiles(
       path.join(repositoryRoot, 'libraries/react-shared-libraries/src')
     ).map((filePath) => [
-      path.relative(repositoryRoot, filePath),
+      repositoryRelative(filePath),
       fs.readFileSync(filePath, 'utf8'),
     ])
   );
@@ -845,7 +846,7 @@ const countNamedOversizedRadii = (
     ['apps/frontend/src', 'libraries/react-shared-libraries/src'].flatMap(
       (root) =>
         sourceFiles(path.join(repositoryRoot, root)).map((filePath) => [
-          path.relative(repositoryRoot, filePath),
+          repositoryRelative(filePath),
           fs.readFileSync(filePath, 'utf8'),
         ])
     )
@@ -876,7 +877,7 @@ const loadingAnimationDebt = () =>
   Object.fromEntries(
     sourceFiles(path.join(repositoryRoot, 'apps/frontend/src'))
       .map((filePath) => [
-        path.relative(repositoryRoot, filePath),
+        repositoryRelative(filePath),
         fs.readFileSync(filePath, 'utf8'),
       ])
       .filter(([file]) => !file.startsWith('apps/frontend/src/components/ui/'))
@@ -993,7 +994,7 @@ describe('Content Factory style guard', () => {
     const files = ['apps/frontend/src', 'libraries/react-shared-libraries/src']
       .flatMap((root) => sourceFiles(path.join(repositoryRoot, root)))
       .map((absolute) => ({
-        file: path.relative(repositoryRoot, absolute),
+        file: repositoryRelative(absolute),
         source: fs.readFileSync(absolute, 'utf8'),
       }));
     const offenders = findSharedControlHeightOffenders(files);
@@ -1024,7 +1025,7 @@ describe('Content Factory style guard', () => {
     const files = sourceFiles(
       path.join(repositoryRoot, 'apps/frontend/src')
     ).map((absolute) => ({
-      file: path.relative(repositoryRoot, absolute),
+      file: repositoryRelative(absolute),
       source: fs.readFileSync(absolute, 'utf8'),
     }));
     const offending = new Set(
@@ -1101,7 +1102,7 @@ describe('Content Factory style guard', () => {
     const files = sourceFiles(
       path.join(repositoryRoot, 'apps/frontend/src')
     ).map((absolute) => ({
-      file: path.relative(repositoryRoot, absolute),
+      file: repositoryRelative(absolute),
       source: fs.readFileSync(absolute, 'utf8'),
     }));
     const offending = new Set(

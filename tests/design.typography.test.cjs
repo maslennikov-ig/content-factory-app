@@ -129,7 +129,7 @@ const collect = () => {
   const occurrences = new Map();
   for (const root of ROOTS) {
     for (const filePath of sourceFiles(path.join(repositoryRoot, root))) {
-      const file = path.relative(repositoryRoot, filePath);
+      const file = path.relative(repositoryRoot, filePath).split(path.sep).join('/');
       const source = fs.readFileSync(filePath, 'utf8');
       for (const fragment of literalFragments(file, source)) {
         for (const value of offTokenTypography(fragment)) {
@@ -428,7 +428,7 @@ describe('Content Factory marketing display token', () => {
     const users = [];
     for (const root of ROOTS) {
       for (const filePath of sourceFiles(path.join(repositoryRoot, root))) {
-        const file = path.relative(repositoryRoot, filePath);
+        const file = path.relative(repositoryRoot, filePath).split(path.sep).join('/');
         const source = fs.readFileSync(filePath, 'utf8');
         for (const fragment of literalFragments(file, source)) {
           if (/(?:^|\s)cf-display-xl(?:\s|$)/.test(fragment)) {

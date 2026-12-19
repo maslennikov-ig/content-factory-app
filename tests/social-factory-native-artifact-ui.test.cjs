@@ -20,17 +20,30 @@ const {SocialFactoryCampaign}=loadWithMocks('apps/frontend/src/components/social
  react:React,swr:require('swr'),
  '@contentfactory/helpers/utils/custom.fetch':{useFetch:()=>async(url,options)=>{requests.push({url,method:options?.method??'GET',body:options?.body});return requestResult?.(url,options)??{ok:true,json:async()=>structuredClone(saved)};}},
  '@contentfactory/react/translation/use-interface-language':{useInterfaceLanguage:()=>language},
+ '@contentfactory/react/translation/get.transation.service.client':{useT:()=> (key,fallback)=>key==='audience_comments_title'&&language==='ru'?'Комментарии':fallback},
  '@contentfactory/react/form/button':{Button:({children,onClick,disabled,loading})=>React.createElement('button',{onClick,disabled:disabled||loading,'aria-busy':loading||undefined},children)},
  '@contentfactory/react/form/button-link':{ButtonLink:({children,href})=>React.createElement('a',{href},children)},
  '@contentfactory/react/form/select':{Select:({children,name,value,onChange,disabled,label})=>React.createElement('select',{name,value,onChange,disabled,'aria-label':label},children)},
  '@contentfactory/react/form/textarea':{Textarea:()=>null},
  '../ui/surface':{Status:({children})=>React.createElement('span',null,children),SkeletonRows:()=>React.createElement('p',null,'loading'),ErrorState:({title,description,action})=>React.createElement('div',{role:'alert'},React.createElement('p',null,title),description?React.createElement('p',null,description):null,action),EmptyState:()=>null},
- '../agents/agent.cards':{AgentCard:({children,aside})=>React.createElement('section',null,aside,children)},
+ '../agents/agent.cards':{AgentCard:({children,aside,footer})=>React.createElement('section',null,aside,children,footer)},
  '../agents/agent.markdown':{AgentMarkdown:({text})=>React.createElement('p',null,text)},
 });
 function Readers(){mutate=useSWRConfig().mutate;return null;}
 function draw(){return render(React.createElement(SWRConfig,{value:{provider:()=>new Map(),dedupingInterval:0,loadingTimeout:0,revalidateOnFocus:false,errorRetryCount:0}},React.createElement(React.Fragment,null,React.createElement(Readers),React.createElement(SocialFactoryCampaign,{campaignId:'campaign-1'}))));}
 beforeEach(()=>{saved=detail(1);requests=[];language='ru';requestResult=undefined;});afterEach(cleanup);
+
+test('campaign and published items link to their scoped comments, using the provider publication ID',async()=>{
+ saved.items[0].state='published';
+ saved.items[0].channelId='channel/1';
+ saved.items[0].publication={provider:'instagram',externalId:'remote+1',publishedAt:'2030-01-01T12:00:00Z',revision:1};
+ const view=draw();
+ await waitFor(()=>expect(view.getAllByRole('link',{name:'Комментарии'})).toHaveLength(2));
+ expect(view.getAllByRole('link',{name:'Комментарии'}).map(link=>link.getAttribute('href'))).toEqual([
+  '/comments?campaignId=campaign-1',
+  '/comments?integrationId=channel%2F1&externalPostId=remote%2B1',
+ ]);
+});
 
 test('a persisted native campaign card opens saved MP4 and ordered carousel assets; exact revalidation and reload expose the new saved version',async()=>{
  const history=JSON.parse(JSON.stringify([{id:'rendered',role:'assistant',parts:[{type:'tool-campaign_render_local_reel',title:'Собрать локальный Reel',toolCallId:'render-call',state:'output-available',output:{ok:true,card:{kind:'campaign',id:'campaign-1'}}}]}]));

@@ -29,6 +29,19 @@ export type TelegramUpdateAction =
       discussionChatId: string;
       discussionMessageId: string;
       parentDiscussionMessageId: string;
+      text?: string;
+      authorId?: string;
+      authorHandle?: string;
+      authorName?: string;
+      isEdit?: boolean;
+    }
+  | {
+      kind: 'comment-callback';
+      callbackQueryId: string;
+      chatId: string;
+      messageId: string;
+      fromUserId: string;
+      data: string;
     }
   | {
       kind: 'support-relay';
@@ -119,6 +132,7 @@ export type TelegramBusinessConnectionLike = {
 export type TelegramUpdateLike = {
   update_id: number;
   message?: TelegramMessageLike;
+  edited_message?: TelegramMessageLike;
   channel_post?: TelegramMessageLike;
   callback_query?: TelegramCallbackQueryLike;
   business_connection?: TelegramBusinessConnectionLike;
@@ -253,9 +267,27 @@ export function parseTelegramUpdate(
         : String(callback.message.chat.id),
       data: callback.data,
     });
+  } else if (
+    present(callback?.id) &&
+    present(callback?.message?.chat?.id) &&
+    present(callback?.message?.message_id) &&
+    typeof callback?.data === 'string' &&
+    callback.data.startsWith('cf_cmt:')
+  ) {
+    actions.push({
+      kind: 'comment-callback',
+      callbackQueryId: String(callback.id),
+      chatId: String(callback.message.chat.id),
+      messageId: String(callback.message.message_id),
+      fromUserId: present(callback.from?.id)
+        ? String(callback.from.id)
+        : String(callback.message.chat.id),
+      data: callback.data,
+    });
   }
 
-  const incoming = update.message || update.channel_post;
+  const incoming = update.message || update.edited_message || update.channel_post;
+  const isEdit = Boolean(!update.message && update.edited_message);
   if (
     !incoming ||
     !present(incoming.chat?.id) ||
@@ -329,11 +361,21 @@ export function parseTelegramUpdate(
       discussionMessageId: String(incoming.message_id),
     });
   } else if (present(incoming.reply_to_message?.message_id)) {
+    const authorName = [incoming.from?.first_name, incoming.from?.last_name]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    const bodyText = incoming.text ?? incoming.caption;
     actions.push({
       kind: 'discussion-reply',
       discussionChatId: String(incoming.chat.id),
       discussionMessageId: String(incoming.message_id),
       parentDiscussionMessageId: String(incoming.reply_to_message.message_id),
+      ...(typeof bodyText === 'string' ? { text: bodyText } : {}),
+      ...(present(incoming.from?.id) ? { authorId: String(incoming.from!.id) } : {}),
+      ...(incoming.from?.username ? { authorHandle: incoming.from.username } : {}),
+      ...(authorName ? { authorName } : {}),
+      ...(isEdit ? { isEdit: true } : {}),
     });
   }
 

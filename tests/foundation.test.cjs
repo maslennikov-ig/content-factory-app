@@ -272,7 +272,7 @@ describe('Content Factory foundation', () => {
           fs.readFileSync(absolute, 'utf8').match(/text-white/g) || []
         ).length;
         if (count) {
-          actualCounts[path.relative(repositoryRoot, absolute)] = count;
+          actualCounts[path.relative(repositoryRoot, absolute).split(path.sep).join('/')] = count;
         }
       }
     };

@@ -17,8 +17,16 @@ model Organization {
   analyticsTrackedPosts      AnalyticsTrackedPost[]
   analyticsPostSnapshots     AnalyticsPostMetricSnapshot[]
   analyticsTrackedLinks      AnalyticsTrackedLink[]
-  analyticsTrackedLinkDaily  AnalyticsTrackedLinkDailyClick[]
-  analyticsLinkSettings      AnalyticsWorkspaceLinkSettings?
+  analyticsTrackedLinkDaily    AnalyticsTrackedLinkDailyClick[]
+  analyticsLinkSettings        AnalyticsWorkspaceLinkSettings?
+  audienceCommentPolicies      AudienceCommentPolicy[]
+  audienceCommentSyncStates    AudienceCommentSyncState[]
+  audienceCommentThreads       AudienceCommentThread[]
+  audienceCommentMessages      AudienceCommentMessage[]
+  audienceCommentDrafts        AudienceCommentDraft[]
+  audienceCommentDeliveries    AudienceCommentDelivery[]
+  audienceCommentFeedback      AudienceCommentFeedbackEvent[]
+  audienceCommentAuditLogs     AudienceCommentAuditLog[]
   id                         String                       @id @default(uuid())
   name                       String
   description                String?
@@ -2829,4 +2837,292 @@ model AnalyticsWorkspaceLinkSettings {
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
   organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// Workspace default, channel, or publication-level audience comment response policy.
+model AudienceCommentPolicy {
+  id                  String       @id @default(uuid())
+  organizationId      String
+  scopeType           String
+  scopeKey            String
+  integrationId       String?
+  trackedPostId       String?
+  mode                String       @default("MANUAL")
+  policyRevision      Int          @default(1)
+  paused              Boolean      @default(false)
+  pausedAt            DateTime?
+  pausedByUserId      String?
+  pauseReason         String?
+  enabledForAutoReply Boolean      @default(false)
+  activatedAt         DateTime?
+  rulesJson           Json         @default("{}")
+  updatedByUserId     String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, scopeKey])
+  @@index([organizationId, integrationId])
+  @@index([organizationId, scopeType])
+}
+
+/// Per-channel synchronization cursor, health, backoff, and resolved provider capability snapshot.
+model AudienceCommentSyncState {
+  id                          String       @id @default(uuid())
+  organizationId              String
+  integrationId               String
+  platform                    String
+  syncCursorJson              Json?
+  lastSyncStartedAt           DateTime?
+  lastSyncSucceededAt         DateTime?
+  lastSyncFailedAt            DateTime?
+  lastSyncStatus              String       @default("IDLE")
+  lastErrorCode               String?
+  lastErrorMessage            String?
+  backoffUntil                DateTime?
+  backfillCompletedAt         DateTime?
+  initialSyncCommentCutoffAt  DateTime?
+  knownCommentCountByPostJson Json?
+  capabilitiesJson            Json?
+  createdAt                   DateTime     @default(now())
+  updatedAt                   DateTime     @updatedAt
+  organization                Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, integrationId])
+  @@index([organizationId, platform])
+  @@index([organizationId, lastSyncStatus])
+}
+
+/// Normalized audience conversation thread tied to a published post or channel discussion.
+model AudienceCommentThread {
+  id                      String                    @id @default(uuid())
+  organizationId          String
+  integrationId           String
+  platform                String
+  trackedPostId           String?
+  postId                  String?
+  campaignId              String?
+  contentPieceId          String?
+  externalPostId          String
+  externalThreadId        String
+  externalPostUrl         String?
+  externalThreadUrl       String?
+  postTitle               String?
+  postCaptionExcerpt      String?
+  postThumbnailUrl        String?
+  postFormat              String?
+  postPublishedAt         DateTime?
+  status                  String                    @default("NEW")
+  priority                String                    @default("NORMAL")
+  category                String?
+  secondaryCategories     Json?
+  isPotentialLead         Boolean                   @default(false)
+  leadScore               Float?
+  leadReason              String?
+  sentiment               String?
+  escalationReason        String?
+  unread                  Boolean                   @default(true)
+  unanswered              Boolean                   @default(true)
+  isHistoricalBackfill    Boolean                   @default(false)
+  ownerReplyCount         Int                       @default(0)
+  autoReplyCount          Int                       @default(0)
+  externalAuthorId        String?
+  externalAuthorHandle    String?
+  externalAuthorName      String?
+  externalAuthorAvatarUrl String?
+  latestCommentText       String?
+  latestCommentAt         DateTime
+  latestCommentHash       String?
+  contextSnapshotJson     Json?
+  contextDigest           String?
+  lastTriagedAt           DateTime?
+  lastSyncedAt            DateTime                  @default(now())
+  deletedRemoteAt         DateTime?
+  retentionExpiresAt      DateTime?
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  organization            Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  messages                AudienceCommentMessage[]
+  drafts                  AudienceCommentDraft[]
+  deliveries              AudienceCommentDelivery[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, integrationId, externalThreadId])
+  @@index([organizationId, status, latestCommentAt])
+  @@index([organizationId, integrationId, status, latestCommentAt])
+  @@index([organizationId, platform, latestCommentAt])
+  @@index([organizationId, isPotentialLead, latestCommentAt])
+  @@index([organizationId, unread, latestCommentAt])
+  @@index([organizationId, unanswered, latestCommentAt])
+  @@index([organizationId, campaignId])
+  @@index([organizationId, trackedPostId])
+  @@index([organizationId, postId])
+}
+
+/// Individual inbound or outbound message within an audience comment thread.
+model AudienceCommentMessage {
+  id                      String                @id @default(uuid())
+  organizationId          String
+  threadId                String
+  integrationId           String
+  platform                String
+  externalCommentId       String
+  parentExternalCommentId String?
+  direction               String
+  authorExternalId        String?
+  authorHandle            String?
+  authorName              String?
+  authorAvatarUrl         String?
+  isChannelOwner          Boolean               @default(false)
+  isBotOrAutomatedAccount Boolean               @default(false)
+  bodyText                String
+  bodyHash                String
+  language                String?
+  remoteState             String                @default("VISIBLE")
+  likeCount               Int?
+  replyCount              Int?
+  externalUrl             String?
+  attachmentsJson         Json?
+  rawMetadataJson         Json?
+  publishedAt             DateTime
+  editedAt                DateTime?
+  deletedAt               DateTime?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  organization            Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  thread                  AudienceCommentThread @relation(fields: [organizationId, threadId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, integrationId, externalCommentId])
+  @@index([organizationId, threadId, publishedAt])
+  @@index([organizationId, direction, publishedAt])
+}
+
+/// Versioned reply draft linked to an exact target comment hash and approval digest.
+model AudienceCommentDraft {
+  id                      String                    @id @default(uuid())
+  organizationId          String
+  threadId                String
+  integrationId           String
+  targetExternalCommentId String
+  targetCommentHash       String
+  revision                Int                       @default(1)
+  source                  String
+  status                  String                    @default("PROPOSED")
+  suggestedText           String
+  currentText             String
+  approvedText            String?
+  approvedDigest          String?
+  language                String?
+  triageCategory          String?
+  confidence              Float?
+  rationale               String?
+  sourcesUsedJson         Json?
+  warningsJson            Json?
+  modelProvider           String?
+  modelId                 String?
+  promptTokens            Int?
+  completionTokens        Int?
+  estimatedCostUsd        Float?
+  approvedByUserId        String?
+  approvedVia             String?
+  approvedAt              DateTime?
+  dismissedByUserId       String?
+  dismissedReason         String?
+  invalidatedReason       String?
+  scheduledSendAt         DateTime?
+  telegramMessageId       String?
+  telegramChatId          String?
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  organization            Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  thread                  AudienceCommentThread     @relation(fields: [organizationId, threadId], references: [organizationId, id], onDelete: Cascade)
+  deliveries              AudienceCommentDelivery[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, threadId, status])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, integrationId, status])
+  @@index([organizationId, scheduledSendAt])
+}
+
+/// Atomic idempotent delivery claim and receipt for outbound comment actions.
+model AudienceCommentDelivery {
+  id                   String                @id @default(uuid())
+  organizationId       String
+  threadId             String
+  draftId              String
+  integrationId        String
+  platform             String
+  idempotencyKey       String
+  actionType           String                @default("REPLY")
+  sentText             String
+  sentDigest           String
+  status               String
+  initiatedVia         String
+  initiatedByUserId    String?
+  policyRevision       Int?
+  externalReplyId      String?
+  externalReplyUrl     String?
+  providerErrorCode    String?
+  providerErrorMessage String?
+  attemptCount         Int                   @default(1)
+  claimedAt            DateTime              @default(now())
+  completedAt          DateTime?
+  reconciledAt         DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  thread               AudienceCommentThread @relation(fields: [organizationId, threadId], references: [organizationId, id], onDelete: Cascade)
+  draft                AudienceCommentDraft  @relation(fields: [organizationId, draftId], references: [organizationId, id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, draftId, actionType])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, threadId, createdAt])
+}
+
+/// Owner edits, approvals, rejections, and reversible channel-scoped learning signals.
+model AudienceCommentFeedbackEvent {
+  id                String       @id @default(uuid())
+  organizationId    String
+  integrationId     String
+  threadId          String
+  draftId           String?
+  eventType         String
+  suggestedText     String?
+  finalText         String?
+  editDiffSummary   String?
+  editShare         Float?
+  reason            String?
+  appliedToLearning Boolean      @default(false)
+  revertedAt        DateTime?
+  learningRuleJson  Json?
+  actorUserId       String?
+  createdAt         DateTime     @default(now())
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, integrationId, createdAt])
+  @@index([organizationId, eventType, createdAt])
+  @@index([organizationId, appliedToLearning])
+}
+
+/// Append-only audit trail for policy switches, pauses, approvals, sends, and sync events.
+model AudienceCommentAuditLog {
+  id             String       @id @default(uuid())
+  organizationId String
+  integrationId  String?
+  threadId       String?
+  draftId        String?
+  deliveryId     String?
+  action         String
+  actorType      String
+  actorUserId    String?
+  detailsJson    Json?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, threadId, createdAt])
+  @@index([organizationId, integrationId, createdAt])
+  @@index([organizationId, action, createdAt])
 }

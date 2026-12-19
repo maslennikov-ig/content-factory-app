@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Content Factory — Концепты раздела «Комментарии» (Desert Lab)</title>
+  <style>
+    :root {
+      --canvas: #EFE9DB;
+      --surface: #FBF8F0;
+      --surface-subtle: #E4DDCB;
+      --surface-raised: #FFFDF6;
+      --ink: #22231A;
+      --ink-muted: #5C5D4C;
+      --ink-inverse: #F4F1E4;
+      --border: #D3CAB3;
+      --border-strong: #B0A68A;
+      --border-control: #847B62;
+      --nav: #E4DDCB;
+      --nav-active: #FBF8F0;
+      --accent: #3F6B2E;
+      --accent-hover: #33581F;
+      --accent-soft: #E1EAD2;
+      --accent-ink: #FFFFFF;
+      --signature: #9C6A16;
+      --info: #2F5A82;
+      --info-soft: #E3EBF3;
+      --warning: #7A4D00;
+      --warning-soft: #F6E7C2;
+      --danger: #8E2B22;
+      --danger-soft: #F6E0DB;
+      --font-sans: "Geologica", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    html.dark {
+      --canvas: #14150F;
+      --surface: #1C1E16;
+      --surface-subtle: #22241B;
+      --surface-raised: #272A1F;
+      --ink: #ECEBDF;
+      --ink-muted: #A6A794;
+      --ink-inverse: #14150F;
+      --border: #33362A;
+      --border-strong: #4B4F3E;
+      --border-control: #7E826D;
+      --nav: #0E0F0A;
+      --nav-active: #22241B;
+      --accent: #7FB03A;
+      --accent-hover: #96C551;
+      --accent-soft: #1F2915;
+      --accent-ink: #0F1409;
+      --signature: #C8922A;
+      --info: #7FA6C8;
+      --info-soft: #161F28;
+      --warning: #D9A02B;
+      --warning-soft: #2A2010;
+      --danger: #D2705C;
+      --danger-soft: #2C1512;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--canvas);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .mono { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.02em; }
+    .caption { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
+    .toolbar {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+      padding: 12px 20px;
+      background: var(--nav);
+      border-bottom: 1px solid var(--border-strong);
+    }
+    .toolbar-brand { font-weight: 650; margin-right: auto; display: flex; align-items: center; gap: 10px; }
+    .cf-mark {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; border-radius: 4px;
+      border: 1px solid var(--signature); color: var(--signature);
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    }
+    .seg {
+      display: inline-flex; border: 1px solid var(--border-control);
+      border-radius: 8px; overflow: hidden; background: var(--surface);
+    }
+    .seg button {
+      border: 0; background: transparent; color: var(--ink-muted);
+      padding: 7px 12px; font-family: var(--font-sans); font-size: 13px; cursor: pointer;
+    }
+    .seg button.active {
+      background: var(--accent); color: var(--accent-ink); font-weight: 600;
+    }
+    .stage { padding: 20px; display: flex; justify-content: center; }
+    .frame {
+      width: 100%; max-width: 1440px;
+      background: var(--canvas);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      overflow: hidden;
+      transition: max-width 200ms ease-out;
+    }
+    .frame.mobile { max-width: 390px; }
+    .app-shell { display: grid; grid-template-columns: 208px 1fr; min-height: 760px; }
+    .frame.mobile .app-shell { grid-template-columns: 1fr; }
+    .sidebar {
+      background: var(--nav); border-right: 1px solid var(--border-strong);
+      padding: 16px 12px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .frame.mobile .sidebar { display: none; }
+    .nav-item {
+      padding: 8px 10px; border-radius: 8px; color: var(--ink-muted);
+      display: flex; justify-content: space-between; align-items: center; font-size: 13px;
+    }
+    .nav-item.active {
+      background: var(--nav-active); color: var(--ink); font-weight: 650;
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .main { display: flex; flex-direction: column; min-width: 0; }
+    .page-head {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .page-head h1 { margin: 0; font-size: 20px; font-weight: 650; margin-right: auto; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 34px; padding: 0 12px; border-radius: 8px;
+      font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border-control); background: var(--surface); color: var(--ink);
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .btn.danger { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+    .btn.quiet { background: transparent; border-color: transparent; color: var(--ink-muted); }
+    .tabs {
+      display: flex; gap: 20px; padding: 0 20px; overflow-x: auto;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+    }
+    .tab {
+      padding: 10px 0; font-size: 13px; color: var(--ink-muted);
+      border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer;
+    }
+    .tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 650; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: 999px; font-family: var(--font-mono); font-size: 11px;
+      border: 1px solid var(--border); background: var(--surface-subtle); color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    .pill.accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .pill.warn { background: var(--warning-soft); border-color: var(--warning); color: var(--warning); }
+    .pill.danger { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+    .pill.info { background: var(--info-soft); border-color: var(--info); color: var(--info); }
+    .filters {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      padding: 12px 20px; border-bottom: 1px solid var(--border);
+    }
+    .concept { display: none; }
+    .concept.active { display: block; }
+
+    /* Concept A: 3-column editorial inbox */
+    .split-a { display: grid; grid-template-columns: 320px 1fr 270px; min-height: 580px; }
+    .frame.mobile .split-a { grid-template-columns: 1fr; }
+    .queue { border-right: 1px solid var(--border); background: var(--surface); }
+    .frame.mobile .queue { border-right: 0; border-bottom: 1px solid var(--border); }
+    .q-row {
+      padding: 12px 14px; border-bottom: 1px solid var(--border); cursor: pointer;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .q-row.selected { background: var(--surface-subtle); box-shadow: inset 3px 0 0 var(--accent); }
+    .q-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .q-text { font-size: 13px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .thread-pane { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--canvas); }
+    .post-card {
+      display: flex; gap: 12px; padding: 12px; border: 1px solid var(--border);
+      border-radius: 8px; background: var(--surface); align-items: center;
+    }
+    .thumb {
+      width: 64px; height: 42px; border-radius: 4px; background: var(--surface-subtle);
+      border: 1px solid var(--border-strong); flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 10px; color: var(--ink-muted);
+    }
+    .msg {
+      padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px;
+      background: var(--surface); display: flex; flex-direction: column; gap: 6px;
+    }
+    .msg.owner { background: var(--accent-soft); border-color: var(--accent); }
+    .msg.draft { background: var(--surface-raised); border-color: var(--info); border-style: dashed; }
+    .composer {
+      border: 1px solid var(--border-control); border-radius: 8px;
+      background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .composer textarea {
+      width: 100%; min-height: 76px; resize: vertical;
+      border: 0; outline: 0; background: transparent; color: var(--ink);
+      font-family: var(--font-sans); font-size: 14px;
+    }
+    .rail-a {
+      border-left: 1px solid var(--border); background: var(--surface);
+      padding: 16px; display: flex; flex-direction: column; gap: 16px;
+    }
+    .frame.mobile .rail-a { border-left: 0; border-top: 1px solid var(--border); }
+    .kv { display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .alert {
+      padding: 10px 12px; border-radius: 8px; font-size: 13px;
+      border: 1px solid var(--warning); background: var(--warning-soft); color: var(--warning);
+    }
+
+    /* Concept B: Publication-first */
+    .split-b { display: grid; grid-template-columns: 300px 1fr; min-height: 580px; }
+    .frame.mobile .split-b { grid-template-columns: 1fr; }
+    .pub-list { border-right: 1px solid var(--border); background: var(--surface); }
+    .pub-item { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 10px; cursor: pointer; }
+    .pub-item.selected { background: var(--surface-subtle); }
+    .b-stream { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+    .b-card {
+      border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+
+    /* Concept C: Focus table + drawer */
+    .split-c { display: grid; grid-template-columns: 1fr 340px; min-height: 580px; }
+    .frame.mobile .split-c { grid-template-columns: 1fr; }
+    .tbl-wrap { overflow-x: auto; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); background: var(--surface-subtle); }
+    tr.selected td { background: var(--surface-subtle); }
+    .drawer-c {
+      border-left: 1px solid var(--border-strong); background: var(--surface-raised);
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .frame.mobile .drawer-c { border-left: 0; border-top: 1px solid var(--border-strong); }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="toolbar-brand">
+      <span class="cf-mark">Cf</span>
+      <span>Концепты раздела «Комментарии» (Desert Lab · DESIGN.md)</span>
+    </div>
+    <div class="seg" id="conceptSwitch">
+      <button data-c="a" class="active">A · Пульт (рекомендуем)</button>
+      <button data-c="b">B · По публикациям</button>
+      <button data-c="c">C · Таблица + карточка</button>
+    </div>
+    <div class="seg" id="vpSwitch">
+      <button data-vp="desktop" class="active">Desktop 1440</button>
+      <button data-vp="mobile">Mobile 390×844</button>
+    </div>
+    <div class="seg" id="themeSwitch">
+      <button data-t="dark" class="active">Тёмная</button>
+      <button data-t="light">Светлая</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="frame" id="frame">
+      <div class="app-shell">
+        <aside class="sidebar">
+          <div class="caption" style="padding: 4px 10px 10px;">Content Factory</div>
+          <div class="nav-item"><span>ИИ-помощник</span></div>
+          <div class="nav-item"><span>Аватары</span></div>
+          <div class="nav-item"><span>Каналы</span></div>
+          <div class="nav-item"><span>Контент</span></div>
+          <div class="nav-item"><span>Календарь</span></div>
+          <div class="nav-item"><span>Аналитика</span></div>
+          <div class="nav-item active"><span>Комментарии</span><span class="pill accent">12</span></div>
+          <div class="nav-item"><span>Настройки</span></div>
+        </aside>
+
+        <main class="main">
+          <header class="page-head">
+            <h1>Комментарии</h1>
+            <span class="pill accent">Синхронизация: 2 мин назад</span>
+            <span class="pill warn">TikTok: только ручная помощь</span>
+            <button class="btn danger">Экстренная пауза</button>
+            <button class="btn primary">Обновить все</button>
+          </header>
+
+          <nav class="tabs">
+            <div class="tab active">Входящие (12)</div>
+            <div class="tab">Ждут согласования (4)</div>
+            <div class="tab">Инсайты и лиды (3)</div>
+            <div class="tab">Калибровка (18/30)</div>
+            <div class="tab">Настройки и площадки (34)</div>
+          </nav>
+
+          <div class="filters">
+            <span class="pill accent">Все площадки</span>
+            <span class="pill">Новые · 5</span>
+            <span class="pill info">Потенциальные клиенты · 3</span>
+            <span class="pill danger">Эскалированы · 2</span>
+            <span class="pill warn">Ошибки · 1</span>
+            <span class="caption" style="margin-left:auto;">Основа: Hootsuite · Front · Buffer · Later</span>
+          </div>
+
+          <!-- CONCEPT A -->
+          <section class="concept active" id="concept-a">
+            <div class="split-a">
+              <div class="queue">
+                <div class="q-row selected">
+                  <div class="q-meta"><span class="mono">YouTube · Полуавтомат</span><span class="pill info">Лид</span></div>
+                  <div class="q-text">Мария К.: Сколько стоит внедрение системы для нашей команды из 6 человек?</div>
+                  <div class="caption">«Сравнение ИИ-моделей» · 14 мин назад</div>
+                </div>
+                <div class="q-row">
+                  <div class="q-meta"><span class="mono">VK Клипы · Автомат</span><span class="pill accent">Ждёт ответа</span></div>
+                  <div class="q-text">Дмитрий: Подскажите, на какой минуте ссылка на шаблон?</div>
+                  <div class="caption">«Автоматизация контента» · 32 мин назад</div>
+                </div>
+                <div class="q-row">
+                  <div class="q-meta"><span class="mono">Instagram · Полуавтомат</span><span class="pill danger">Эскалация</span></div>
+                  <div class="q-text">Алексей: У меня списалось дважды, прошу срочный возврат!</div>
+                  <div class="caption">Reels «Запуск за 1 день» · 1 ч назад</div>
+                </div>
+                <div class="q-row">
+                  <div class="q-meta"><span class="mono">Telegram · Полуавтомат</span><span class="pill">Вопрос</span></div>
+                  <div class="q-text">Ольга: А есть ли поддержка Threads и LinkedIn страниц?</div>
+                  <div class="caption">Группа обсуждений · 2 ч назад</div>
+                </div>
+                <div class="q-row">
+                  <div class="q-meta"><span class="mono">TikTok · Ручной</span><span class="pill warn">+7 новых</span></div>
+                  <div class="q-text">API TikTok закрыт: счётчик вырос с 14 до 21. Откройте видео для ответа.</div>
+                  <div class="caption">Счётчик comment_count · 3 ч назад</div>
+                </div>
+              </div>
+
+              <div class="thread-pane">
+                <div class="post-card">
+                  <div class="thumb">16:9 YT</div>
+                  <div style="min-width:0; flex:1;">
+                    <div style="font-weight:650;">Сравнение ИИ-моделей для контент-команд</div>
+                    <div class="caption">Транскрипт переиспользован · Кампания «Декабрьский запуск» · Открыть оригинал ↗</div>
+                  </div>
+                </div>
+
+                <div class="alert">Эскалация по правилу: коммерческий запрос / потенциальный клиент. Автоотправка заблокирована до проверки владельцем.</div>
+
+                <div class="msg">
+                  <div class="q-meta"><strong>Мария Ковалёва (@maria_k)</strong><span class="caption">14 мин назад · YouTube</span></div>
+                  <div>Сколько стоит внедрение системы для нашей команды из 6 человек? Хотим запустить на YouTube и Telegram.</div>
+                </div>
+
+                <div class="msg draft">
+                  <div class="q-meta"><span class="pill info">Черновик ИИ · v1</span><span class="caption">Голос: Спокойный эксперт</span></div>
+                  <div>Мария, стоимость зависит от объёма каналов и задач — базовый расчёт делаем после короткого разбора. Напишите, какие форматы планируете выпускать, и я подскажу подходящий вариант.</div>
+                </div>
+
+                <div class="composer">
+                  <textarea>Мария, стоимость зависит от объёма каналов и задач — базовый расчёт делаем после короткого разбора. Напишите, какие форматы планируете выпускать, и я подскажу подходящий вариант.</textarea>
+                  <div class="actions-row">
+                    <button class="btn primary">Согласовать и отправить</button>
+                    <button class="btn">Другой вариант</button>
+                    <button class="btn">В идеи</button>
+                    <button class="btn quiet">Пропустить</button>
+                  </div>
+                </div>
+              </div>
+
+              <aside class="rail-a">
+                <div class="kv">
+                  <div class="caption">Режим канала «YouTube»</div>
+                  <div style="font-weight:650;">Полуавтоматический</div>
+                  <div class="caption">Доступны: Ручной · Полуавтомат · Автомат</div>
+                </div>
+                <div class="kv">
+                  <div class="caption">Классификация</div>
+                  <div class="actions-row" style="margin-top:4px;"><span class="pill info">Потенциальный клиент</span><span class="pill warn">Высокий</span></div>
+                  <div class="caption">Оценка намерения: 0.85</div>
+                </div>
+                <div class="kv">
+                  <div class="caption">Использованный контекст</div>
+                  <div>Транскрипт ролика · 1 факт · профиль канала · 3 правила правок</div>
+                </div>
+                <div class="kv" style="border-bottom:0;">
+                  <div class="caption">Синхронизация</div>
+                  <div>YouTube Data API v3 · пул 10 000 units/день</div>
+                  <div class="caption">Telegram-карточка: отправлена ✓</div>
+                </div>
+              </aside>
+            </div>
+          </section>
+
+          <!-- CONCEPT B -->
+          <section class="concept" id="concept-b">
+            <div class="split-b">
+              <div class="pub-list">
+                <div class="pub-item selected">
+                  <div class="thumb">YT</div>
+                  <div style="min-width:0; flex:1;">
+                    <div style="font-weight:650;">Сравнение ИИ-моделей</div>
+                    <div class="caption">4 без ответа · 1 лид</div>
+                  </div>
+                </div>
+                <div class="pub-item">
+                  <div class="thumb">IG</div>
+                  <div style="min-width:0; flex:1;">
+                    <div style="font-weight:650;">Reels «Запуск за 1 день»</div>
+                    <div class="caption">2 без ответа · 1 эскалация</div>
+                  </div>
+                </div>
+                <div class="pub-item">
+                  <div class="thumb">VK</div>
+                  <div style="min-width:0; flex:1;">
+                    <div style="font-weight:650;">Клип «Автоматизация»</div>
+                    <div class="caption">3 без ответа · Автомат</div>
+                  </div>
+                </div>
+                <div class="pub-item">
+                  <div class="thumb">TT</div>
+                  <div style="min-width:0; flex:1;">
+                    <div style="font-weight:650;">TikTok «3 ошибки ИИ»</div>
+                    <div class="caption">+7 коммент. (ручной ответ)</div>
+                  </div>
+                </div>
+              </div>
+              <div class="b-stream">
+                <div class="post-card">
+                  <div class="thumb">16:9</div>
+                  <div style="flex:1;">
+                    <div style="font-weight:650;">Сравнение ИИ-моделей для контент-команд (YouTube)</div>
+                    <div class="caption">Режим публикации: наследует «Полуавтоматический» · 24 комментария</div>
+                  </div>
+                  <button class="btn primary">Согласовать выбранные (2)</button>
+                </div>
+                <div class="b-card">
+                  <div class="q-meta"><strong>Мария Ковалёва</strong><span class="pill info">Потенциальный клиент</span></div>
+                  <div>Сколько стоит внедрение системы для нашей команды из 6 человек?</div>
+                  <div class="msg draft">
+                    <div class="caption">Предложенный ответ (v1):</div>
+                    <div>Мария, стоимость зависит от объёма каналов и задач — базовый расчёт делаем после короткого разбора.</div>
+                  </div>
+                  <div class="actions-row"><button class="btn primary">Отправить</button><button class="btn">Изменить</button><button class="btn quiet">В идеи</button></div>
+                </div>
+                <div class="b-card">
+                  <div class="q-meta"><strong>Игорь С.</strong><span class="pill accent">Вопрос</span></div>
+                  <div>Какой инструмент вы используете для субтитров?</div>
+                  <div class="msg draft">
+                    <div class="caption">Предложенный ответ (v1):</div>
+                    <div>Субтитры собираем автоматически из транскрипта внутри Content Factory.</div>
+                  </div>
+                  <div class="actions-row"><button class="btn primary">Отправить</button><button class="btn">Изменить</button><button class="btn quiet">Пропустить</button></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CONCEPT C -->
+          <section class="concept" id="concept-c">
+            <div class="split-c">
+              <div class="tbl-wrap">
+                <table>
+                  <thead>
+                    <tr><th></th><th>Платформа</th><th>Автор / комментарий</th><th>Категория</th><th>Статус</th><th>Режим</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr class="selected">
+                      <td>☑</td><td class="mono">YouTube</td>
+                      <td><strong>Мария К.</strong> — Сколько стоит внедрение?</td>
+                      <td><span class="pill info">Лид</span></td>
+                      <td><span class="pill danger">Эскалация</span></td>
+                      <td class="caption">Полуавтомат</td>
+                    </tr>
+                    <tr>
+                      <td>☑</td><td class="mono">VK Клипы</td>
+                      <td><strong>Дмитрий</strong> — Где ссылка на шаблон?</td>
+                      <td><span class="pill">Ресурс</span></td>
+                      <td><span class="pill accent">Черновик</span></td>
+                      <td class="caption">Автомат</td>
+                    </tr>
+                    <tr>
+                      <td>☐</td><td class="mono">Instagram</td>
+                      <td><strong>Алексей</strong> — Прошу возврат оплаты</td>
+                      <td><span class="pill danger">Жалоба</span></td>
+                      <td><span class="pill danger">Эскалация</span></td>
+                      <td class="caption">Полуавтомат</td>
+                    </tr>
+                    <tr>
+                      <td>☐</td><td class="mono">Telegram</td>
+                      <td><strong>Ольга</strong> — Поддержка Threads?</td>
+                      <td><span class="pill">Вопрос</span></td>
+                      <td><span class="pill accent">Черновик</span></td>
+                      <td class="caption">Полуавтомат</td>
+                    </tr>
+                    <tr>
+                      <td>☐</td><td class="mono">TikTok</td>
+                      <td><strong>+7 комментариев</strong> (API закрыт)</td>
+                      <td><span class="pill warn">Счётчик</span></td>
+                      <td><span class="pill warn">Вручную</span></td>
+                      <td class="caption">Ручной</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style="padding:12px; display:flex; gap:8px; align-items:center;">
+                  <button class="btn primary">Массово согласовать (2)</button>
+                  <span class="caption">Выбраны только строки с подготовленным черновиком без эскалации.</span>
+                </div>
+              </div>
+              <aside class="drawer-c">
+                <div class="q-meta"><span class="mono">Выбранная ветка</span><span class="pill info">Лид</span></div>
+                <div style="font-weight:650;">Сравнение ИИ-моделей · YouTube</div>
+                <div class="msg"><strong>Мария К.</strong><div>Сколько стоит внедрение системы для нашей команды из 6 человек?</div></div>
+                <div class="composer">
+                  <textarea>Мария, стоимость зависит от объёма каналов и задач — базовый расчёт делаем после короткого разбора.</textarea>
+                  <div class="actions-row"><button class="btn primary">Отправить</button><button class="btn">Переписать</button></div>
+                </div>
+                <div class="caption">История решений: UI · MCP · Telegram синхронизированы.</div>
+              </aside>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll('#conceptSwitch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#conceptSwitch button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const id = btn.dataset.c;
+        document.querySelectorAll('.concept').forEach(el => el.classList.toggle('active', el.id === 'concept-' + id));
+      });
+    });
+    document.querySelectorAll('#vpSwitch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#vpSwitch button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('frame').classList.toggle('mobile', btn.dataset.vp === 'mobile');
+      });
+    });
+    document.querySelectorAll('#themeSwitch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#themeSwitch button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.documentElement.classList.toggle('dark', btn.dataset.t === 'dark');
+      });
+    });
+  </script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@contentfactory/react/form/button';
 import { ButtonLink } from '@contentfactory/react/form/button-link';
+import { useT } from '@contentfactory/react/translation/get.transation.service.client';
 import { Select } from '@contentfactory/react/form/select';
 import { Hint } from '@contentfactory/react/layout';
 import { PlatformBadge } from '@contentfactory/react/platform/platform.badge';
@@ -67,6 +68,7 @@ export function ResultsInspectorPanel({
   copy: ResultsCopy;
   locale: 'ru' | 'en';
 }) {
+  const t = useT(undefined, { useSuspense: false });
   const [mergeTargetPostId, setMergeTargetPostId] = useState('');
   const assistantWorkspace = useAssistantWorkspace();
   const selectionIdentity =
@@ -211,6 +213,15 @@ export function ResultsInspectorPanel({
             {copy.table.openExternalAction}
           </a>
         ) : null}
+        {selection.kind === 'post' && (
+          <ButtonLink
+            href={`/comments?integrationId=${encodeURIComponent(selection.post.integrationId)}&externalPostId=${encodeURIComponent(selection.post.externalPostId)}`}
+            variant="quiet"
+            density="dense"
+          >
+            {t('audience_comments_title', 'Comments')}
+          </ButtonLink>
+        )}
       </div>
 
       {primaryPost ? (

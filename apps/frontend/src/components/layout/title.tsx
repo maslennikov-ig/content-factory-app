@@ -47,7 +47,7 @@ export const Title = () => {
   // cut off («С чего нача»). The class outranks the element rule, so the
   // title stays one line and ends in an ellipsis; `title` keeps the full name.
   return currentTitle ? (
-    <h1 className="truncate" title={currentTitle}>
+    <h1 className={path === '/comments' ? 'truncate cf-label-md md:cf-heading-md' : 'truncate'} title={currentTitle}>
       {currentTitle}
     </h1>
   ) : null;

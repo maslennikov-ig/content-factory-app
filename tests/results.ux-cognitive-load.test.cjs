@@ -38,6 +38,9 @@ const mocks = {
     default: ({ children, href, prefetch, ...rest }) =>
       h('a', { href, ...rest }, children),
   },
+  '@contentfactory/react/translation/get.transation.service.client': {
+    useT: () => (key, fallback) => key === 'audience_comments_title' ? 'Комментарии' : fallback,
+  },
 };
 const { ResultsDashboardView } = loadWithMocks(
   'apps/frontend/src/components/platform-analytics/results.dashboard.view.tsx',
@@ -150,4 +153,19 @@ test('all four KPI cards and major dashboard sections expose ? Hint buttons inst
     'Короткие и UTM-ссылки пространства'
   );
   expect(document.body.textContent).not.toContain('захардкоженных рубрик');
+});
+
+test('a selected publication points to its own comments using channel and provider identifiers', () => {
+  const post = { ...scene.fixture.posts[0], integrationId: 'channel/1', externalPostId: 'external+1' };
+  const view = render(h(ResultsDashboardView, {
+    state: 'selected',
+    locale: 'ru',
+    days: 30,
+    overview: scene.fixture.overview,
+    posts: [post],
+    releases: [],
+    insights: scene.fixture.insights,
+    selection: { kind: 'post', post },
+  }));
+  expect(view.getByRole('link', { name: 'Комментарии' }).getAttribute('href')).toBe('/comments?integrationId=channel%2F1&externalPostId=external%2B1');
 });

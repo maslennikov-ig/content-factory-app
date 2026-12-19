@@ -289,15 +289,17 @@ test('English labels are complete and mobile footer wraps',async()=>{
 test('preview shows only authenticated piece provenance and does not leak it into public request',async()=>{
  const {PostPreviewDialog}=loadWithMocks('apps/frontend/src/components/preview/post.preview.dialog.tsx',{
   ...mocks,
-  '@contentfactory/frontend/components/ui/layers':{Dialog:({children})=>h('div',null,children)},
+  '@contentfactory/frontend/components/ui/layers':{Dialog:({children,footer})=>h('div',null,children,footer)},
   '@contentfactory/frontend/components/preview/post.preview':{PostPreview:()=>h('div',null,'preview')},
   swr:{__esModule:true,default:()=>({data:[{id:'p0'}],isLoading:false})},
  });
- const view=render(h(PostPreviewDialog,{open:true,onClose:()=>{},postId:'p0',piece:{id:'piece/0',code:'cnt-06',title:'Title'}}));
+ const view=render(h(PostPreviewDialog,{open:true,onClose:()=>{},postId:'p0',piece:{id:'piece/0',code:'cnt-06',title:'Title'},commentsHref:'/comments?integrationId=tg&externalPostId=external%2Fpost'}));
  expect(screen.getByText(/из черновика cnt-06/)).toBeTruthy();
  expect(screen.getByRole('link',{name:'открыть →'}).getAttribute('href')).toBe('/content/pieces/piece%2F0');
+ expect(screen.getByRole('link',{name:'Comments'}).getAttribute('href')).toBe('/comments?integrationId=tg&externalPostId=external%2Fpost');
  view.rerender(h(PostPreviewDialog,{open:true,onClose:()=>{},postId:'p0',piece:null}));
  expect(screen.queryByRole('link',{name:'открыть →'})).toBeNull();
+ expect(screen.queryByRole('link',{name:'Comments'})).toBeNull();
 });
 
 /*

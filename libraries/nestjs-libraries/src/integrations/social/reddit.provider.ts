@@ -27,7 +27,7 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
   identifier = 'reddit';
   name = 'Reddit';
   isBetweenSteps = false;
-  scopes = ['read', 'identity', 'submit', 'flair'];
+  scopes = ['read', 'identity', 'submit', 'edit', 'flair'];
   editor = 'normal' as const;
   dto = RedditSettingsDto;
 

@@ -112,6 +112,20 @@ const SERVICE_MODULES = {
     'ResultsDashboardService',
   '@contentfactory/nestjs-libraries/analytics-results/results-sync.service':
     'ResultsSyncService',
+  '@contentfactory/nestjs-libraries/audience-comments/audience-comments.repository':
+    'AudienceCommentsRepository',
+  '@contentfactory/nestjs-libraries/audience-comments/audience-comments-policy.service':
+    'AudienceCommentsPolicyService',
+  '@contentfactory/nestjs-libraries/audience-comments/audience-comments-context.service':
+    'AudienceCommentsContextService',
+  '@contentfactory/nestjs-libraries/audience-comments/audience-comments-sync.service':
+    'AudienceCommentsSyncService',
+  '@contentfactory/nestjs-libraries/audience-comments/audience-comments-delivery.service':
+    'AudienceCommentsDeliveryService',
+  '@contentfactory/nestjs-libraries/audience-comments/audience-comments-insights.service':
+    'AudienceCommentsInsightsService',
+  '@contentfactory/nestjs-libraries/audience-comments/providers/comment-provider.registry':
+    'CommentProviderRegistry',
 };
 const services = Object.fromEntries(
   Object.entries(SERVICE_MODULES).map(([request, name]) => [
@@ -670,6 +684,7 @@ const productionFixtures = () => {
 const fixtures = () => ({
   ...videoFixtures(),
   ...require('./agent-heygen-fixtures.cjs')(INJECTION, IDENTITY),
+  ...require('./agent-comments-fixtures.cjs')(INJECTION),
   ...campaignFixtures(),
   ...productionFixtures(),
   'telegram.publish_ready': {

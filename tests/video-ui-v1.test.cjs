@@ -151,7 +151,8 @@ test('a persisted caption result downloads through its owned job and never reque
   jest.spyOn(URL,'revokeObjectURL').mockImplementation(()=>{});
   const click=jest.spyOn(dom.window.HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
   const view=draw({jobId:'job-1'});await loaded(view);
-  await act(async()=>fireEvent.click(await within(view.container).findByRole('button',{name:'Captions · SRT'})));
+  const captions = await within(view.container).findByRole('button',{name:'Captions · SRT'});
+  await act(async()=>fireEvent.click(captions));
   await waitFor(()=>expect(click).toHaveBeenCalledTimes(1));
   expect(calls.some(call=>call.url==='/media/video-v2/jobs/job-1/subtitles/subtitle-1/download')).toBe(true);
   expect(calls.every(call=>call.method==='GET')).toBe(true);

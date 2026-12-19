@@ -126,8 +126,12 @@ beforeAll(async () => {
       .find((file) => fs.existsSync(file));
     if (found) {
       browser = await chromium.launch({ executablePath: found }).catch(() => null);
-      if (browser) skipped = null;
     }
+    // On Windows a system Chrome can be present without a Playwright cache.
+    if (!browser) {
+      browser = await chromium.launch({ channel: 'chrome' }).catch(() => null);
+    }
+    if (browser) skipped = null;
   }
 }, 30_000);
 afterAll(async () => {

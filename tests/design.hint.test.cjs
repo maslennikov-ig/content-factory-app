@@ -134,8 +134,7 @@ describe('every way in, and the way out', () => {
   test('Escape dismisses it and leaves the focus where it was', () => {
     renderHint();
     const trigger = screen.getByRole('button');
-    trigger.focus();
-    fireEvent.focus(trigger);
+    React.act(() => trigger.focus());
     expect(screen.getByRole('tooltip')).toBeTruthy();
 
     // The dismissible half of WCAG 1.4.13. Bound on the document because a

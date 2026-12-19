@@ -1,0 +1,164 @@
+const { loadTypeScriptModule } = require('./helpers/load-ts-module.cjs');
+const model = loadTypeScriptModule(
+  'apps/frontend/src/components/audience-comments/inbox.ts'
+);
+const base = {
+  id: 'a',
+  integrationId: 'channel',
+  status: 'NEW',
+  unanswered: true,
+  drafts: [],
+  deliveries: [],
+};
+const channel = {
+  capabilities: {
+    connected: true,
+    readiness: 'supported',
+    matrix: { supportsReply: true },
+  },
+};
+const draft = {
+  id: 'd',
+  revision: 3,
+  currentText: 'First',
+  status: 'PROPOSED',
+};
+const thread = { ...base, drafts: [draft] };
+
+describe('Audience inbox', () => {
+  test('overview default, preference is personal and tenant scoped, never stores replies', () => {
+    const data = new Map();
+    const storage = {
+      getItem: (k) => data.get(k),
+      setItem: (k, v) => data.set(k, v),
+    };
+    const mode = model.viewPreference('org', 'user', storage);
+    expect(mode.get()).toBe('overview');
+    mode.set('focus');
+    expect(model.viewPreference('org', 'user', storage).get()).toBe('focus');
+    expect(model.viewPreference('org', 'other', storage).get()).toBe(
+      'overview'
+    );
+    expect(model.viewPreference('other', 'user', storage).get()).toBe(
+      'overview'
+    );
+    expect([...data.values()]).toEqual(['focus']);
+    expect(model.viewPreference('org', 'user', {}).get()).toBe('overview');
+  });
+  test('scopes, pagination, status and text use API fields, no forwarded URL parameters', () => {
+    const params = new URLSearchParams(
+      'campaignId=c%26d&externalPostId=p&integrationId=ch&organizationId=evil'
+    );
+    const scope = model.readScope(params);
+    const query = model.listQuery(scope, 'review', 'a&b', 30, false);
+    expect(Object.fromEntries(new URLSearchParams(query))).toMatchObject({
+      campaignId: 'c&d',
+      integrationId: 'ch',
+      externalPostId: 'p',
+      status: 'WAITING_APPROVAL',
+      search: 'a&b',
+      offset: '30',
+    });
+    expect(query).not.toContain('evil');
+    expect(model.listQuery({}, 'inbox', '', 0, true)).toContain(
+      'unanswered=true'
+    );
+  });
+  test('requires an available channel and no outstanding delivery', () => {
+    expect(model.replyState(base, channel)).toBe('reply');
+    expect(model.replyState(base)).toBe('unavailable');
+    expect(
+      model.replyState(base, {
+        capabilities: {
+          ...channel.capabilities,
+          matrix: { supportsReply: false },
+        },
+      })
+    ).toBe('manual');
+    for (const [status, state] of [
+      ['ESCALATED', 'check'],
+      ['EXTERNALLY_ANSWERED', 'external'],
+      ['ANSWERED', 'answered'],
+    ]) {
+      expect(model.replyState({ ...base, status }, channel)).toBe(state);
+    }
+    for (const [status, state] of [
+      ['UNCERTAIN', 'uncertain'],
+      ['CLAIMED', 'busy'],
+    ]) {
+      expect(
+        model.replyState({ ...thread, deliveries: [{ status }] }, channel)
+      ).toBe(state);
+    }
+    expect(
+      model.replyState({ ...base, deletedRemoteAt: 'today' }, channel)
+    ).toBe('deleted');
+    expect(model.originalUrl('javascript:alert(1)')).toBeUndefined();
+    expect(model.originalUrl('https://example.com/a')).toBe(
+      'https://example.com/a'
+    );
+  });
+  test('manual reply and exact version approval use separate commands', async () => {
+    const request = jest
+      .fn()
+      .mockResolvedValueOnce({ delivery: { status: 'SENT' } });
+    await model.submitReply(request, base, 'Hello', 'send', 'token');
+    expect(request).toHaveBeenCalledWith('/threads/a/reply', {
+      text: 'Hello',
+      idempotencyKey: 'token',
+      expectedCommentHash: undefined,
+    });
+    request
+      .mockResolvedValueOnce({ ...draft, revision: 4, currentText: 'New' })
+      .mockResolvedValueOnce({
+        ...draft,
+        revision: 4,
+        status: 'APPROVED',
+        approvedDigest: 'x',
+        approvedText: 'New',
+      })
+      .mockResolvedValueOnce({ delivery: { status: 'SENT' } });
+    await model.submitReply(request, thread, 'New', 'send', 'token');
+    expect(request.mock.calls.slice(1)).toEqual([
+      ['/drafts/d', { text: 'New', expectedRevision: 3 }, 'PATCH'],
+      ['/drafts/d/approve', { expectedRevision: 4 }],
+      ['/drafts/d/send', { expectedDigest: 'x' }],
+    ]);
+  });
+  test('approval alone never sends and a mismatched text cannot be delivered', async () => {
+    const request = jest
+      .fn()
+      .mockResolvedValue({
+        status: 'APPROVED',
+        approvedDigest: 'x',
+        approvedText: 'First',
+        revision: 3,
+      });
+    await model.submitReply(request, thread, 'First', 'approve', 'token');
+    expect(request).toHaveBeenCalledTimes(1);
+    request.mockResolvedValueOnce({
+      status: 'APPROVED',
+      approvedDigest: 'z',
+      approvedText: 'other',
+      revision: 3,
+    });
+    await expect(
+      model.submitReply(request, thread, 'First', 'send', 'token')
+    ).rejects.toThrow('changed');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+  test.each(['UNCERTAIN', 'FAILED', 'CLAIMED', null])(
+    'HTTP success alone is not delivery proof (%s)',
+    async (status) => {
+      await expect(
+        model.submitReply(
+          async () => ({ delivery: { status } }),
+          base,
+          'Hello',
+          'send',
+          'token'
+        )
+      ).rejects.toThrow();
+    }
+  );
+});

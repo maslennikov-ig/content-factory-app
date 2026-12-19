@@ -26,6 +26,7 @@ const mocks = {
   '@contentfactory/react/helpers/variable.context': { useVariables: () => ({ language: 'ru' }) },
   // Keep this suite's Russian fixtures pinned through the live browser source.
   '@contentfactory/react/translation/use-interface-language': { useInterfaceLanguage: () => 'ru' },
+  '@contentfactory/react/translation/get.transation.service.client': { useT: () => (key, fallback) => key === 'audience_comments_title' ? 'Комментарии' : fallback },
   '@contentfactory/helpers/utils/custom.fetch': { useFetch: () => jest.fn() },
   '@contentfactory/react/form/input': { Input: ({ standalone, fieldClassName, ...props }) => h('input', props) },
   '../layout/user.context': { useUser: () => ({ role, totalChannels: 10 }) },
@@ -120,6 +121,7 @@ test('detail has all four panels and expired access action; mobile tabs select t
 
 test('read-only detail offers no write actions, safe links are never invented', () => {
   role = 'USER'; render(h(ChannelScreen));
+  expect(screen.getByRole('link', { name: 'Комментарии' }).getAttribute('href')).toBe('/comments?integrationId=one');
   expect(screen.queryByRole('button', { name: 'Удалить' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Изменить карточку' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Открыть на площадке ↗' })).toBeNull();

@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const YAML = require('yaml');
 const { execFileSync } = require('node:child_process');
 
 const repositoryRoot = path.resolve(__dirname, '..');
@@ -84,6 +85,23 @@ const enforced = pairs.filter((pair) => pair.threshold !== null);
 const modes = Object.keys(themes);
 
 describe('Content Factory contrast pairs', () => {
+  test('the published palette matches both CSS themes and has no unused component colors', () => {
+    const { colors, components } = YAML.parse(read('DESIGN.md').split(/^---\s*$/m)[1]);
+    expect(colors.primary).toBe('{colors.accent}');
+    for (const [mode, palette] of Object.entries(themes)) {
+      for (const [name, hex] of Object.entries(palette)) {
+        const role = mode === 'dark' ? `dark-${name}` : name;
+        expect(colors[role]?.toUpperCase()).toBe(hex);
+      }
+    }
+
+    const references = new Set(
+      Object.values(components).flatMap((component) => Object.values(component))
+    );
+    const unused = Object.keys(colors).filter((name) => !references.has(`{colors.${name}}`));
+    expect(unused).toEqual([]);
+  });
+
   test(`checks the agreed ${EXPECTED_PAIR_COUNT} pairs`, () => {
     expect(pairs).toHaveLength(EXPECTED_PAIR_COUNT);
     expect(enforced.length).toBeGreaterThan(0);

@@ -14,6 +14,7 @@ const {SocialFactoryCampaign}=loadWithMocks('apps/frontend/src/components/social
  react:React,swr:{__esModule:true,default:()=>({data,isLoading:false,error:null,mutate:async()=>{}})},
  '@contentfactory/helpers/utils/custom.fetch':{useFetch:()=>async()=>{throw Error('No request is needed to render saved states');}},
  '@contentfactory/react/translation/use-interface-language':{useInterfaceLanguage:()=>locale},
+ '@contentfactory/react/translation/get.transation.service.client':{useT:()=> (key,fallback)=>key==='audience_comments_title'&&locale==='ru'?'Комментарии':fallback},
  '@contentfactory/react/form/button':{Button:props=>{renderedButtons.push(props);return null;}},'@contentfactory/react/form/button-link':{ButtonLink:()=>null},
  '@contentfactory/react/form/select':{Select:({name,value,children})=>React.createElement('select',{name,value,onChange:()=>{}},children)},'@contentfactory/react/form/textarea':{Textarea:()=>null},
  '../ui/surface':{Status:({tone,children})=>React.createElement('span',{'data-tone':tone},children)},

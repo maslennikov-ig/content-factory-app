@@ -794,18 +794,16 @@ export class IntegrationService {
 
     const resolvedId = saved?.id || id;
     try {
-      const rawClient = (this as any)._temporalService?.client?.getRawClient?.();
+      const rawClient = this._temporalService?.client?.getRawClient?.();
       if (rawClient?.workflow) {
-        await rawClient.workflow
-          .start('channelInitialBackfillWorkflowV1', {
-            workflowId: `post-metrics-backfill-v1-${org}-${resolvedId}`,
-            taskQueue: 'main',
-            args: [{ organizationId: org, integrationId: resolvedId }],
-          })
-          .catch(() => undefined);
+        await rawClient.workflow.start('channelInitialBackfillWorkflowV1', {
+          workflowId: `post-metrics-backfill-v1-${org}-${resolvedId}`,
+          taskQueue: 'main',
+          args: [{ organizationId: org, integrationId: resolvedId }],
+        });
       }
     } catch {
-      // Safe no-op when Temporal client is absent in isolated unit tests
+      // The page is already saved. A failed metrics backfill must not undo it.
     }
 
     return { success: true, id: resolvedId };

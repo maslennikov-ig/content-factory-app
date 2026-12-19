@@ -34,6 +34,7 @@ walk(appDir);
 // названы поимённо ниже: маршрут под этими префиксами обязан брать заголовок у
 // того же помощника, что и остальные.
 const LATE_ARRIVALS = ['/auth/', '/admin/', '/oauth/'];
+const hasRouteFragment = (file, fragment) => file.split(path.sep).join('/').includes(fragment);
 
 const translated = routeFiles.filter(
   (file) => !file.includes('(stand)') && !file.includes('(public)')
@@ -105,13 +106,13 @@ describe('the browser tab speaks the language of the page', () => {
 
   test('sign-in, administration and OAuth are no longer exempt', () => {
     const late = translated.filter((file) =>
-      LATE_ARRIVALS.some((fragment) => file.includes(fragment))
+      LATE_ARRIVALS.some((fragment) => hasRouteFragment(file, fragment))
     );
 
     // Каждый из трёх префиксов представлен: список не должен тихо опустеть,
     // если маршрут переедет.
     for (const fragment of LATE_ARRIVALS) {
-      expect(late.some((file) => file.includes(fragment))).toBe(true);
+      expect(late.some((file) => hasRouteFragment(file, fragment))).toBe(true);
     }
 
     const offenders = late.filter((file) => {

@@ -17,6 +17,8 @@ import { TemporalRegisterMissingSearchAttributesModule } from '@contentfactory/n
 import { InfiniteWorkflowRegisterModule } from '@contentfactory/nestjs-libraries/temporal/infinite.workflow.register';
 import { AnalyticsScheduleRegisterModuleV1 } from '@contentfactory/nestjs-libraries/temporal/analytics.schedule.register.v1';
 import { PostMetricsScheduleRegisterModuleV1 } from '@contentfactory/nestjs-libraries/temporal/post.metrics.schedule.register.v1';
+import { AudienceCommentsScheduleRegisterModuleV1 } from '@contentfactory/nestjs-libraries/temporal/audience-comments.schedule.register.v1';
+import { AudienceCommentsModule } from '@contentfactory/nestjs-libraries/audience-comments/audience-comments.module';
 import { AnalyticsResultsModule } from '@contentfactory/nestjs-libraries/analytics-results/analytics-results.module';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import { ioRedis } from '@contentfactory/nestjs-libraries/redis/redis.service';
@@ -28,6 +30,7 @@ import { VoiceRetentionModule } from '@contentfactory/backend/services/content-i
   imports: [
     DatabaseModule,
     AnalyticsResultsModule,
+    AudienceCommentsModule,
     SocialFactoryModule,
     ApiModule,
     PublicApiModule,
@@ -43,6 +46,7 @@ import { VoiceRetentionModule } from '@contentfactory/backend/services/content-i
     InfiniteWorkflowRegisterModule,
     AnalyticsScheduleRegisterModuleV1,
     PostMetricsScheduleRegisterModuleV1,
+    AudienceCommentsScheduleRegisterModuleV1,
     ThrottlerModule.forRoot({
       throttlers: [
         {

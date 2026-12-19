@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Комментарии · Content Factory</title>
+  <style>
+    body { margin: 0; background: #14150F; }
+    body:has([data-theme="light"]) { background: #EFE9DB; }
+    #cf-review { --height: max(640px, calc(100dvh - 56px)); }
+    #cf-review[data-clean] { --height: 100dvh; }
+    #cf-review[data-clean] .cf-tools { display: none; }
+    #cf-review[data-overview] .cf-tools nav { display: none; }
+    #cf-review[data-phone]:not([data-clean]) .cf-window { margin-block: 20px; outline: 1px solid var(--cf-border); }
+    @media (max-width: 700px) {
+      #cf-review .cf-tools { justify-content: center; gap: 4px 16px; }
+      #cf-review .cf-tools nav { justify-content: center; flex: 1 0 100%; }
+    }
+  </style>
+</head>
+<body>
+<!-- Preview start -->
+<div id="cf-review" lang="ru" data-theme="dark">
+  <style>
+    @font-face {
+      font-family: Geologica;
+      font-style: normal;
+      font-weight: 100 900;
+      src: url("../../../apps/frontend/src/styles/fonts/geologica/Geologica-Variable.ttf") format("truetype");
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      font-style: normal;
+      font-weight: 100 800;
+      src: url("../../../apps/frontend/src/styles/fonts/jetbrains-mono/JetBrainsMono-Variable.ttf") format("truetype");
+    }
+    /* Desert Lab, DESIGN.md. Secondary information is available on request. */
+    #cf-review {
+      color-scheme: dark;
+      --cf-canvas: #14150F;
+      --cf-surface: #1C1E16;
+      --cf-surface-subtle: #22241B;
+      --cf-surface-raised: #272A1F;
+      --cf-ink: #ECEBDF;
+      --cf-ink-muted: #A6A794;
+      --cf-border: #33362A;
+      --cf-border-strong: #4B4F3E;
+      --cf-border-control: #7E826D;
+      --cf-accent: #7FB03A;
+      --cf-accent-hover: #96C551;
+      --cf-accent-ink: #0F1409;
+      --cf-danger: #D2705C;
+      --cf-backdrop: rgba(8,9,5,.74);
+      --cf-overlay-shadow: 0 18px 44px -14px rgba(0,0,0,.72);
+      --mono: "JetBrains Mono", monospace;
+    }
+    #cf-review[data-theme="light"] {
+      color-scheme: light;
+      --cf-canvas: #EFE9DB;
+      --cf-surface: #FBF8F0;
+      --cf-surface-subtle: #E4DDCB;
+      --cf-surface-raised: #FFFDF6;
+      --cf-ink: #22231A;
+      --cf-ink-muted: #5C5D4C;
+      --cf-border: #D3CAB3;
+      --cf-border-strong: #B0A68A;
+      --cf-border-control: #847B62;
+      --cf-accent: #3F6B2E;
+      --cf-accent-hover: #33581F;
+      --cf-accent-ink: #FFFFFF;
+      --cf-danger: #8E2B22;
+      --cf-backdrop: rgba(34,35,26,.46);
+      --cf-overlay-shadow: 0 16px 32px -12px rgba(34,35,26,.26);
+    }
+    #cf-review :where(.cf-tools, .cf-window) {
+      color: var(--cf-ink);
+      font: 400 14px/1.5 Geologica, system-ui, sans-serif;
+      background: var(--cf-canvas);
+      box-sizing: border-box;
+    }
+    #cf-review :where(.cf-tools, .cf-window) * { box-sizing: border-box; }
+    #cf-review [hidden] { display: none !important; }
+    #cf-review :where(.cf-tools, .cf-window) button {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 8px; min-height: 40px; padding: 0 12px; border: 0;
+      border-radius: 8px; background: transparent; color: var(--cf-ink-muted);
+      font: 500 14px/1.5 Geologica, system-ui, sans-serif;
+      cursor: pointer;
+    }
+    #cf-review :where(.cf-tools, .cf-window) button:hover {
+      background: var(--cf-surface-subtle); color: var(--cf-ink);
+    }
+    #cf-review :where(.cf-tools, .cf-window) button:focus-visible {
+      outline: 2px solid var(--cf-accent); outline-offset: 2px;
+    }
+    #cf-review :where(.cf-tools, .cf-window) svg {
+      flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor;
+      stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65;
+    }
+    #cf-review .cf-tools {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      padding: 8px 16px; gap: 8px; background: var(--cf-surface-subtle);
+    }
+    #cf-review .cf-tools :is(nav, div) { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    #cf-review .cf-tools button { font-size: 13px; padding: 0 10px; }
+    #cf-review .cf-tools button:hover { color: var(--cf-ink); }
+    #cf-review .cf-tools button[aria-pressed="true"] { color: var(--cf-ink); background: var(--cf-surface); font-weight: 650; }
+    #cf-review .cf-tools small { color: var(--cf-ink-muted); font: 500 11px/1.35 var(--mono); }
+    #cf-review .cf-window {
+      container: work / inline-size; width: 100%; min-width: 0; margin-inline: auto;
+      min-height: var(--height, 628px); position: relative; isolation: isolate;
+      overflow-wrap: anywhere;
+    }
+    #cf-review[data-phone] .cf-window { width: min(390px, 100%); --height: 844px; }
+    #cf-review .cf-window :is(h1, h2, p) { margin: 0; color: inherit; font-family: inherit; }
+    #cf-review .cf-window .top {
+      height: 72px; display: flex; justify-content: space-between; align-items: center;
+      padding: 0 24px; border-bottom: 1px solid var(--cf-border);
+    }
+    #cf-review .cf-window h1 { line-height: 1; }
+    #cf-review .cf-window .sections {
+      font-size: 18px; font-weight: 650; color: var(--cf-ink); margin-left: -8px; padding-inline: 8px;
+    }
+    #cf-review .sections svg { color: var(--cf-ink-muted); }
+    #cf-review .cf-window .amount {
+      font: 500 12px/1.3 var(--mono); color: var(--cf-ink-muted); letter-spacing: .02em;
+    }
+    #cf-review .cf-window button.amount { margin-right: -8px; padding: 0 8px; gap: 12px; }
+    #cf-review .cf-window .person { display: flex; align-items: center; gap: 12px; }
+    #cf-review .cf-window .initials {
+      display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+      border-radius: 50%; color: var(--cf-ink-muted); background: var(--cf-surface-subtle);
+      font: 500 14px/1 var(--mono);
+    }
+    #cf-review .cf-window strong { font-weight: 650; }
+    #cf-review .cf-window .identity { display: grid; gap: 2px; min-width: 0; }
+    #cf-review .cf-window .identity strong { font-size: 16px; line-height: 1.4; }
+    #cf-review .cf-window .network { color: var(--cf-ink-muted); font: 500 12px/1.35 var(--mono); }
+    #cf-review .cf-window .context { margin-left: auto; margin-right: -8px; padding: 0 8px; font-size: 13px; }
+    #cf-review .cf-window .question { margin: 24px 0 40px; font-size: 24px; line-height: 1.45; letter-spacing: -.015em; text-wrap: pretty; }
+    #cf-review .cf-window .editor {
+      border-radius: 8px; background: var(--cf-surface);
+      border: 1px solid var(--cf-border-control); padding: 20px 20px 16px;
+    }
+    #cf-review .cf-window .editor:has(textarea:focus) { outline: 2px solid var(--cf-accent); outline-offset: 2px; }
+    #cf-review .cf-window .editor label {
+      display: flex; gap: 8px; align-items: center; color: var(--cf-ink-muted);
+      font: 500 13px/1.45 Geologica, system-ui, sans-serif;
+    }
+    #cf-review .editor svg { width: 16px; height: 16px; }
+    #cf-review .cf-window textarea {
+      display: block; width: 100%; border: 0; padding: 0; margin: 12px 0 20px;
+      color: var(--cf-ink); background: transparent; font: 400 16px/1.55 Geologica, system-ui, sans-serif;
+      min-height: 76px; max-height: 240px; field-sizing: content; resize: none; overflow-y: auto;
+    }
+    #cf-review .cf-window textarea:focus { outline-color: transparent; }
+    #cf-review .cf-window textarea::placeholder { color: var(--cf-ink-muted); }
+    #cf-review .cf-window .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    #cf-review .cf-window .skip { padding: 0 8px; margin-left: -8px; }
+    #cf-review .cf-window .send { padding: 0 20px; color: var(--cf-accent-ink); background: var(--cf-accent); font-weight: 650; }
+    #cf-review .cf-window .send:hover { background: var(--cf-accent-hover); }
+    #cf-review .cf-window .send:disabled { background: var(--cf-surface-subtle); color: var(--cf-ink-muted); cursor: default; }
+    #cf-review .cf-window .warning { color: var(--cf-danger); font-size: 14px; display: flex; align-items: center; gap: 8px; margin: 20px 0; }
+    #cf-review .cf-window .reader { min-width: 0; }
+    #cf-review .cf-window .workspace {
+      height: var(--height, 628px); overflow-y: auto;
+      scrollbar-width: thin; scrollbar-color: var(--cf-border-strong) transparent;
+    }
+    #cf-review .cf-window .top { position: sticky; top: 0; background: var(--cf-canvas); z-index: 1; }
+    /* A short reading measure keeps the source and the draft together on wide desks. */
+    #cf-review .focus .reader { width: min(688px, 100% - 64px); margin: 0 auto; padding: clamp(56px, 9cqw, 132px) 0 60px; }
+    #cf-review .focus .question { text-wrap: balance; }
+    #cf-review .focus .views { display: flex; align-items: center; gap: 16px; }
+    #cf-review .focus .switch { color: var(--cf-ink); padding: 0 8px; margin-right: -8px; }
+    #cf-review .focus .overview { width: min(840px, 100% - 64px); margin: 0 auto; padding: 8px 0 32px; }
+    #cf-review .focus .summary { padding: 20px 0; scroll-margin-top: 84px; }
+    #cf-review .focus .summary + .summary { border-top: 1px solid var(--cf-border); }
+    #cf-review .focus .inspect {
+      display: grid; width: 100%; padding: 0; text-align: left; gap: 6px 12px;
+      grid-template-columns: minmax(0,1fr) auto; color: var(--cf-ink); font-weight: 400;
+      font-size: 16px; line-height: 1.55;
+    }
+    #cf-review .focus .inspect:hover { background: transparent; }
+    #cf-review .focus .inspect:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+    #cf-review .focus .byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 14px; }
+    #cf-review .focus .inspect > svg { grid-area: 1 / 2 / 3; color: var(--cf-ink-muted); }
+    #cf-review .focus .quick {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 8px; align-items: start; margin-top: 8px;
+    }
+    #cf-review .focus .quick > svg { margin-top: 11px; color: var(--cf-ink-muted); }
+    #cf-review .focus .quick textarea {
+      min-height: 40px; max-height: none; margin: 0; padding: 8px;
+      border-radius: 8px; color: var(--cf-ink-muted); font-size: 14px; line-height: 1.5;
+    }
+    #cf-review .focus .quick textarea:hover { background: var(--cf-surface); }
+    #cf-review .focus .quick textarea:focus {
+      color: var(--cf-ink); background: var(--cf-surface); outline: 2px solid var(--cf-accent); outline-offset: 1px;
+    }
+    #cf-review .focus .quick-send { padding: 0 12px; margin-right: -8px; font-size: 13px; }
+    #cf-review .focus .quick:focus-within .quick-send:enabled,
+    #cf-review .focus .quick-send:enabled:hover { background: var(--cf-accent); color: var(--cf-accent-ink); }
+    #cf-review .focus .quick-send:disabled { color: var(--cf-border-control); background: transparent; cursor: default; }
+    #cf-review .focus .summary .warning { font-size: 13px; margin: 8px 0 0; }
+    #cf-review .focus .quick textarea::placeholder { opacity: 1; }
+    #cf-review .stream .feed { width: min(776px, 100% - 64px); margin: 0 auto; padding: 16px 0 36px; }
+    #cf-review .stream .entry { padding: 28px 0; }
+    #cf-review .stream .entry + .entry { border-top: 1px solid var(--cf-border); }
+    #cf-review .stream .initials { width: 36px; height: 36px; font-size: 12px; }
+    #cf-review .stream .identity { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+    #cf-review .stream .identity strong { font-size: 14px; }
+    #cf-review .stream .question { font-size: 16px; line-height: 1.55; letter-spacing: normal; margin: 8px 0 0 48px; }
+    #cf-review .stream .editor { margin: 20px 0 0 48px; padding: 16px; }
+    #cf-review .stream textarea { min-height: 52px; margin-block: 8px 16px; }
+    #cf-review .stream .warning { margin-left: 48px; }
+    #cf-review .cf-window .split { display: grid; grid-template-columns: clamp(268px, 29%, 364px) minmax(0,1fr); min-height: calc(var(--height, 628px) - 72px); }
+    #cf-review .cf-window .queue { border-right: 1px solid var(--cf-border); background: var(--cf-surface); padding: 12px; }
+    #cf-review .cf-window .row {
+      display: grid; width: 100%; gap: 4px; padding: 16px; text-align: left; justify-content: stretch;
+      color: var(--cf-ink); font-weight: 400; grid-template-columns: minmax(0,1fr);
+    }
+    #cf-review .cf-window .row[aria-current="true"] { background: var(--cf-surface-subtle); box-shadow: inset 3px 0 var(--cf-ink-muted); }
+    #cf-review .cf-window .row strong { display: flex; gap: 8px; align-items: center; }
+    #cf-review .cf-window .row strong svg { width: 16px; height: 16px; color: var(--cf-danger); }
+    #cf-review .cf-window .excerpt { color: var(--cf-ink-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    #cf-review .split .reader { padding: clamp(48px, 7cqw, 100px) clamp(32px, 5cqw, 88px); }
+    #cf-review .split .question { font-size: 18px; line-height: 1.55; margin: 24px 0 36px; }
+    #cf-review .cf-window .return { display: none; }
+    #cf-review .cf-window .shade {
+      position: absolute; inset: 0; z-index: 1; background: var(--cf-backdrop);
+      display: flex; align-items: flex-start; justify-content: center; padding: 88px 16px 16px;
+    }
+    #cf-review .cf-window .sheet {
+      width: min(100%, 440px); max-height: min(600px, 100%); overflow-y: auto;
+      background: var(--cf-surface-raised); padding: 16px 20px 24px; border-radius: 12px;
+      box-shadow: var(--cf-overlay-shadow);
+    }
+    #cf-review .cf-window .sheet header, #cf-review .cf-window .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #cf-review .sheet header { margin-bottom: 12px; }
+    #cf-review .sheet h2 { font: 650 18px/1.35 Geologica, system-ui, sans-serif; }
+    #cf-review .sheet .close { margin-right: -8px; }
+    #cf-review .cf-window .sheet .option { width: 100%; justify-content: space-between; color: var(--cf-ink); text-align: left; padding-block: 12px; }
+    #cf-review .cf-window .sheet p { margin: 8px 0 16px; line-height: 1.55; }
+    #cf-review .cf-window .sheet small { color: var(--cf-ink-muted); font: 500 12px/1.35 var(--mono); }
+    #cf-review .cf-window .notice { margin: 8px 20px; font-size: 13px; }
+    #cf-review .notice button { text-decoration: underline; text-underline-offset: 3px; }
+    #cf-review .cf-window .empty { text-align: center; padding: 72px 16px; }
+    #cf-review .empty button { margin-top: 16px; }
+    @container work (max-width: 680px) {
+      #cf-review .cf-window button { min-height: 44px; min-width: 44px; }
+      #cf-review .cf-window .top { height: 64px; padding: 0 20px; }
+      #cf-review .cf-window .sections { gap: 4px; }
+      #cf-review .cf-window .reader, #cf-review .stream .feed { width: 100%; padding: 0 20px; }
+      #cf-review .focus .reader { padding-block: 48px 32px; }
+      #cf-review .focus .overview { width: 100%; padding: 0 20px 32px; }
+      #cf-review .focus .summary { padding: 16px 0; }
+      #cf-review .focus .views .amount { display: none; }
+      #cf-review .focus .quick { grid-template-columns: auto minmax(0,1fr); gap: 0 4px; }
+      #cf-review .focus .quick textarea { font-size: 16px; min-height: 44px; }
+      #cf-review .focus .quick-send { grid-column: 2; justify-self: end; }
+      #cf-review .focus .inspect { gap: 4px 8px; }
+      #cf-review .cf-window .question { font-size: 20px; line-height: 1.5; margin: 20px 0 32px; }
+      #cf-review .cf-window .editor { padding: 16px; }
+      #cf-review .cf-window textarea { min-height: 124px; }
+      #cf-review .cf-window .send { padding: 0 16px; }
+      #cf-review .cf-window .context { padding: 0 8px; }
+      #cf-review .cf-window .context span { display: none; }
+      #cf-review .cf-window .context svg { width: 20px; height: 20px; }
+      #cf-review .stream .entry { padding: 20px 0 24px; }
+      #cf-review .stream .question { margin: 8px 0 0; font-size: 16px; }
+      #cf-review .stream .identity { display: grid; gap: 0; }
+      #cf-review .stream .editor { margin: 16px 0 0; }
+      #cf-review .stream .warning { margin-left: 0; }
+      #cf-review .stream textarea { min-height: 100px; }
+      #cf-review .cf-window .split { display: block; }
+      #cf-review .cf-window .split .queue { border: 0; padding: 0 20px; background: var(--cf-canvas); }
+      #cf-review .split .row { padding: 20px 0; border-radius: 0; gap: 8px; }
+      #cf-review .split .row + .row { border-top: 1px solid var(--cf-border); }
+      #cf-review .split .row[aria-current="true"] { background: transparent; box-shadow: none; }
+      #cf-review .split:not(.open) .reader, #cf-review .split.open .queue { display: none; }
+      #cf-review .cf-window .split .reader { padding-block: 12px 32px; }
+      #cf-review .cf-window .return { display: inline-flex; margin: 0 0 24px -12px; }
+      #cf-review .split .question { font-size: 18px; }
+      #cf-review .cf-window .shade { padding: 64px 12px 12px; }
+    }
+    @container work (max-width: 360px) {
+      #cf-review .cf-window .top { padding: 0 12px; }
+      #cf-review .cf-window .sections, #cf-review .cf-window .identity strong { font-size: 14px; }
+      #cf-review .cf-window .reader, #cf-review .stream .feed { padding-inline: 12px; }
+      #cf-review .cf-window .send { padding-inline: 12px; }
+      #cf-review .cf-window .amount { font-size: 11px; }
+    }
+    @media (any-pointer: coarse) {
+      #cf-review :where(.cf-window, .cf-tools) button { min-height: 44px; min-width: 44px; }
+    }
+  </style>
+  <div class="cf-tools" role="group" aria-label="Сравнить макеты">
+    <nav aria-label="Вариант">
+      <button data-layout="focus" aria-pressed="true">По одному</button>
+      <button data-layout="stream" aria-pressed="false">Лента</button>
+      <button data-layout="split" aria-pressed="false">Список</button>
+    </nav>
+    <div>
+      <button data-control="phone" aria-pressed="false">390 × 844</button>
+      <button data-control="theme">Светлая тема</button>
+    </div>
+    <small>Макет без отправки</small>
+  </div>
+  <!-- Layout references from Mobbin. Each alternative shows the same inbox and draft.
+       Focused reply — [Patreon](https://mobbin.com/screens/f470eff9-0ead-4fc6-a195-4c2bb7d474a5?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp)
+       Comment stream — [Instagram](https://mobbin.com/screens/757a623f-efdc-4473-ac51-8c8d42e0b6cc?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp)
+       Inbox and reader — [Mailchimp](https://mobbin.com/screens/ad483236-1d33-4791-a597-cbcce5a70f42?utm_source=chatgpt&utm_medium=ai-assistant&utm_source_platform=mcp)
+  -->
+  <div class="viz-carousel" aria-label="Варианты входящих" data-previous-label="Назад" data-next-label="Вперёд">
+    <section data-variant="По одному"><div class="cf-window focus" data-type="focus"></div></section>
+    <section data-variant="Лента" hidden><div class="cf-window stream" data-type="stream"></div></section>
+    <section data-variant="Список" hidden><div class="cf-window inbox" data-type="split"></div></section>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('cf-review');
+  const preview = { phone: false, theme: 'dark' };
+  const phone = root.querySelector('[data-control="phone"]');
+  const theme = root.querySelector('[data-control="theme"]');
+  function applyPreview() {
+    root.toggleAttribute('data-phone', preview.phone);
+    root.dataset.theme = preview.theme;
+    phone.setAttribute('aria-pressed', String(preview.phone));
+    theme.textContent = preview.theme === 'dark' ? 'Светлая тема' : 'Тёмная тема';
+  }
+  phone.onclick = () => { preview.phone = !preview.phone; applyPreview(); };
+  theme.onclick = () => { preview.theme = preview.theme === 'dark' ? 'light' : 'dark'; applyPreview(); };
+
+  // Standalone controls start
+  const params = new URLSearchParams(location.search);
+  root.toggleAttribute('data-overview', params.has('overview'));
+  root.toggleAttribute('data-clean', params.has('clean'));
+  preview.phone = params.has('phone');
+  if (params.get('theme') === 'light') preview.theme = 'light';
+  function showLayout(name) {
+    if (!['focus','stream','split'].includes(name)) name = 'focus';
+    for (const btn of root.querySelectorAll('[data-layout]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.layout === name));
+    }
+    for (const panel of root.querySelectorAll('[data-variant]')) {
+      panel.hidden = panel.firstElementChild.dataset.type !== name;
+    }
+  }
+  for (const btn of root.querySelectorAll('[data-layout]')) {
+    btn.onclick = () => { location.hash = btn.dataset.layout; };
+  }
+  window.addEventListener('hashchange', () => showLayout(location.hash.slice(1)));
+  showLayout(location.hash.slice(1));
+  // Standalone controls end
+  applyPreview();
+
+  const samples = [
+    {
+      name: 'Мария Ковалёва', network: 'YouTube',
+      text: 'А шаблон из видео можно скачать? Хочу вести в нём сразу два канала.',
+      draft: 'Мария, ссылка на шаблон есть под видео. Для второго канала сделайте копию вкладки «План».',
+      title: 'Как составить контент-план на месяц',
+      source: 'Ссылка на шаблон в описании. Для каждого канала скопируйте вкладку «План» и назовите её по имени канала.',
+    },
+    {
+      name: 'Дмитрий Орлов', network: 'ВКонтакте',
+      text: 'Не успел на эфир. Подскажите, будет запись?',
+      draft: 'Дмитрий, да. Завтра выложим запись в этом сообществе.',
+      title: 'Как снять первое видео',
+      source: 'В четверг отвечаем на вопросы в прямом эфире. На следующий день опубликуем запись в сообществе.',
+    },
+    {
+      name: 'Ольга Миронова', network: 'Telegram',
+      text: 'Спасибо за разбор! А как вы выбираете темы для следующего выпуска?',
+      draft: 'Ольга, мы собираем вопросы под выпусками. Какие темы вам сейчас интересны?',
+      title: 'Как мы готовим выпуски',
+      source: 'Сначала читаем ваши вопросы под видео. Те, что повторяются чаще всего, берём в работу.',
+    },
+    {
+      name: 'Антон Соколов', network: 'YouTube',
+      text: 'Подскажите, на какой минуте вы показываете настройку света?',
+      draft: 'Антон, настройку света показываем с 04:20. Там есть и схема с одной лампой.',
+      title: 'Снимаем дома на телефон',
+      source: '04:20 — Как поставить свет. 05:10 — Схема с одной лампой.',
+    },
+    {
+      name: 'Вера Лебедева', network: 'ВКонтакте',
+      text: 'У меня дважды списалась оплата за курс. Как вернуть деньги?',
+      draft: '', review: true,
+      title: 'Практикум для начинающих',
+      source: 'Пробный урок открыт всем. Вопросы по оплате разбираем в личных сообщениях сообщества.',
+    },
+    {
+      name: 'Илья Белов', network: 'Telegram',
+      text: 'А можно прислать свой канал для разбора?',
+      draft: 'Илья, да. Оставьте ссылку под этим постом и напишите, что именно хотите разобрать.',
+      title: 'Открытый разбор каналов',
+      source: 'Собираем ссылки на каналы и вопросы в комментариях к этой публикации.',
+    },
+  ];
+  const paths = {
+    down: 'm6 9 6 6 6-6', back: 'M20 12H4m7-7-7 7 7 7', right: 'm9 6 6 6-6 6',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
+    paper: 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM14 3v6h5M9 13h6m-6 4h4',
+    draft: 'M12 3q.7 8.3 9 9-8.3.7-9 9-.7-8.3-9-9 8.3-.7 9-9ZM19 2v5m-2.5-2.5h5',
+    send: 'm21 3-7 18-3-8-8-3 18-7Zm0 0L11 13',
+    reply: 'M9 5 3 11l6 6M3 11h10q8 0 8 8',
+    close: 'M6 6l12 12M6 18 18 6',
+    warning: 'M12 3 2 21h20L12 3Zm0 6v5m0 3v.2',
+    single: 'M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8',
+  };
+  const icon = key => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+  const count = n => `${n} без ответа`;
+
+  // Each layout has its own in-memory queue. Only the fixed examples enter markup.
+  function mount(win) {
+    const type = win.dataset.type;
+    const queue = samples.map((item, id) => ({...item, id, value: item.draft}));
+    let active = queue[0], detail = false, previous, opener;
+    let overview = type === 'focus' && root.hasAttribute('data-overview');
+    let listPosition = 0;
+    win.innerHTML = `<div class="workspace"></div><div class="shade" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="heading-${type}"></div></div>`;
+    const work = win.querySelector('.workspace');
+    const shade = win.querySelector('.shade');
+    const sheet = win.querySelector('.sheet');
+    const action = (act, label, cls = '') => `<button class="${cls}" data-act="${act}">${label}</button>`;
+    function question(item, selected = true) {
+      const initials = item.name.split(' ').map(part => part[0]).join('');
+      const title = selected ? 'Публикация' : 'Ответить';
+      return `<div class="person">
+        <span class="initials" aria-hidden="true">${initials}</span>
+        <div class="identity"><strong>${item.name}</strong><span class="network">${item.network}</span></div>
+        <button class="context" aria-label="${title} · ${item.name}" data-act="${selected ? 'post' : 'open'}" data-id="${item.id}">
+          ${icon(selected ? 'paper' : 'reply')}<span>${title}</span>
+        </button>
+      </div>
+      <p class="question">${item.text}</p>
+      ${item.review ? `<p class="warning">${icon('warning')}Нужна проверка владельца</p>` : ''}`;
+    }
+    function editor() {
+      const label = active.draft ? icon('draft') + 'Черновик ИИ' : 'Ваш ответ';
+      const secondary = type === 'stream' ? action('collapse', 'Свернуть', 'skip')
+        : queue.length > 1 ? action('skip', 'Пропустить', 'skip') : '<span></span>';
+      return `<div class="editor">
+        <label for="draft-${type}">${label}</label>
+        <textarea id="draft-${type}" rows="3" placeholder="Напишите ответ" spellcheck="false"></textarea>
+        <div class="actions">${secondary}${action('send', 'Отправить ' + icon('send'), 'send')}</div>
+      </div>`;
+    }
+    function rows() {
+      return queue.map(item => `<button class="row" data-act="open" data-id="${item.id}"
+        aria-current="${item === active}"><strong>${item.name}${item.review
+          ? `<span role="img" aria-label="Нужна проверка владельца">${icon('warning')}</span>` : ''}
+        </strong><span class="excerpt">${item.text}</span></button>`).join('');
+    }
+    function scan() {
+      return `<div class="overview">${queue.map(item => `<article class="summary" data-entry="${item.id}">
+        <button class="inspect" data-act="inspect" data-id="${item.id}">
+          <span class="byline"><strong>${item.name}</strong><span class="network">${item.network}</span></span>
+          <span>${item.text}</span>${icon('right')}
+        </button>
+        ${item.review
+          ? `<p class="warning">${icon('warning')}Нужна проверка владельца</p>`
+          : `<div class="quick">
+             ${icon('reply')}
+             <textarea rows="1" data-id="${item.id}" aria-label="Черновик ответа · ${item.name}" placeholder="Напишите ответ" spellcheck="false"></textarea>
+             <button class="quick-send" data-act="send" data-id="${item.id}" aria-label="Отправить · ${item.name}">Отправить ${icon('send')}</button>
+          </div>`}
+      </article>`).join('')}</div>`;
+    }
+    function content() {
+      if (!queue.length) return `<div class="empty"><p>Все комментарии разобраны</p>${action('reset','Начать заново')}</div>`;
+      if (overview) return scan();
+      if (type === 'stream') {
+        return `<div class="feed">${queue.map(item => `<article class="entry" data-entry="${item.id}">
+          ${question(item, item === active)}${item === active ? editor() : ''}
+        </article>`).join('')}</div>`;
+      }
+      if (type === 'split') {
+        return `<div class="split ${detail ? 'open' : ''}">
+          <div class="queue">${rows()}</div>
+          <article class="reader">${action('back',icon('back') + 'К списку','return')}${question(active)}${editor()}</article>
+        </div>`;
+      }
+      return `<article class="reader">${question(active)}${editor()}</article>`;
+    }
+    function render() {
+      const amount = type === 'focus' && queue.length
+        ? `<div class="views"><span class="amount">${overview ? count(queue.length) : (queue.indexOf(active)+1) + ' из ' + queue.length}</span>
+          ${action('toggle',overview ? icon('single') + 'По одному' : icon('list') + 'Обзор','switch')}</div>`
+        : `<span class="amount">${count(queue.length)}</span>`;
+      work.innerHTML = `<header class="top">
+        <h1>${action('menu','Комментарии' + icon('down'),'sections')}</h1>${amount}
+      </header>
+      ${previous ? `<div class="notice" role="status">Макет. Ответ не отправлен.${action('undo','Отменить')}</div>` : ''}
+      ${content()}`;
+      for (const input of work.querySelectorAll('textarea')) {
+        const item = overview ? queue.find(entry => entry.id === Number(input.dataset.id)) : active;
+        input.value = item.value;
+        input.onfocus = () => { active = item; };
+        input.oninput = () => {
+          item.value = input.value;
+          input.parentElement.querySelector('[data-act="send"]').disabled = !input.value.trim();
+        };
+        input.oninput();
+      }
+    }
+    function panel(title, body) {
+      if (shade.hidden) opener = document.activeElement;
+      sheet.innerHTML = `<header><h2 id="heading-${type}">${title}</h2>
+        <button class="close" data-act="close" aria-label="Закрыть">${icon('close')}</button></header>${body}`;
+      work.inert = true;
+      shade.hidden = false;
+      sheet.querySelector('button').focus({preventScroll: true});
+    }
+    function close() {
+      if (shade.hidden) return;
+      shade.hidden = true;
+      work.inert = false;
+      sheet.replaceChildren();
+      opener?.focus({preventScroll: true});
+    }
+    const sections = {
+      review: ['На согласовании', 'Здесь собраны черновики, которые ждут вашего решения.'],
+      ideas: ['Инсайты, лиды и идеи', 'Дмитрий спрашивает о записи эфира. Можно добавить ссылку на запись в закреплённый комментарий.'],
+      learn: ['Калибровка', 'Здесь можно проверить, как помощник учитывает ваши правки.'],
+      channels: ['Настройки площадок', 'YouTube · Согласование перед отправкой. ВКонтакте · Ручной режим. TikTok · Ответ на самой площадке.'],
+      pause: ['Экстренная пауза', 'В макете автоответы выключены. Настройки каналов не изменятся.'],
+    };
+    win.addEventListener('keydown', event => {
+      if (shade.hidden) return;
+      if (event.key === 'Escape') close();
+      if (event.key !== 'Tab') return;
+      const buttons = sheet.querySelectorAll('button');
+      const from = event.shiftKey ? 0 : buttons.length - 1;
+      if (document.activeElement === buttons[from]) {
+        event.preventDefault();
+        buttons[buttons.length - 1 - from].focus();
+      }
+    });
+    win.addEventListener('click', event => {
+      if (event.target === shade) return close();
+      const btn = event.target.closest('button');
+      if (!btn) return;
+      const { act, id } = btn.dataset;
+      if (act === 'close') return close();
+      if (act === 'post') return panel('Публикация', `<small>${active.network}</small>
+        <p><strong>${active.title}</strong></p><p>${active.source}</p>`);
+      if (act === 'menu') return panel('Комментарии', Object.entries(sections)
+        .map(([key,[text]]) => action(key,text + icon('right'),'option')).join(''));
+      if (sections[act]) {
+        const [title, description] = sections[act];
+        return panel(title, `<p>${description}</p>${action('menu', icon('back') + 'Все разделы')}`);
+      }
+      close();
+      if (overview && (act === 'inspect' || act === 'send')) {
+        active = queue.find(item => item.id === Number(id));
+      }
+      if (overview && act === 'toggle') {
+        const top = work.scrollTop + work.querySelector('.top').offsetHeight;
+        const bottom = work.scrollTop + work.clientHeight;
+        const visible = [...work.querySelectorAll('.summary')].filter(row =>
+          row.offsetTop + row.offsetHeight > top && row.offsetTop < bottom
+        );
+        if (!visible.some(row => Number(row.dataset.entry) === active.id)) {
+          const first = visible.find(row => row.offsetTop >= top) || visible[0];
+          if (first) active = queue.find(item => item.id === Number(first.dataset.entry));
+        }
+      }
+      const current = queue.indexOf(active);
+      const oldId = active?.id;
+      const wasKeyboard = event.detail === 0;
+      if (overview) listPosition = work.scrollTop;
+      if (act === 'toggle' || act === 'inspect') {
+        overview = !overview;
+      } else if (act === 'open') {
+        active = queue.find(item => item.id === Number(id));
+        detail = true;
+      } else if (act === 'skip') {
+        active = queue[(current + 1) % queue.length];
+      } else if (act === 'back') {
+        detail = false;
+      } else if (act === 'collapse') {
+        active = null;
+      } else if (act === 'send' && active?.value.trim()) {
+        previous = { item: active, index: current };
+        queue.splice(current, 1);
+        active = queue[current] || (overview ? queue.at(-1) : queue[0]);
+      } else if (act === 'undo' && previous) {
+        queue.splice(previous.index, 0, previous.item);
+        active = previous.item;
+        previous = null;
+        detail = true;
+      } else if (act === 'reset') {
+        queue.splice(0, queue.length, ...samples.map((item,id) => ({...item,id,value:item.draft})));
+        active = queue[0];
+        previous = null;
+        detail = false;
+      } else return;
+      render();
+      if (overview && queue.length) {
+        work.scrollTop = listPosition;
+        const row = work.querySelector(`[data-entry="${active.id}"]`);
+        const offset = row.offsetTop - work.scrollTop;
+        const header = work.querySelector('.top').offsetHeight;
+        if (offset + row.offsetHeight <= header || offset >= work.clientHeight) {
+          work.scrollTop = row.offsetTop - header;
+        }
+        if (wasKeyboard) row.querySelector('button').focus({preventScroll:true});
+        return;
+      }
+      if (act === 'collapse' || act === 'back') {
+        work.querySelector(`[data-id="${oldId}"]`)?.focus();
+        return;
+      }
+      const selected = work.querySelector('.entry:has(.editor)');
+      work.scrollTop = selected && act !== 'send' && act !== 'undo' ? selected.offsetTop - 84 : 0;
+      if (wasKeyboard) (work.querySelector('textarea') || work.querySelector('.sections')).focus({preventScroll: true});
+    });
+    render();
+  }
+  root.querySelectorAll('.cf-window').forEach(mount);
+})();
+</script>
+<!-- Preview end -->
+</body>
+</html>

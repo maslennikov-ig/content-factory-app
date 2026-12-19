@@ -6,6 +6,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import useSWR from 'swr';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
 import { useInterfaceLanguage } from '@contentfactory/react/translation/use-interface-language';
+import { useT } from '@contentfactory/react/translation/get.transation.service.client';
 import { Button } from '@contentfactory/react/form/button';
 import { ButtonLink } from '@contentfactory/react/form/button-link';
 import {
@@ -150,6 +151,7 @@ function ChannelDetail({
   embedded?: boolean;
 }) {
   const t = channelsCopy[locale];
+  const translate = useT();
   const user = useUser();
   const fetch = useFetch();
   const params = useSearchParams();
@@ -221,6 +223,12 @@ function ChannelDetail({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <ButtonLink
+                href={`/comments?integrationId=${encodeURIComponent(row.id)}`}
+                variant="secondary"
+              >
+                {translate('audience_comments_title', 'Comments')}
+              </ButtonLink>
               <ButtonLink href="/content?tab=materials" variant="secondary">
                 {t.pieces}
               </ButtonLink>

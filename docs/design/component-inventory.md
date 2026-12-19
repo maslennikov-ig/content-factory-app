@@ -603,6 +603,15 @@ Shared `Dialog` includes a localized close button. Anchored `Popover` accepts `a
 | `CopyClient` | `preview/copy.client.tsx` | Team-only management of seven-day review links through the shared Dialog; create/copy once, exact expiry/status, replace/revoke with the shared ConfirmButton. Existing links never reveal stored tokens. |
 | `SecurePreviewMediaV1` | `preview/secure.preview.media.tsx` | Native credentialed image/video and selected-cover delivery exclusively through a post-scoped API URL; canonical filename determines video kind. Per-post alt/cover/timestamp (including null/zero) survive preview, with validated owned covers and scoped frame time. No storage URL or whole-video Blob fallback. Recoverable attachment failure uses shared Button. |
 
+### Экран «Комментарии» (`honey-b7b0xr`, 19.12.2026)
+
+| Component | File | Contract |
+| --- | --- | --- |
+| `CommentsScreen` | `audience-comments/comments-screen.tsx` | `/comments`, входящие, согласование, фильтры по каналам и публикациям, экстренная пауза. При первом входе открывается обзор. Выбранный вид хранится для пользователя и рабочего пространства. |
+| `ThreadRow`, `ThreadContext` | `audience-comments/comment-thread.tsx` | Быстрый ответ в списке и режим «По одному». Правки сохраняются при переключении. `Textarea`, `Button`, `Dialog` и `Disclosure` для контекста и дополнительных действий. Отдельные состояния при изменении комментария, ручном ответе, эскалации и неподтверждённой доставке. |
+| `CommentsSettings` | `audience-comments/settings.tsx` | Настройки рабочего пространства, канала и публикации, подтверждение изменения режима, пауза и синхронизация. `Select`, `PlatformBadge` и `Disclosure` для ограничений площадок. |
+| `CommentsInsights` | `audience-comments/insights.tsx` | Темы, потенциальные клиенты, переход к исходной ветке, идеи контента, калибровка и правила по правкам. Разделяет чтение и изменение данных. |
+
 ### Экран «Результаты» (`honey-kwubh5`, 08.12.2026)
 
 | Component | File | Contract |

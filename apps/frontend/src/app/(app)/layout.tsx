@@ -21,6 +21,9 @@ import { resolveThemeMode } from '@contentfactory/frontend/app/theme';
 import { mcpUrls } from '@contentfactory/nestjs-libraries/database/prisma/oauth/mcp-urls';
 
 export const metadata: Metadata = {
+  metadataBase: process.env.FRONTEND_URL && URL.canParse(process.env.FRONTEND_URL)
+    ? new URL(process.env.FRONTEND_URL)
+    : undefined,
   title: {
     default: 'Content Factory',
     template: '%s · Content Factory',

@@ -340,6 +340,37 @@ describe('Area 2: Analytics token auto-refresh parity with publishing', () => {
     return { service, calls, getDisconnectCalls: () => disconnectCalls };
   };
 
+  test('a failed metrics backfill leaves the selected channel saved under its resolved id', async (t) => {
+    const start = t.mock.fn(async () => { throw new Error('Temporal unavailable'); });
+    const repository = {
+      getIntegrationById: async () => ({ inBetweenSteps: true, providerIdentifier: 'youtube' }),
+      checkForDeletedOnceAndUpdate: async () => {},
+      updateIntegration: async () => ({ id: 'saved-channel' }),
+    };
+    const manager = {
+      getSocialIntegration: () => ({ fetchPageInformation: async () => ({ id: 'page' }) }),
+    };
+    const temporal = { client: { getRawClient: () => ({ workflow: { start } }) } };
+    const service = new IntegrationService(repository, {}, manager, {}, {}, temporal, {});
+
+    assert.deepEqual(await service.saveProviderPage('org', 'pending', {}), {
+      success: true, id: 'saved-channel',
+    });
+    assert.equal(start.mock.callCount(), 1);
+    assert.deepEqual(start.mock.calls[0].arguments, [
+      'channelInitialBackfillWorkflowV1',
+      {
+        workflowId: 'post-metrics-backfill-v1-org-saved-channel',
+        taskQueue: 'main',
+        args: [{ organizationId: 'org', integrationId: 'saved-channel' }],
+      },
+    ]);
+
+    repository.updateIntegration = async () => { throw new Error('save failed'); };
+    await assert.rejects(service.saveProviderPage('org', 'pending', {}), /save failed/);
+    assert.equal(start.mock.callCount(), 1);
+  });
+
   test('refreshes expired YouTube/TikTok access token cleanly when refresh token exists', async () => {
     for (const provider of ['youtube', 'tiktok']) {
       const { service, calls } = makeService({ providerIdentifier: provider });

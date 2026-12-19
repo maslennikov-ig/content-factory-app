@@ -38,3 +38,4 @@ export * from './local-composition.workflow.v2';
 export * from './post-workflows/post.workflow.v1.1.0';
 export * from './missing.post.workflow.v111';
 export * from './post.metrics.sync.workflow.v1';
+export * from './audience-comments.workflow.v1';

@@ -18,6 +18,7 @@ colors:
   navigation-muted: "#5C5D4C"
   navigation-active: "#FBF8F0"
   accent: "#3F6B2E"
+  primary: "{colors.accent}"
   accent-hover: "#33581F"
   accent-soft: "#E1EAD2"
   accent-ink: "#FFFFFF"
@@ -32,7 +33,7 @@ colors:
   danger-soft: "#F6E0DB"
   focus: "#3F6B2E"
   backdrop: "rgba(34, 35, 26, 0.46)"
-  overlay-shadow: "0 16px 32px -12px rgba(34, 35, 26, 0.26)"
+  overlay-shadow: "rgba(34, 35, 26, 0.26)"
   dark-canvas: "#14150F"
   dark-surface: "#1C1E16"
   dark-surface-subtle: "#22241B"
@@ -62,21 +63,26 @@ colors:
   dark-danger-soft: "#2C1512"
   dark-focus: "#7FB03A"
   dark-backdrop: "rgba(8, 9, 5, 0.74)"
-  dark-overlay-shadow: "0 18px 44px -14px rgba(0, 0, 0, 0.72)"
+  dark-overlay-shadow: "rgba(0, 0, 0, 0.72)"
 typography:
-  # Marketing only. The product scale stops at heading-xl because a work screen
-  # never needs more; the public landing hero does. It carries its own
-  # breakpoint — 56px on a phone is an overflow, not a heading — and it is spent
-  # on the public pages alone, which tests/design.typography.test.cjs enforces.
+  # Both sizes belong to the same marketing-only .cf-display-xl role.
   display-xl:
     fontFamily: Geologica
     fontSize: 36px
-    fontSizeMd: 56px
     fontWeight: 650
     lineHeight: 1.08
-    lineHeightMd: 1.04
     letterSpacing: -0.03em
-    letterSpacingMd: -0.035em
+  display-xl-md:
+    fontFamily: Geologica
+    fontSize: 56px
+    fontWeight: 650
+    lineHeight: 1.04
+    letterSpacing: -0.035em
+  display-num:
+    fontFamily: JetBrains Mono
+    fontSize: 32px
+    fontWeight: 600
+    lineHeight: 1.1
   heading-xl:
     fontFamily: Geologica
     fontSize: 32px
@@ -146,8 +152,23 @@ rounded:
   lg: 12px
   full: 9999px
 components:
+  landing-hero: { typography: "{typography.display-xl}" }
+  landing-hero-md: { typography: "{typography.display-xl-md}" }
+  metric-value: { typography: "{typography.display-num}" }
+  workspace: { backgroundColor: "{colors.canvas}", textColor: "{colors.ink}" }
+  workspace-dark: { backgroundColor: "{colors.dark-canvas}", textColor: "{colors.dark-ink}" }
+  navigation: { backgroundColor: "{colors.navigation}", textColor: "{colors.navigation-text}" }
+  navigation-dark: { backgroundColor: "{colors.dark-navigation}", textColor: "{colors.dark-navigation-text}" }
+  navigation-caption: { textColor: "{colors.navigation-muted}" }
+  navigation-caption-dark: { textColor: "{colors.dark-navigation-muted}" }
+  navigation-selected: { backgroundColor: "{colors.navigation-active}" }
+  navigation-selected-dark: { backgroundColor: "{colors.dark-navigation-active}" }
+  brand-mark: { backgroundColor: "{colors.mark}", textColor: "{colors.mark-ink}" }
+  brand-mark-dark: { backgroundColor: "{colors.dark-mark}", textColor: "{colors.dark-mark-ink}" }
+  signature-line: { backgroundColor: "{colors.signature}" }
+  signature-line-dark: { backgroundColor: "{colors.dark-signature}" }
   button-primary:
-    backgroundColor: "{colors.accent}"
+    backgroundColor: "{colors.primary}"
     textColor: "{colors.accent-ink}"
     rounded: "{rounded.md}"
     height: 40px
@@ -155,26 +176,59 @@ components:
   button-secondary:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
-    borderColor: "{colors.border-control}"
     rounded: "{rounded.md}"
     height: 40px
     padding: 12px
   input:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
-    borderColor: "{colors.border-control}"
     rounded: "{rounded.md}"
     height: 40px
     padding: 12px
   panel:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
-    borderColor: "{colors.border}"
     rounded: "{rounded.md}"
     padding: 20px
   status:
     rounded: "{rounded.full}"
     padding: 8px
+  # Variants inherit dimensions and typography from the base component.
+  button-primary-dark: { backgroundColor: "{colors.dark-accent}", textColor: "{colors.dark-accent-ink}" }
+  button-primary-hover: { backgroundColor: "{colors.accent-hover}", textColor: "{colors.accent-ink}" }
+  button-primary-hover-dark: { backgroundColor: "{colors.dark-accent-hover}", textColor: "{colors.dark-accent-ink}" }
+  button-secondary-dark: { backgroundColor: "{colors.dark-surface}", textColor: "{colors.dark-ink}" }
+  button-quiet-hover: { backgroundColor: "{colors.surface-subtle}" }
+  button-quiet-hover-dark: { backgroundColor: "{colors.dark-surface-subtle}" }
+  button-destructive: { backgroundColor: "{colors.danger}", textColor: "{colors.ink-inverse}" }
+  button-destructive-dark: { backgroundColor: "{colors.dark-danger}", textColor: "{colors.dark-ink-inverse}" }
+  input-dark: { backgroundColor: "{colors.dark-surface}", textColor: "{colors.dark-ink}" }
+  panel-dark: { backgroundColor: "{colors.dark-surface}", textColor: "{colors.dark-ink}" }
+  panel-caption: { textColor: "{colors.ink-muted}" }
+  panel-caption-dark: { textColor: "{colors.dark-ink-muted}" }
+  option-selected: { backgroundColor: "{colors.accent-soft}", textColor: "{colors.accent}" }
+  option-selected-dark: { backgroundColor: "{colors.dark-accent-soft}", textColor: "{colors.dark-accent}" }
+  status-info: { backgroundColor: "{colors.info-soft}", textColor: "{colors.info}" }
+  status-info-dark: { backgroundColor: "{colors.dark-info-soft}", textColor: "{colors.dark-info}" }
+  status-warning: { backgroundColor: "{colors.warning-soft}", textColor: "{colors.warning}" }
+  status-warning-dark: { backgroundColor: "{colors.dark-warning-soft}", textColor: "{colors.dark-warning}" }
+  status-danger: { backgroundColor: "{colors.danger-soft}", textColor: "{colors.danger}" }
+  status-danger-dark: { backgroundColor: "{colors.dark-danger-soft}", textColor: "{colors.dark-danger}" }
+  dialog: { backgroundColor: "{colors.surface-raised}", rounded: "{rounded.lg}" }
+  dialog-dark: { backgroundColor: "{colors.dark-surface-raised}" }
+  dialog-backdrop: { backgroundColor: "{colors.backdrop}" }
+  dialog-backdrop-dark: { backgroundColor: "{colors.dark-backdrop}" }
+  # Separate paint layers. Focus offsets and shadow geometry are specified below.
+  overlay-shadow: { backgroundColor: "{colors.overlay-shadow}" }
+  overlay-shadow-dark: { backgroundColor: "{colors.dark-overlay-shadow}" }
+  panel-divider: { backgroundColor: "{colors.border}", height: 1px }
+  panel-divider-dark: { backgroundColor: "{colors.dark-border}" }
+  scrollbar-thumb: { backgroundColor: "{colors.border-strong}" }
+  scrollbar-thumb-dark: { backgroundColor: "{colors.dark-border-strong}" }
+  control-outline: { backgroundColor: "{colors.border-control}" }
+  control-outline-dark: { backgroundColor: "{colors.dark-border-control}" }
+  focus-ring: { backgroundColor: "{colors.focus}" }
+  focus-ring-dark: { backgroundColor: "{colors.dark-focus}" }
 ---
 
 # Content Factory — визуальный язык
@@ -205,6 +259,8 @@ components:
 
 ## Типографика
 
+На публичной главной один заголовок `cf-display-xl` использует `display-xl` до порога `md` и `display-xl-md` начиная с этого порога. Обе записи описывают один класс. На рабочих экранах самый крупный заголовок по-прежнему `heading-xl`.
+
 Основная гарнитура — **Geologica**: SIL OFL 1.1, кириллица и латиница в одном файле, переменная ось `wght`. Она остаётся — техническая, с узкими апертурами, ровная на русском.
 
 Добавляется вторая — **JetBrains Mono**: SIL OFL 1.1, полноценная кириллица, переменная ось `wght`, табличные цифры и зачёркнутый ноль. Ей принадлежат три токена из десяти: **`label-sm`**, **`caption`** и **`display-num`**. Остальные семь — Geologica.
@@ -234,6 +290,10 @@ components:
 В светлой теме навигация перестала быть тёмной планкой: рельс набран песком `surface-subtle` и отделён `border-strong`. Причина техническая — зелёный акцент светлой темы на тёмном рельсе даёт 2.69:1 и не проходит порог 3:1 для маркера выбора. Причина композиционная — дневная тема перестаёт быть светлой оболочкой вокруг тёмного каркаса. В тёмной теме рельс, наоборот, ушёл ниже канвы до `#0E0F0A`: свет падает на рабочую область, а не на навигацию.
 
 ## Глубина
+
+В описании компонентов заливка отдельного слоя задаёт его цвет. Рамка полей и вторичных кнопок `control-outline` использует `border-control`. Граница панели и разделитель `panel-divider` используют `border`. Кольцо фокуса `focus-ring` использует `focus`. В тёмной теме действуют варианты с суффиксом `-dark`.
+
+В палитре указан цвет тени. Полное значение `overlay-shadow` в светлой теме равно `0 16px 32px -12px rgba(34, 35, 26, 0.26)`, в тёмной теме — `0 18px 44px -14px rgba(0, 0, 0, 0.72)`.
 
 Иерархия строится плоскостью, границей и пространством. Обычная панель не сочетает широкую тень с рамкой — только рамка. Тень `overlay-shadow` разрешена исключительно слоям над контентом: меню, popover, dialog, toast. Цветных теней и свечения нет.
 
@@ -272,6 +332,14 @@ components:
 Нажатое состояние (`active`) кнопок задаётся внутренней тенью `inset 0 2px 0 rgba(0, 0, 0, .14)` для светлых поверхностей и `.22` для заливок — это единственное значение цвета вне палитры токенов, оно описывает нажатие, а не роль.
 
 Обязательные состояния каждой поверхности: loading, empty, default, selected, success, восстановимая ошибка, ограничение доступа, disabled, длинный контент.
+
+## Раздел «Комментарии»
+
+При первом входе открывается «Обзор». Раздел запоминает выбор между ним и режимом «По одному» отдельно для каждого пользователя и рабочего пространства в текущем браузере. Текст ответа в эту настройку не попадает.
+
+В «Обзоре» комментарий и редактируемый ответ стоят рядом по вертикали. Тонкая линия отделяет разговоры. На широком экране список занимает до 840 px, чтобы взгляд легко находил кнопку отправки напротив текста. Для чтения одной ветки и правки длинного ответа колонка сужается до 688 px. На телефоне обе занимают доступную ширину. Панель раздела, параметры площадок и отчёты сохраняют полную ширину.
+
+Публикация и переписка открываются по запросу. Состояние синхронизации и возможности площадок остаются в настройках. В списке видны ограничения, которые прямо сейчас влияют на ответ. Акцент выделяет главную кнопку в режиме «По одному», опасность обозначена значком и текстом.
 
 ## Раздел «Контент»
 

@@ -1,0 +1,51 @@
+.cf-comments {
+  min-block-size: 0;
+  .cf-comment-body {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow-y: auto;
+    max-block-size: calc(100dvh - 128px);
+    scroll-padding-block: 12px;
+  }
+
+  .cf-comment-list {
+    max-inline-size: 840px;
+  }
+  .cf-comment-reader {
+    max-inline-size: 688px;
+    margin-inline: auto;
+  }
+
+  .cf-comment-input {
+    field-sizing: content;
+    background: transparent;
+    border-color: transparent;
+    max-block-size: 40dvh;
+    padding: 8px 4px;
+    line-height: 1.55;
+  }
+
+  .cf-comment-composer .cf-comment-input {
+    min-block-size: 6rem;
+    padding-inline: 0;
+    font-size: inherit;
+  }
+
+  .cf-comment-quick {
+    .cf-comment-input {
+      flex: 1 1 0;
+      min-block-size: 40px;
+      color: var(--cf-ink-muted);
+      &:focus {
+        color: var(--cf-ink);
+        background: var(--cf-surface);
+      }
+    }
+
+    @media (max-width: 767px) {
+      .cf-comment-input {
+        flex-basis: calc(100% - 24px);
+      }
+    }
+  }
+}

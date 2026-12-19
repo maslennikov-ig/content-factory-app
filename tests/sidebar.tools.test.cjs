@@ -39,6 +39,7 @@ beforeEach(() => {
     { name: 'Контент', path: '/content', icon: null },
     { name: 'Каналы', path: '/channels', icon: null },
     { name: 'Результаты', path: '/analytics', icon: null },
+    { name: 'Комментарии', path: '/comments', icon: null, step: 6 },
   ];
 });
 afterEach(cleanup);
@@ -50,6 +51,7 @@ test('chat starts with primary work links (including Results/analytics) visible 
   expect(view.getByRole('link', { name: 'Контент' }).getAttribute('href')).toBe('/content');
   expect(view.getByRole('link', { name: 'Каналы' }).getAttribute('href')).toBe('/channels');
   expect(view.getByRole('link', { name: 'Результаты' }).getAttribute('href')).toBe('/analytics');
+  expect(view.getByRole('link', { name: 'Комментарии' }).getAttribute('href')).toBe('/comments');
 
   const region = document.getElementById(toggle.getAttribute('aria-controls'));
   fireEvent.click(toggle);
@@ -67,6 +69,7 @@ test.each([
   ['/content/pieces/item', 'Контент'],
   ['/channels', 'Каналы'],
   ['/analytics', 'Результаты'],
+  ['/comments', 'Комментарии'],
 ])('navigating to an active work route %s reopens the group and marks aria-current', (route, label) => {
   const view = draw();
   fireEvent.click(view.getByRole('button', { name: 'Инструменты' }));
@@ -87,6 +90,7 @@ test('the phone drawer exposes visible work links, an explicit close button, ful
 
   // Analytics / Results is immediately discoverable without opening an accordion first.
   expect(drawer.getByRole('link', { name: 'Результаты' }).getAttribute('href')).toBe('/analytics');
+  expect(drawer.getByRole('link', { name: 'Комментарии' }).getAttribute('href')).toBe('/comments');
 
   // Clicking inside the dialog body itself does not dismiss the drawer.
   fireEvent.click(dialog);
@@ -116,6 +120,7 @@ test('the icon rail retains direct named work links without an unusable disclosu
   const view = draw();
   expect(view.queryByRole('button', { name: 'Инструменты' })).toBeNull();
   expect(view.getByRole('link', { name: 'Контент' }).getAttribute('href')).toBe('/content');
+  expect(view.getByRole('link', { name: 'Комментарии' }).getAttribute('href')).toBe('/comments');
 });
 
 test('a fully filtered work group leaves no empty disclosure', () => {

@@ -106,8 +106,9 @@ beforeAll(async () => {
       .reverse()
       .map((directory) => path.join(cache, directory, 'chrome-linux64/chrome'))
       .find((candidate) => fs.existsSync(candidate));
-    if (!executable) throw error;
-    browser = await chromium.launch({ executablePath: executable });
+    if (executable) browser = await chromium.launch({ executablePath: executable });
+    else if (process.platform === 'win32') browser = await chromium.launch({ channel: 'chrome' });
+    else throw error;
   }
 }, 30_000);
 afterAll(async () => browser?.close());
