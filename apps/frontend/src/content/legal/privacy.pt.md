@@ -160,6 +160,10 @@ Ao publicar, o serviço envia ao YouTube o vídeo, a miniatura se fornecida, tí
 
 Ao usar os recursos de IA para comentários, o provedor do modelo configurado pode receber o nome do autor e o texto do comentário, histórico da conversa, detalhes da publicação e contexto do espaço de trabalho para classificar comentários ou preparar respostas. Se as notificações do Telegram forem configuradas, os destinatários designados poderão receber detalhes do canal e da publicação, autor e texto do comentário, rascunhos de respostas e dados de classificação. Veja a [Política de Privacidade do Google](https://policies.google.com/privacy) para saber como o Google trata os dados.
 
+Os comentários também podem ser classificados por assunto, intenção e possíveis clientes, e discussões selecionadas podem ser salvas como ideias ou leads. Armazenamos rascunhos de respostas, registros de envio e alterações feitas pelos proprietários nos rascunhos. Se você conectar um agente compatível pela interface MCP do Content Factory, ele poderá receber dados de canais, publicações, conversas e comentários pelas ferramentas que tem autorização para usar.
+
+As regras do Google para aplicativos que tratam dados dos seus usuários são publicadas na [Política de Dados do Usuário dos Serviços de API do Google](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 3. Por que esses dados são usados
 
 - Endereço e senha — para que você possa entrar e para que possamos distinguir

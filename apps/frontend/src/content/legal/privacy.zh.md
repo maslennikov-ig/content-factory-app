@@ -94,6 +94,10 @@ Content Factory 使用 YouTube API 服务。连接 YouTube 时，我们会访问
 
 使用 AI 评论功能时，配置的模型提供商可能会收到作者姓名和评论文字、讨论历史、发布内容详情和工作区上下文，以便分类评论或起草回复。如果配置了 Telegram 通知，指定接收人可能会收到频道及发布内容详情、评论作者及文字、回复草稿和分类数据。Google 如何处理数据，请参阅 [Google 隐私权政策](https://policies.google.com/privacy)。
 
+评论也可按主题、意图和潜在客户进行分类，选定的讨论可保存为创意或潜客线索。我们存储回复草稿、发送记录及所有者对草稿所作的修改。若通过 Content Factory 的 MCP 接口连接兼容智能体，该智能体可能会通过获授权使用的工具接收频道、发布内容、讨论及评论数据。
+
+Google 对处理其用户数据的应用提出的规则见 [Google API 服务用户数据政策](https://developers.google.com/terms/api-services-user-data-policy)。
+
 ## 3. 为什么使用这些数据
 
 - 地址和密码——让您能够登录，也让我们能把您的账户与别人的区分开。

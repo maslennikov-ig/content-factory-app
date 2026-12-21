@@ -132,6 +132,10 @@ Google cung cấp dịch vụ đăng nhập bên ngoài và các dịch vụ API
 
 Khi sử dụng tính năng AI cho bình luận, nhà cung cấp mô hình đã cấu hình có thể nhận tên tác giả và nội dung bình luận, lịch sử cuộc thảo luận, chi tiết bài đăng và ngữ cảnh không gian làm việc để phân loại bình luận hoặc soạn câu trả lời. Nếu cấu hình thông báo Telegram, người nhận được chỉ định có thể nhận thông tin chi tiết về kênh và bài đăng, tác giả và nội dung bình luận, bản nháp phản hồi và dữ liệu phân loại. Xem [Chính sách quyền riêng tư của Google](https://policies.google.com/privacy) để biết cách Google xử lý dữ liệu.
 
+Bình luận cũng có thể được phân loại theo chủ đề, ý định và khách hàng tiềm năng; những cuộc thảo luận được chọn có thể được lưu thành ý tưởng hoặc khách hàng tiềm năng. Chúng tôi lưu bản nháp phản hồi, bản ghi gửi và các chỉnh sửa của chủ sở hữu đối với bản nháp. Nếu bạn kết nối một tác nhân tương thích qua giao diện MCP của Content Factory, tác nhân đó có thể nhận dữ liệu kênh, bài đăng, cuộc thảo luận và bình luận qua các công cụ mà nó được cấp quyền sử dụng.
+
+Các quy tắc Google đặt ra cho ứng dụng xử lý dữ liệu người dùng Google được công bố trong [Chính sách dữ liệu người dùng của Dịch vụ API Google](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 5. Những gì sản phẩm này không có
 
 Sản phẩm hoàn toàn không mang theo công cụ phân tích sản phẩm của bên thứ ba nào.

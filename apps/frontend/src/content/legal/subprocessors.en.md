@@ -127,6 +127,10 @@ Google provides the external sign-in and YouTube API Services. Google processes 
 
 When AI comment features are used, the configured model provider may receive the author's name and comment text, discussion history, publication details and workspace context to classify comments or draft replies. If configured, Telegram notifications may send channel and publication details, comment author and text, reply drafts and classification information to the designated recipients. For Google's handling of data, see the [Google Privacy Policy](https://policies.google.com/privacy).
 
+Comments can also be classified by topic, intent and potential leads, and selected discussions can be saved as ideas or leads. We store reply drafts, delivery records and changes owners make to drafts. If you connect a compatible agent through Content Factory's MCP interface, the agent may receive channel, publication, thread and comment data through the tools it is authorized to use.
+
+The rules Google sets for apps handling Google user data are published in its [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 5. What this product does not have
 
 The product carries no third-party product analytics at all. Removed along with

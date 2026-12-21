@@ -130,6 +130,10 @@ Google, harici giriş hizmetini ve YouTube API Hizmetlerini sağlar. Google, ver
 
 Yorumlarla ilgili yapay zekâ özellikleri kullanıldığında yapılandırılan model sağlayıcısı, yorumları sınıflandırmak veya yanıt taslağı hazırlamak için yazarın adını, yorum metnini, konuşma geçmişini, yayın ayrıntılarını ve çalışma alanı bağlamını alabilir. Telegram bildirimleri yapılandırılmışsa belirlenen alıcılara kanal ve yayın ayrıntıları, yorumun yazarı ve metni, yanıt taslakları ve sınıflandırma verileri gönderilebilir. Google'ın veri işleme uygulamaları için [Google Gizlilik Politikası](https://policies.google.com/privacy) belgesine bakın.
 
+Yorumlar ayrıca konuya, niyete ve potansiyel müşterilere göre sınıflandırılabilir ve seçilen konuşmalar fikir veya potansiyel müşteri kaydı olarak saklanabilir. Yanıt taslaklarını, gönderim kayıtlarını ve sahiplerin taslaklarda yaptığı değişiklikleri saklarız. Content Factory'nin MCP arayüzü üzerinden uyumlu bir ajan bağlarsanız ajan, kullanma yetkisi olan araçlarla kanal, yayın, konuşma ve yorum verilerini alabilir.
+
+Google kullanıcı verilerini işleyen uygulamalara ilişkin Google kuralları [Google API Hizmetleri Kullanıcı Verileri Politikası](https://developers.google.com/terms/api-services-user-data-policy) belgesinde yayımlanır.
+
 ## 5. Bu üründe olmayanlar
 
 Üründe hiçbir üçüncü taraf ürün analitiği yoktur. Bağımlılıklarıyla birlikte

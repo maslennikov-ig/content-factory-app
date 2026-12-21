@@ -152,6 +152,10 @@ When publishing, the service sends YouTube the video, thumbnail if supplied, tit
 
 When AI comment features are used, the configured model provider may receive the author's name and comment text, discussion history, publication details and workspace context to classify comments or draft replies. If configured, Telegram notifications may send channel and publication details, comment author and text, reply drafts and classification information to the designated recipients. For Google's handling of data, see the [Google Privacy Policy](https://policies.google.com/privacy).
 
+Comments can also be classified by topic, intent and potential leads, and selected discussions can be saved as ideas or leads. We store reply drafts, delivery records and changes owners make to drafts. If you connect a compatible agent through Content Factory's MCP interface, the agent may receive channel, publication, thread and comment data through the tools it is authorized to use.
+
+The rules Google sets for apps handling Google user data are published in its [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 3. Why this data is used
 
 - Address and password — so you can sign in and we can tell your account from

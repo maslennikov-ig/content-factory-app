@@ -94,6 +94,10 @@ Google은 외부 로그인 및 YouTube API 서비스를 제공하며 자체 정�
 
 AI 댓글 기능 사용 시 댓글을 분류하거나 답글 초안을 작성하기 위해 설정된 모델 제공자에게 작성자 이름 및 댓글 텍스트, 토론 기록, 게시물 세부 정보, 워크스페이스 맥락이 전달될 수 있습니다. Telegram 알림을 설정한 경우 지정된 수신자에게 채널 및 게시물 정보, 댓글 작성자 및 텍스트, 답글 초안과 분류 정보가 전달될 수 있습니다. Google의 데이터 처리에 관해서는 [Google 개인정보처리방침](https://policies.google.com/privacy)을 참고하세요.
 
+댓글은 주제, 의도 및 잠재 고객에 따라 분류될 수도 있으며, 선택한 토론을 아이디어 또는 잠재 고객으로 저장할 수 있습니다. 답글 초안, 전송 기록과 소유자가 초안에 적용한 변경 사항을 저장합니다. Content Factory의 MCP 인터페이스를 통해 호환되는 에이전트를 연결하면 에이전트가 사용 권한을 가진 도구를 통해 채널, 게시물, 토론 및 댓글 데이터를 받을 수 있습니다.
+
+Google 사용자 데이터를 처리하는 앱에 대한 Google의 규칙은 [Google API 서비스 사용자 데이터 정책](https://developers.google.com/terms/api-services-user-data-policy)에 게시되어 있습니다.
+
 ## 5. 이 제품에 없는 것
 
 이 제품에는 제3자 제품 분석이 전혀 없습니다. 의존성과 함께 제거된 것들. PostHog, Plausible, Google Tag Manager, dub, datafa.st, Facebook 픽셀과 Facebook 서버 사이드 이벤트, 호스팅형 Sentry, Chatbase 채팅 위젯, Polotno 이미지 편집기, Beehiiv.

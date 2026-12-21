@@ -134,6 +134,10 @@ Google fornisce il servizio di accesso esterno e i servizi delle API di YouTube.
 
 Quando si usano le funzioni di IA per i commenti, il fornitore del modello configurato può ricevere nome dell'autore e testo del commento, cronologia della discussione, dettagli della pubblicazione e contesto dello spazio di lavoro per classificare i commenti o preparare risposte. Se sono configurate notifiche Telegram, i destinatari designati possono ricevere dettagli del canale e della pubblicazione, autore e testo del commento, bozze delle risposte e dati di classificazione. Per il trattamento dei dati da parte di Google si veda la [Normativa sulla privacy di Google](https://policies.google.com/privacy).
 
+I commenti possono anche essere classificati per argomento, intento e potenziali clienti; le discussioni selezionate possono essere salvate come idee o contatti commerciali. Conserviamo le bozze di risposta, i registri di invio e le modifiche apportate dai proprietari alle bozze. Se collega un agente compatibile tramite l'interfaccia MCP di Content Factory, l'agente può ricevere dati di canali, pubblicazioni, discussioni e commenti attraverso gli strumenti che è autorizzato a utilizzare.
+
+Le regole di Google per le applicazioni che trattano i dati dei suoi utenti sono pubblicate nelle [Norme relative ai dati utente dei servizi API di Google](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 5. Cosa questo prodotto non ha
 
 Il prodotto non porta alcuna analisi di prodotto di terze parti. Rimossi insieme

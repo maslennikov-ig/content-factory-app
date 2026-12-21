@@ -136,6 +136,10 @@ Google ofrece servicios externos de inicio de sesión y de la API de YouTube. Go
 
 Al usar las funciones de IA para comentarios, el proveedor del modelo configurado puede recibir el nombre del autor y el texto del comentario, el historial de la conversación, detalles de la publicación y contexto del espacio de trabajo para clasificar comentarios o redactar respuestas. Si se configuran notificaciones de Telegram, los destinatarios designados pueden recibir detalles del canal y de la publicación, el autor y el texto del comentario, borradores de respuesta y datos de clasificación. Consulte la [Política de Privacidad de Google](https://policies.google.com/privacy) para conocer cómo Google trata los datos.
 
+Los comentarios también pueden clasificarse por tema, intención y posibles clientes, y las conversaciones seleccionadas pueden guardarse como ideas o clientes potenciales. Guardamos los borradores de respuesta, registros de envío y cambios hechos por los propietarios en los borradores. Si conecta un agente compatible mediante la interfaz MCP de Content Factory, el agente puede recibir datos de canales, publicaciones, conversaciones y comentarios a través de las herramientas que tiene autorización para utilizar.
+
+Las reglas de Google para aplicaciones que tratan datos de sus usuarios se publican en la [Política de Datos de Usuario de los Servicios de API de Google](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 5. Qué no tiene este producto
 
 El producto no lleva ninguna analítica de producto de terceros. Se eliminaron

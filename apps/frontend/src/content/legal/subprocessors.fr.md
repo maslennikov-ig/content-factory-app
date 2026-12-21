@@ -137,6 +137,10 @@ Google fournit le service externe de connexion et les services de l'API YouTube.
 
 Lors de l'utilisation des fonctions d'IA pour les commentaires, le fournisseur du modèle configuré peut recevoir le nom de l'auteur et le texte du commentaire, l'historique de la discussion, des détails de la publication et le contexte de l'espace de travail afin de classer les commentaires ou de proposer des réponses. Si les notifications Telegram sont configurées, les destinataires désignés peuvent recevoir des informations sur la chaîne et la publication, l'auteur et le texte du commentaire, des brouillons de réponse et des données de classification. Consultez les [Règles de confidentialité de Google](https://policies.google.com/privacy) pour le traitement des données par Google.
 
+Les commentaires peuvent aussi être classés par sujet, intention et prospects potentiels, et certaines discussions être enregistrées comme idées ou prospects. Nous conservons les brouillons de réponse, les traces d'envoi et les modifications apportées aux brouillons par les propriétaires. Si vous connectez un agent compatible via l'interface MCP de Content Factory, il peut recevoir des données de chaîne, de publication, de discussion et de commentaire par les outils qu'il est autorisé à utiliser.
+
+Les règles de Google pour les applications qui traitent les données de ses utilisateurs se trouvent dans les [Règles relatives aux données utilisateur des services d'API Google](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 5. Ce que ce produit n'a pas
 
 Le produit ne porte aucune analyse produit tierce. Retirés avec leurs

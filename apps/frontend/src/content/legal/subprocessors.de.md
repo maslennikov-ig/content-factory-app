@@ -136,6 +136,10 @@ Google bietet die externe Anmeldung und die YouTube-API-Dienste an. Google verar
 
 Bei der Nutzung von KI-Kommentarfunktionen kann der konfigurierte Modellanbieter Autorennamen, Kommentartexte, Diskussionsverlauf, Angaben zur Veröffentlichung und den Kontext des Arbeitsbereichs erhalten, um Kommentare zu klassifizieren oder Antwortentwürfe zu erstellen. Wenn Telegram-Benachrichtigungen eingerichtet sind, können die vorgesehenen Empfänger Kanal- und Veröffentlichungsdetails, Autor und Text des Kommentars, Antwortentwürfe und Klassifizierungsdaten erhalten. Informationen zur Datenverarbeitung durch Google finden Sie in der [Datenschutzerklärung von Google](https://policies.google.com/privacy).
 
+Kommentare können auch nach Themen, Absichten und potenziellen Interessenten klassifiziert werden. Ausgewählte Diskussionen können als Ideen oder Leads gespeichert werden. Wir speichern Antwortentwürfe, Versandprotokolle und Änderungen, die Kanalinhaber an Entwürfen vornehmen. Wenn Sie einen kompatiblen Agenten über die MCP-Schnittstelle von Content Factory verbinden, kann er über die ihm erlaubten Werkzeuge Kanal-, Veröffentlichungs-, Diskussions- und Kommentardaten erhalten.
+
+Die Regeln von Google für Anwendungen, die Google-Nutzerdaten verarbeiten, stehen in der [Richtlinie zu Nutzerdaten für Google-API-Dienste](https://developers.google.com/terms/api-services-user-data-policy).
+
 ## 5. Was dieses Produkt nicht hat
 
 Das Produkt trägt überhaupt keine Produktanalyse Dritter. Samt ihren
