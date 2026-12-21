@@ -498,13 +498,13 @@ export class AudienceCommentsRepository {
   }
 
   private archiveCriteria(
-    organizationId: string, integrationId: string | undefined, before: Date
+    integrationId: string | undefined, before: Date
   ): Prisma.AudienceCommentThreadWhereInput {
     if (!integrationId || !Number.isFinite(before.getTime()) || before.getTime() > Date.now()) {
       throw new BadRequestException('Выберите канал и дату не позднее сегодняшней.');
     }
     return {
-      organizationId, integrationId, status: 'NEW', unanswered: true,
+      status: 'NEW', unanswered: true,
       deletedRemoteAt: null, latestCommentAt: { lt: before }, latestCommentHash: { not: null },
       isPotentialLead: false, priority: { in: ['LOW', 'NORMAL'] },
       drafts: { none: {} }, deliveries: { none: {} },
@@ -513,7 +513,7 @@ export class AudienceCommentsRepository {
 
   async archiveThreads(organizationId: string, userId: string, input: ArchiveThreadsDto) {
     const { integrationId, threads } = input;
-    const criteria = this.archiveCriteria(organizationId, integrationId, new Date(input.before));
+    const criteria = this.archiveCriteria(integrationId, new Date(input.before));
     if (!threads.length || threads.length > 100 || new Set(threads.map(t => t.id)).size !== threads.length) {
       throw new BadRequestException('Выберите от 1 до 100 разных обсуждений.');
     }
@@ -522,6 +522,8 @@ export class AudienceCommentsRepository {
       const { count } = await tx.audienceCommentThread.updateMany({
         where: {
           ...criteria,
+          organizationId,
+          integrationId,
           OR: threads.map(t => ({
             id: t.id, latestCommentAt: new Date(t.latestCommentAt), latestCommentHash: t.latestCommentHash,
           })),
@@ -628,7 +630,7 @@ export class AudienceCommentsRepository {
     };
 
     if (filter.archiveBefore) {
-      Object.assign(where, this.archiveCriteria(organizationId, filter.integrationId, filter.archiveBefore));
+      Object.assign(where, this.archiveCriteria(filter.integrationId, filter.archiveBefore));
     }
 
     const orderBy: Prisma.AudienceCommentThreadOrderByWithRelationInput[] =
