@@ -448,6 +448,35 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     expect(triage).toHaveBeenCalledWith('org-a',env.threads.get('org-a:ch-yt:new').id,expect.objectContaining({requireReview:true}));
   });
 
+  test('an unfinished fresh thread keeps its own cursor until the native owner reply has been read', async () => {
+    const env = createMemoryEnv();
+    const comment = (id, owner) => ({
+      externalPostId:'video', externalThreadId:'fresh', externalCommentId:id,
+      publishedAt:new Date(Date.now()+(owner ? 120000 : 60000)), bodyText:id, isChannelOwner:owner, remoteState:'VISIBLE',
+    });
+    const page = (nextCursor, comments = [], incompleteThreadIds = []) => ({
+      nextCursor, comments, incompleteThreadIds, hasMore:!!nextCursor,
+    });
+    const listChannelComments = jest.fn()
+      .mockResolvedValueOnce(page('b')).mockResolvedValueOnce(page('c')).mockResolvedValueOnce(page('archive'))
+      .mockResolvedValueOnce(page('head-replies',[comment('question',false)],['fresh']))
+      .mockResolvedValueOnce(page(null))
+      .mockResolvedValueOnce(page('head-replies-2',[],['fresh']))
+      .mockResolvedValueOnce(page('older-thread-page',[comment('answer',true)]));
+    const svc = buildServices(env.prisma, {youtube:{listChannelComments}});
+    const triage = jest.spyOn(svc.sync, 'processIncomingThreadPolicy');
+    const run = () => svc.sync.syncChannel('org-a','ch-yt');
+    await run();
+    expect(await run()).toMatchObject({incompletePostsCount:1});
+    expect(triage).not.toHaveBeenCalled();
+    expect(await run()).toMatchObject({incompletePostsCount:1});
+    expect(await run()).toMatchObject({ok:true, externallyAnsweredCount:1});
+    expect(listChannelComments.mock.calls.map(([,opt])=>opt.cursor))
+      .toEqual([null,'b','c',null,'archive','head-replies','head-replies-2']);
+    expect(triage).not.toHaveBeenCalled();
+    expect(env.threads.get('org-a:ch-yt:fresh')).toMatchObject({unanswered:false,status:'EXTERNALLY_ANSWERED'});
+  });
+
   test('disabling a source stops a delayed provider page before import', async () => {
     const env = createMemoryEnv();
     const svc = buildServices(env.prisma, {youtube:{listChannelComments:async () => {

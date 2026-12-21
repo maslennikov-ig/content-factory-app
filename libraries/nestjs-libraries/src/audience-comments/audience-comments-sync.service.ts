@@ -46,6 +46,8 @@ const MAX_CHANNEL_PAGES = 3;
 
 type PostSyncContinuation = {
   cursor: string | null;
+  headCursor?: string;
+  archiveComplete?: boolean;
   historical: boolean;
   touchedThreadIds: string[];
 };
@@ -66,6 +68,8 @@ function readPostSyncContinuations(value: unknown): Map<string, PostSyncContinua
     ) {
       continuations.set(postId, {
         cursor: state.cursor,
+        ...(typeof state.headCursor === 'string' && state.headCursor
+          ? { headCursor: state.headCursor, archiveComplete: state.archiveComplete === true } : {}),
         historical: state.historical,
         touchedThreadIds: state.touchedThreadIds.filter((id) => typeof id === 'string'),
       });
@@ -376,10 +380,13 @@ export class AudienceCommentsSyncService {
         const postHistorical = isHistorical || previous?.historical === true;
         const postThreadIds = new Set(previous?.touchedThreadIds ?? []);
         let cursor = previous?.cursor ?? null;
+        let headCursor = previous?.headCursor ?? null;
+        let archiveComplete = previous?.archiveComplete === true;
         const seenCursors = new Set(cursor ? [cursor] : []);
         let complete = false;
         const rememberProgress = () => continuations.set(post.externalPostId, {
           cursor,
+          ...(headCursor ? { headCursor, archiveComplete } : {}),
           historical: postHistorical,
           touchedThreadIds: [...postThreadIds],
         });
@@ -441,9 +448,23 @@ export class AudienceCommentsSyncService {
             return res;
           };
 
-          // Keep the head current even while a long archive is being read.
-          if (feed && previous?.cursor) await readPage(null);
-          for (let page = 0; page < (feed ? MAX_CHANNEL_PAGES : MAX_COMMENT_PAGES_PER_POST); page += 1) {
+          // A refreshed head may itself require multiple pages of replies.
+          // Finish that independent chain without following it into the archive.
+          if (feed && (previous?.cursor || headCursor)) {
+            const head = await readPage(headCursor);
+            if (head.incompleteThreadIds?.length) {
+              if (!head.nextCursor || head.nextCursor === headCursor) {
+                throw new CommentProviderError('temporary_failure', auth.platform,
+                  'Не удалось дочитать ответы в ветке.', { providerErrorCode: 'INVALID_CURSOR' });
+              }
+              headCursor = head.nextCursor;
+            } else {
+              headCursor = null;
+            }
+          }
+          complete = archiveComplete;
+          const pageLimit = feed ? MAX_CHANNEL_PAGES : MAX_COMMENT_PAGES_PER_POST;
+          for (let page = 0; !complete && page < pageLimit; page += 1) {
             rememberProgress();
             const res = await readPage(cursor);
             if (!res.hasMore) {
@@ -459,6 +480,11 @@ export class AudienceCommentsSyncService {
             cursor = res.nextCursor;
             seenCursors.add(cursor);
           }
+          if (complete && headCursor) {
+            archiveComplete = true;
+            cursor = null;
+            complete = false;
+          }
           // A resumed cursor omits newer replies on the platform. Refresh the
           // head before triage. Older pages can still be stale, so drafts from
           // a split scan always require a person to approve them.
@@ -468,6 +494,8 @@ export class AudienceCommentsSyncService {
         } catch (error) {
           if (error instanceof CommentProviderError && error.options?.providerErrorCode === 'INVALID_CURSOR') {
             cursor = null;
+            headCursor = null;
+            archiveComplete = false;
           }
           if (!feed && error instanceof CommentProviderError && error.options?.providerErrorCode === 'POST_UNAVAILABLE') {
             const reason = error.options.postUnavailableReason;
