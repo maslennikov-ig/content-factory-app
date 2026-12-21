@@ -20,6 +20,7 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const { JSDOM } = require('jsdom');
 const { loadWithMocks } = require('./helpers/load-ts-with-mocks.cjs');
 const load = require('./helpers/load-tsx.cjs').loadTypeScriptModule;
+const { IDENTITY, loadCapabilityModule, servicesFrom } = require('./helpers/agent-capabilities.cjs');
 
 const root = path.resolve(__dirname, '..');
 const source = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -106,7 +107,7 @@ describe('the starters of an empty thread follow the workspace', () => {
     expect(starters.startersFor(NONE, 'USER')).toEqual(['week']);
   });
 
-  test('the snapshot’s next step and the admin note follow the role (review W3-21 P3-2)', () => {
+  test('the snapshot’s next step and the admin note follow the role (review W3-21 P3-2)', async () => {
     expect(steps.nextStepFor({ ...NONE, avatars: 1 }, 'ADMIN')).toBe('channel');
     // An editor is never pointed to «Подключим Telegram».
     expect(steps.nextStepFor({ ...NONE, avatars: 1 }, 'EDITOR')).toBe('piece');
@@ -116,9 +117,30 @@ describe('the starters of an empty thread follow the workspace', () => {
     expect(steps.channelWaitsForAdmin(NONE, 'USER')).toBe(true);
     expect(steps.channelWaitsForAdmin(NONE, 'ADMIN')).toBe(false);
     expect(steps.channelWaitsForAdmin({ ...NONE, channels: 1 }, 'EDITOR')).toBe(false);
-    const snapshot = source('libraries/nestjs-libraries/src/chat/capabilities/catalogue/overview.capabilities.ts');
-    expect(snapshot).toContain('next: nextStepFor(progress, ctx.role)');
-    expect(snapshot).toContain('channelByAdmin: channelWaitsForAdmin(progress, ctx.role)');
+    // Exercise the real snapshot with ordinary workspaces. Its protected-data
+    // branch may suppress milestones when the underlying counts are restricted.
+    const { readWorkspaceSnapshot } = loadCapabilityModule('catalogue/overview.capabilities.ts');
+    const previous = process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+    delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+    try {
+      for (const role of ['ADMIN', 'EDITOR', 'USER']) {
+        for (const progress of [NONE, { ...NONE, avatars: 1 }, { ...NONE, avatars: 1, pieces: 1 }, ALL]) {
+          const service = servicesFrom({
+            OnboardingRepository: { progress: async () => progress },
+            PieceService: { list: async () => ({ pieces: [] }) },
+          });
+          const snapshot = await readWorkspaceSnapshot({ ...IDENTITY, role, service });
+          expect(snapshot.onboarding).toEqual({
+            done: steps.ONBOARDING_STEP_KEYS.filter(step => steps.stepIsDone(step, progress)),
+            next: steps.nextStepFor(progress, role),
+            channelByAdmin: steps.channelWaitsForAdmin(progress, role),
+          });
+        }
+      }
+    } finally {
+      if (previous === undefined) delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+      else process.env.CF_YOUTUBE_RESTRICT_API_DATA = previous;
+    }
   });
 
   test('every starter has words in both languages; the plan step is not the week’s read', () => {

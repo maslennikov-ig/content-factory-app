@@ -37,6 +37,7 @@ const loadPostsRepository = () =>
   loadTypeScriptModule(
     'libraries/nestjs-libraries/src/database/prisma/posts/posts.repository.ts',
     {
+      '../../../integrations/youtube-data-policy': loadTypeScriptModule('libraries/nestjs-libraries/src/integrations/youtube-data-policy.ts'),
     './publication-store.v106': { PublicationStoreV106: class {} },
     './publication-diagnostic.v110': require('./helpers/load-ts-module.cjs').loadTypeScriptModule('libraries/nestjs-libraries/src/database/prisma/posts/publication-diagnostic.v110.ts'),
     '@contentfactory/nestjs-libraries/dtos/posts/integration-ids': require('./helpers/load-ts-module.cjs').loadTypeScriptModule('libraries/nestjs-libraries/src/dtos/posts/integration-ids.ts'),

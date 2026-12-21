@@ -179,7 +179,13 @@ test('actual Temporal configuration loads console interceptor on main only and k
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
   }).outputText;
+  const certificate = Buffer.from('synthetic root CA');
+  const readFileSync = jest.fn(file => {
+    if (file !== '/test/ca.crt') throw new Error('Unknown certificate');
+    return certificate;
+  });
   const substitutes = {
+    'node:fs': { readFileSync },
     '@nestjs/common': {},
     'nestjs-temporal-core': { TemporalModule: { register: options => options }, TEMPORAL_CLIENT: 'client', TEMPORAL_CONNECTION: 'connection' },
     '@contentfactory/nestjs-libraries/integrations/integration.manager': { socialIntegrationList: [{ identifier: 'x', maxConcurrentJob: 2 }] },
@@ -188,8 +194,8 @@ test('actual Temporal configuration loads console interceptor on main only and k
   take.resolve = request => require.resolve(path.resolve(path.dirname(filename), request + '.ts'));
   const module = { exports: {} };
   new Function('exports', 'require', 'module', code)(module.exports, take, module);
-  const excluded = process.env.EXCLUDE_QUEUE;
-  delete process.env.EXCLUDE_QUEUE;
+  const saved = ['EXCLUDE_QUEUE', 'TEMPORAL_TLS', 'CF_TEMPORAL_CA_FILE'].map(key => [key, process.env[key]]);
+  for (const [key] of saved) delete process.env[key];
   try {
     const options = module.exports.getTemporalModule(true, 'synthetic-workflows', []);
     const main = options.workers.find(worker => worker.taskQueue === 'main');
@@ -200,5 +206,21 @@ test('actual Temporal configuration loads console interceptor on main only and k
     expect(options.workers.find(worker => worker.taskQueue === 'x').workerOptions.interceptors).toBeUndefined();
     expect(module.exports.getTemporalModule(false).workers).toBeUndefined();
     expect(options.logLevel).toBe('error');
-  } finally { if (excluded === undefined) delete process.env.EXCLUDE_QUEUE; else process.env.EXCLUDE_QUEUE = excluded; }
+    expect(options.connection.tls).toBeUndefined();
+    process.env.TEMPORAL_TLS = 'true';
+    expect(module.exports.getTemporalModule(false).connection.tls).toBe(true);
+    expect(readFileSync).not.toHaveBeenCalled();
+    process.env.CF_TEMPORAL_CA_FILE = '/test/ca.crt';
+    for (const worker of [false, true]) {
+      expect(module.exports.getTemporalModule(worker, 'synthetic-workflows', []).connection.tls)
+        .toEqual({ serverRootCACertificate: certificate });
+    }
+    process.env.CF_TEMPORAL_CA_FILE = '/missing';
+    expect(() => module.exports.getTemporalModule(false)).toThrow('Unknown certificate');
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
