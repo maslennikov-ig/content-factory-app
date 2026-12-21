@@ -971,14 +971,16 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     expect(adapter.replyToComment).toHaveBeenCalledTimes(1);
   });
 
-  test('a fresh follow-up reopens a thread while an old page cannot replace its latest question', async () => {
+  test.each(['ANSWERED', 'SKIPPED'])('only a fresh follow-up reopens a %s thread', async (status) => {
     const env = createMemoryEnv();
     const svc = buildServices(env.prisma, {});
     const first = {externalCommentId:'c1',externalThreadId:'c1',isChannelOwner:false,remoteState:'VISIBLE',bodyText:'Первая реплика',authorName:'Алёна',publishedAt:new Date()};
     const reply = {...first,externalCommentId:'c2',parentExternalCommentId:'c1',authorName:'Евгений',bodyText:'А запись будет?',publishedAt:new Date(Date.now()+3000)};
     const ingest = (comment,backfill=false) => svc.sync.ingestRemoteComment('org-a','ch-yt','youtube',{externalPostId:'v1'},comment,{isHistoricalBackfill:backfill});
     const result = await ingest(first,true);
-    await svc.repo.updateThread('org-a',result.threadId,{status:'ANSWERED',unread:false,unanswered:false});
+    await svc.repo.updateThread('org-a',result.threadId,{status,unread:false,unanswered:status==='SKIPPED'});
+    await ingest(first,true);
+    expect(await svc.repo.findThreadById('org-a',result.threadId)).toMatchObject({status,unread:false});
     await ingest(reply);
     await ingest(first);
     expect(await svc.repo.findThreadById('org-a',result.threadId)).toMatchObject({

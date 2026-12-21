@@ -32,6 +32,7 @@ import type {
 } from '@contentfactory/nestjs-libraries/audience-comments/audience-comments.types';
 import {
   ApplyCommentLearningRuleDto,
+  ArchiveThreadsDto,
   ApproveCommentDraftDto,
   BulkApproveCommentDraftsDto,
   ConvertCommentsToIdeaDto,
@@ -105,7 +106,8 @@ export class AudienceCommentsController {
     @Query('search') search?: string,
     @Query('sort') sort?: 'newest' | 'oldest' | 'priority' | 'unanswered',
     @Query('limit') limit?: string,
-    @Query('offset') offset?: string
+    @Query('offset') offset?: string,
+    @Query('archiveBefore') archiveBefore?: string
   ) {
     return this.repo.listThreads(org.id, {
       platform,
@@ -131,6 +133,7 @@ export class AudienceCommentsController {
           : undefined,
       dateFrom: dateFrom ? new Date(dateFrom) : undefined,
       dateTo: dateTo ? new Date(dateTo) : undefined,
+      archiveBefore: archiveBefore !== undefined ? new Date(archiveBefore) : undefined,
       search,
       sort,
       limit: limit ? Number(limit) : undefined,
@@ -389,6 +392,28 @@ export class AudienceCommentsController {
       expectedCommentHash: body.expectedCommentHash,
       idempotencyKey: body.idempotencyKey,
     });
+  }
+
+  @Post('/threads/archive')
+  @CheckPolicies([AuthorizationActions.Update, Sections.EDITOR])
+  archiveThreads(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: ArchiveThreadsDto
+  ) {
+    return this.repo.archiveThreads(org.id, user.id, body);
+  }
+
+  @Post('/threads/:id/restore')
+  @CheckPolicies([AuthorizationActions.Update, Sections.EDITOR])
+  async restoreThread(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    const thread = await this.repo.findThreadById(org.id, id);
+    if (!thread) throw new NotFoundException('Ветка не найдена.');
+    return this.repo.restoreThread(org.id, user.id, thread.integrationId, id);
   }
 
   @Post('/threads/:id/skip')

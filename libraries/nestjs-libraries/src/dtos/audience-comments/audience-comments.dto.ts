@@ -1,4 +1,10 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsDateString,
+  IsNotEmpty,
+  ValidateNested,
   IsArray,
   IsBoolean,
   IsIn,
@@ -101,6 +107,38 @@ export class ManualReplyCommentDto {
   @IsString()
   @MaxLength(200)
   idempotencyKey?: string;
+}
+
+class ArchiveThreadTargetDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  id!: string;
+
+  @IsDateString()
+  latestCommentAt!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  latestCommentHash!: string;
+}
+
+export class ArchiveThreadsDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  integrationId!: string;
+
+  @IsDateString()
+  before!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ArchiveThreadTargetDto)
+  threads!: ArchiveThreadTargetDto[];
 }
 
 export class SkipCommentThreadDto {

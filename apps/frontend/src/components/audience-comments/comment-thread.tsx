@@ -25,6 +25,7 @@ export type ThreadAction =
   | 'generate'
   | 'dismiss'
   | 'skip'
+  | 'restore'
   | 'escalate'
   | 'read'
   | 'idea'
@@ -239,14 +240,26 @@ export function ThreadRow({
           {(review || state === 'uncertain') && (
             <WarningTriangleIcon aria-hidden />
           )}
-          {!(external && state === 'manual') &&
+          {state === 'skipped' && canEdit && thread.unanswered ? (
+            <Button
+              variant="quiet"
+              disabled={busy}
+              onClick={() => doAction('restore')}
+            >
+              {c('restore')}
+            </Button>
+          ) : (
+            !(external && state === 'manual') &&
             c(
               state === 'manual'
                 ? 'unavailable'
                 : state === 'unavailable'
                 ? 'view_only'
+                : state === 'skipped'
+                ? 'skip'
                 : state
-            )}
+            )
+          )}
           {external && (
             <a
               aria-label={c('open')}

@@ -382,6 +382,50 @@ async function main() {
       assert.deepEqual(actions('/sync').at(-1).body, { integrationId: 'youtube-channel' });
       assert.equal(actions('/sync').at(-1).auth, 'fixture-editor');
     });
+    await check('Archive an exact selection across pages, keep recent threads and restore one', async () => {
+      const workspace = fixture.getWorkspace();
+      const source = workspace.threads.find(thread => thread.id === 'skip');
+      workspace.threads = Array.from({length:58}, (_,i) => ({
+        ...source, id:'batch-' + i, status:'NEW', unanswered:true, drafts:[], deliveries:[],
+        latestCommentAt: i < 4 ? '2024-12-01T10:00:00Z' : '2022-10-12T10:00:00Z',
+        latestCommentHash:'hash-' + i, latestCommentText:'Можно ли посмотреть запись встречи № ' + (i+1) + '?',
+      }));
+      const openBatch = async () => {
+        await button(c('inbox')).click();
+        await button(c('archive'),dialogue()).click();
+        await dialogue().getByLabel(t('select_channel_first')).selectOption('youtube-channel');
+        await dialogue().getByLabel(c('archive_before')).fill('2024-01-01');
+        await expect(dialogue().getByRole('checkbox')).toHaveCount(54);
+      };
+      for (const theme of ['light','dark']) {
+        await start('fixture-editor','fixture-org-a',theme);
+        await overview();
+        await expect(rows).toHaveCount(30);
+        await openBatch();
+        await screenshot('archive-' + theme + '-desktop',1440,900,theme);
+        await screenshot('archive-' + theme + '-mobile',390,844,theme);
+        const dialog = dialogue();
+        assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        assert.ok(await dialog.locator('label:has(input[type="checkbox"])').evaluateAll(labels =>
+          labels.every(label => label.scrollHeight <= label.clientHeight + 1)));
+        await dialog.getByRole('checkbox').first().uncheck();
+        await expect(button(c('archive_confirm') + ' (53)',dialog)).toBeVisible();
+        assert.equal(actions('/threads/archive').length,0);
+        if (theme === 'light') await page.keyboard.press('Escape');
+      }
+      await dialogue().getByRole('checkbox').first().check();
+      await button(c('archive_confirm') + ' (54)',dialogue()).click();
+      await expect(rows).toHaveCount(4);
+      assert.equal(actions('/threads/archive').length,1);
+      assert.equal(actions('/threads/archive')[0].body.threads.length,54);
+      await navigate('skipped');
+      await expect(rows).toHaveCount(30);
+      await button(c('restore'),row('batch-4')).click();
+      await expect(row('batch-4')).toHaveCount(0);
+      await navigate('inbox');
+      await expect(rows).toHaveCount(5);
+      await expect(row('batch-4')).toBeVisible();
+    });
     assert.deepEqual(errors, []);
     assert.deepEqual(consoleErrors, []);
     assert.deepEqual(fixture.unexpected, []);

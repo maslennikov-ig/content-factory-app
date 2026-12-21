@@ -22,6 +22,7 @@ import {
 } from '../ui/icons';
 import { EmptyState, ErrorState, SkeletonRows } from '../ui/surface';
 import { CommentsSettings } from './settings';
+import { ArchiveThreads } from './archive-threads';
 import { InboxSyncWarning } from './sync-warning';
 import { CommentsInsights } from './insights';
 import {
@@ -56,7 +57,7 @@ import {
 } from './inbox';
 import './comments.scss';
 
-type Panel = 'menu' | 'filter' | 'details' | null;
+type Panel = 'menu' | 'filter' | 'details' | 'archive' | null;
 type Filters = { scope: Scope; queue: Queue; search: string; oldest: boolean };
 type Result = { items: Thread[]; total: number };
 const initial: Filters = {
@@ -182,6 +183,8 @@ function CommentsWorkspace({
     () => get<Result>('/threads?' + query),
     {
       ...options,
+      // Another queue can change this one between two quick menu selections.
+      dedupingInterval: 0,
       refreshInterval:
         busy || Object.keys(edits).length || view === 'focus' ? 0 : 60000,
     }
@@ -445,7 +448,12 @@ function CommentsWorkspace({
         await command(path + '/' + action, {});
         if (action === 'skip') change(id);
       }
-      if (result === 'sent' || action === 'skip' || action === 'dismiss') {
+      if (
+        result === 'sent' ||
+        action === 'skip' ||
+        action === 'dismiss' ||
+        action === 'restore'
+      ) {
         if (linked) {
           setLinked('');
           setSection(returnTo.current);
@@ -754,6 +762,7 @@ function CommentsWorkspace({
               'inbox',
               'review',
               'reviewed',
+              'skipped',
               'insights',
               'calibration',
               'settings',
@@ -775,6 +784,16 @@ function CommentsWorkspace({
                 {c(key)}
               </Button>
             ))}
+          {canEdit && section === 'inbox' && !linked && (
+            <Button
+              variant="quiet"
+              className="justify-start"
+              disabled={!!busy}
+              onClick={() => setPanel('archive')}
+            >
+              {c('archive')}
+            </Button>
+          )}
           {canAdmin && automationAvailable && !config.data?.globalPaused && (
             <Button
               variant="secondary"
@@ -792,6 +811,26 @@ function CommentsWorkspace({
           )}
         </div>
       </Dialog>
+      {canEdit && panel === 'archive' && (
+        <ArchiveThreads
+          org={org}
+          actor={actor}
+          scope={scope}
+          search={filters.search}
+          channels={channels}
+          edits={edits}
+          busy={!!busy}
+          onClose={() => setPanel(null)}
+          onConfirm={(payload) => {
+            setPanel(null);
+            void run('archive', async () => {
+              await command('/threads/archive', payload);
+              page(0);
+              return 'archived';
+            });
+          }}
+        />
+      )}
       <Dialog
         open={panel === 'filter'}
         onClose={() => setPanel(null)}

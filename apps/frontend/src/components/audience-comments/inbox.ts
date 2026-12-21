@@ -271,6 +271,44 @@ export function listQuery(
   return query.toString();
 }
 
+export function archiveQuery(
+  scope: Scope,
+  search: string,
+  integrationId: string,
+  date: string
+) {
+  if (!integrationId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const midnight = new Date(date + 'T00:00:00');
+  if (midnight.getTime() > Date.now() || localDate(midnight) !== date)
+    return null;
+  const query = new URLSearchParams(
+    listQuery({ ...scope, integrationId }, 'inbox', search, 0, true)
+  );
+  query.set('archiveBefore', midnight.toISOString());
+  query.set('limit', '100');
+  return query.toString();
+}
+
+export function localDate(date: Date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+export function archiveTargets(
+  items: Thread[],
+  edits: Record<string, unknown>,
+  excluded: string[]
+) {
+  return items.flatMap(({ id, latestCommentAt, latestCommentHash }) =>
+    latestCommentHash && !edits[id] && !excluded.includes(id)
+      ? [{ id, latestCommentAt, latestCommentHash }]
+      : []
+  );
+}
+
 export function originalUrl(value?: string | null) {
   if (!value) return;
   try {
@@ -317,6 +355,7 @@ export function replyState(thread: Thread, channel?: Channel) {
     return 'uncertain';
   if (delivery?.status === 'CLAIMED' || draft?.status === 'SENDING')
     return 'busy';
+  if (thread.status === 'SKIPPED') return 'skipped';
   const cap = channel?.capabilities;
   if (!cap?.connected) return 'unavailable';
   if (

@@ -1,4 +1,5 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import type { ArchiveThreadsDto } from '../dtos/audience-comments/audience-comments.dto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
@@ -33,6 +34,7 @@ export interface ListThreadsFilter {
   isPotentialLead?: boolean;
   dateFrom?: Date;
   dateTo?: Date;
+  archiveBefore?: Date;
   search?: string;
   sort?: 'newest' | 'oldest' | 'priority' | 'unanswered';
   limit?: number;
@@ -495,6 +497,62 @@ export class AudienceCommentsRepository {
     });
   }
 
+  private archiveCriteria(
+    organizationId: string, integrationId: string | undefined, before: Date
+  ): Prisma.AudienceCommentThreadWhereInput {
+    if (!integrationId || !Number.isFinite(before.getTime()) || before.getTime() > Date.now()) {
+      throw new BadRequestException('Выберите канал и дату не позднее сегодняшней.');
+    }
+    return {
+      organizationId, integrationId, status: 'NEW', unanswered: true,
+      deletedRemoteAt: null, latestCommentAt: { lt: before }, latestCommentHash: { not: null },
+      isPotentialLead: false, priority: { in: ['LOW', 'NORMAL'] },
+      drafts: { none: {} }, deliveries: { none: {} },
+    };
+  }
+
+  async archiveThreads(organizationId: string, userId: string, input: ArchiveThreadsDto) {
+    const { integrationId, threads } = input;
+    const criteria = this.archiveCriteria(organizationId, integrationId, new Date(input.before));
+    if (!threads.length || threads.length > 100 || new Set(threads.map(t => t.id)).size !== threads.length) {
+      throw new BadRequestException('Выберите от 1 до 100 разных обсуждений.');
+    }
+    // Both the preview and the commit must still refer to the same viewer messages.
+    return withYouTubeWriteFence(this.prisma, organizationId, integrationId, async tx => {
+      const { count } = await tx.audienceCommentThread.updateMany({
+        where: {
+          ...criteria,
+          OR: threads.map(t => ({
+            id: t.id, latestCommentAt: new Date(t.latestCommentAt), latestCommentHash: t.latestCommentHash,
+          })),
+        },
+        data: { status: 'SKIPPED', unread: false },
+      });
+      if (count !== threads.length) throw new ConflictException('Список обсуждений изменился.');
+      await tx.audienceCommentAuditLog.createMany({
+        data: threads.map(t => ({
+          organizationId, integrationId, threadId: t.id, actorType: 'USER' as const,
+          actorUserId: userId, action: 'THREAD_SKIPPED', detailsJson: { reason: 'INACTIVE' },
+        })),
+      });
+      return { count };
+    });
+  }
+
+  async restoreThread(organizationId: string, userId: string, integrationId: string, id: string) {
+    return withYouTubeWriteFence(this.prisma, organizationId, integrationId, async tx => {
+      const { count } = await tx.audienceCommentThread.updateMany({
+        where: { organizationId, integrationId, id, status: 'SKIPPED', unanswered: true, deletedRemoteAt: null },
+        data: { status: 'NEW' },
+      });
+      if (!count) throw new ConflictException('Обсуждение изменилось.');
+      await tx.audienceCommentAuditLog.create({
+        data: { organizationId, integrationId, threadId: id, actorType: 'USER', actorUserId: userId, action: 'THREAD_RESTORED' },
+      });
+      return { count };
+    });
+  }
+
   async listThreads(organizationId: string, filter: ListThreadsFilter) {
     const excludeRestricted = isYouTubeDataRestricted('youtube') && (
       filter.excludeRestricted || filter.isPotentialLead === true ||
@@ -568,6 +626,10 @@ export class AudienceCommentsRepository {
           }
         : {}),
     };
+
+    if (filter.archiveBefore) {
+      Object.assign(where, this.archiveCriteria(organizationId, filter.integrationId, filter.archiveBefore));
+    }
 
     const orderBy: Prisma.AudienceCommentThreadOrderByWithRelationInput[] =
       filter.sort === 'oldest'

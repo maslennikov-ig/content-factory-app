@@ -86,6 +86,10 @@ function createWorkspace(foreign = false) {
 
 function listThreads(workspace, query) {
   let items = workspace.threads.filter((thread) => {
+    if (query.get('unanswered') === 'true' && thread.status === 'SKIPPED') return false;
+    if (query.has('archiveBefore') && !(thread.status === 'NEW' && !thread.drafts.length &&
+      !thread.deliveries.length && !thread.isPotentialLead &&
+      Date.parse(thread.latestCommentAt) < Date.parse(query.get('archiveBefore')))) return false;
     for (const key of ['status', 'integrationId', 'trackedPostId', 'campaignId', 'externalPostId']) {
       if (query.has(key) && query.get(key) !== thread[key]) return false;
     }
@@ -195,6 +199,22 @@ function createFixture() {
     }
     if (role === 'USER' && method !== 'GET') return respond({ message: 'Reader cannot mutate' }, 403);
     if (method !== 'GET') {
+      if (endpoint === '/threads/archive') {
+        const selected = body.threads.map(target => workspace.threads.find(item =>
+          item.id === target.id && item.integrationId === body.integrationId &&
+          item.latestCommentHash === target.latestCommentHash && item.latestCommentAt === target.latestCommentAt &&
+          Date.parse(item.latestCommentAt) < Date.parse(body.before) && item.status === 'NEW'));
+        if (selected.some(item => !item)) return respond({},409);
+        for (const item of selected) Object.assign(item,{status:'SKIPPED', unread:false});
+        return respond({count:selected.length});
+      }
+      const restore = /^\/threads\/([^/]+)\/restore$/.exec(endpoint);
+      if (restore) {
+        const item = workspace.threads.find(thread => thread.id === restore[1] && thread.status === 'SKIPPED');
+        if (!item) return respond({},409);
+        item.status = 'NEW';
+        return respond({count:1});
+      }
       const draftPath = /^\/drafts\/([^/]+)(?:\/(approve|send|dismiss))?$/.exec(endpoint);
       if (draftPath) {
         const thread = workspace.threads.find((item) => item.drafts[0]?.id === draftPath[1]);
@@ -239,7 +259,7 @@ function createFixture() {
           thread.drafts = [makeDraft(thread.id, 'Вот ссылка на материалы редакции.')]; thread.status = 'WAITING_APPROVAL';
           return respond({ draftCreated: true });
         }
-        if (threadPath[2] === 'skip') { thread.status = 'SKIPPED'; thread.unanswered = false; }
+        if (threadPath[2] === 'skip') { thread.status = 'SKIPPED'; thread.unread = false; }
         if (threadPath[2] === 'escalate') { thread.status = 'ESCALATED'; thread.escalationReason = 'Эскалация по просьбе редактора'; }
         if (threadPath[2] === 'read') thread.unread = false;
         return respond({ ok: true });
