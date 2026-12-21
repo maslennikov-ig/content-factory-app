@@ -137,6 +137,7 @@ export class AudienceCommentsTelegramService {
           await this.resolveTelegramIntegrationByChannelChat(channelChatId);
         if (!integration) return;
         const { organizationId, id: integrationId } = integration;
+        if (!(await this.policy.getIntake(organizationId, integrationId, 'telegram')).enabled) return;
         const externalCommentId = `${action.discussionChatId}:${action.discussionMessageId}`;
         const parentExternalCommentId = `${action.discussionChatId}:${action.parentDiscussionMessageId}`;
         // A top-level comment starts a new conversation. Only replies to
@@ -229,25 +230,27 @@ export class AudienceCommentsTelegramService {
   }
 
   private async resolveTelegramIntegrationByChannelChat(channelChatId: string) {
-    const idCandidates = Array.from(
-      new Set([
-        channelChatId,
-        channelChatId.startsWith('-100')
-          ? channelChatId.slice(4)
-          : `-100${channelChatId.replace(/^-/, '')}`,
-      ])
-    );
+    if (!/^-100\d+$/.test(channelChatId) || !Number.isSafeInteger(Number(channelChatId))) return null;
+    const idCandidates = [channelChatId, channelChatId.slice(4)];
     const matches = await this.prisma.integration.findMany({
       where: {
         providerIdentifier: 'telegram',
         deletedAt: null,
         disabled: false,
-        internalId: { in: idCandidates },
+        OR: [{ internalId: { in: idCandidates } }, { token: channelChatId }],
       },
-      select: { id: true, organizationId: true, internalId: true },
+      select: { id: true, organizationId: true, internalId: true, token: true },
       take: 2,
     });
-    return matches.length === 1 ? matches[0] : null;
+    if (matches.length !== 1) return null;
+    const match = matches[0];
+    // The token of the native Telegram integration is the numeric chat ID.
+    // A conflicting numeric identity or a stories-only integration can never
+    // be used to route a channel's comments into a workspace.
+    if (/^(business|story-relay):/.test(match.token) || /^(business|story-relay):/.test(match.internalId)) return null;
+    if (/^-?\d+$/.test(match.token) && match.token !== channelChatId) return null;
+    if (/^-?\d+$/.test(match.internalId) && !idCandidates.includes(match.internalId)) return null;
+    return match;
   }
 
   async notifyDraftReady(payload: { organizationId: string; threadId: string; draftId: string }): Promise<void> {
@@ -356,6 +359,9 @@ export class AudienceCommentsTelegramService {
     if (!thread) return { sent: false, reason: 'THREAD_NOT_FOUND' };
     if (automatic && (!thread.unanswered || thread.isHistoricalBackfill || thread.deletedRemoteAt)) {
       return { sent: false, reason: 'THREAD_NOT_PENDING' };
+    }
+    if (automatic && !(await this.policy.getIntake(organizationId, draft.integrationId, thread.platform)).enabled) {
+      return { sent: false, reason: 'INTAKE_DISABLED' };
     }
 
     const effective = await this.policy.resolveEffectivePolicy(organizationId, {

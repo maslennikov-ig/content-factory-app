@@ -36,6 +36,7 @@ export interface RemotePostRef {
 export interface RemoteCommentItem {
   externalCommentId: string;
   externalThreadId: string;
+  externalPostId?: string;
   parentExternalCommentId?: string | null;
   authorExternalId?: string | null;
   authorHandle?: string | null;
@@ -57,9 +58,18 @@ export interface ListCommentsResult {
   comments: RemoteCommentItem[];
   nextCursor?: string | null;
   hasMore: boolean;
+  incompleteThreadIds?: string[];
   quotaUnitsUsed?: number;
   unavailableReason?: CommentCapabilityBlockerCode;
   message?: string;
+}
+
+export interface RemoteVideoInspection {
+  externalPostId: string;
+  title?: string;
+  publishedAt?: Date;
+  url?: string;
+  availability: 'available' | 'private' | 'video_not_found';
 }
 
 export interface ReplySendRequest {
@@ -95,6 +105,7 @@ export class CommentProviderError extends Error {
       retryAfterSeconds?: number;
       httpStatus?: number;
       providerErrorCode?: string;
+      postUnavailableReason?: 'video_not_found' | 'comments_disabled';
     }
   ) {
     super(message);
@@ -110,6 +121,20 @@ export interface CommentProviderAdapter {
     post: RemotePostRef,
     params?: { cursor?: string | null; limit?: number; since?: Date | null }
   ): Promise<ListCommentsResult>;
+  listChannelComments?(
+    auth: CommentAdapterAuthContext,
+    params?: { cursor?: string | null; limit?: number }
+  ): Promise<ListCommentsResult>;
+  inspectVideos?(
+    auth: CommentAdapterAuthContext,
+    ids: string[]
+  ): Promise<RemoteVideoInspection[]>;
+  checkDiscussionAccess?(auth: CommentAdapterAuthContext): Promise<{
+    status: 'OK' | 'ERROR' | 'NOT_APPLICABLE';
+    code: null | 'telegram_group_missing' | 'telegram_bot_missing' | 'telegram_bot_privacy' | 'telegram_unavailable' | 'telegram_not_channel' | 'telegram_ambiguous';
+    message?: string;
+    botUsername?: string;
+  }>;
   listThread?(
     auth: CommentAdapterAuthContext,
     post: RemotePostRef,
@@ -151,22 +176,33 @@ export function parseHttpStatusToError(
   bodyText: string,
   headers?: Headers
 ): CommentProviderError {
-  // Only a structured, post-specific reason may skip a video. A generic
-  // permission or quota failure must still stop the channel sync.
-  if (provider === 'youtube' && (status === 404 || status === 403)) {
+  // Only structured YouTube reasons can restart a cursor or skip a video.
+  // Generic permission and quota failures must stop the channel sync.
+  if (provider === 'youtube' && (status === 400 || status === 404 || status === 403)) {
     let errors: unknown;
     try {
       errors = JSON.parse(bodyText)?.error?.errors;
     } catch {
       // An unrecognized response falls through to the standard HTTP error.
     }
-    const reason = status === 404 ? 'videoNotFound' : 'commentsDisabled';
+    const reason = status === 400 ? 'invalidPageToken' : status === 404 ? 'videoNotFound' : 'commentsDisabled';
     if (Array.isArray(errors) && errors.length && errors.every((e) => e?.reason === reason)) {
+      if (status === 400) {
+        return new CommentProviderError(
+          'temporary_failure', provider, 'Курсор комментариев YouTube больше недействителен.',
+          { retryable: false, httpStatus: status, providerErrorCode: 'INVALID_CURSOR' }
+        );
+      }
       return new CommentProviderError(
         'temporary_failure',
         provider,
         'Видео недоступно или комментарии к нему отключены.',
-        { retryable: false, httpStatus: status, providerErrorCode: 'POST_UNAVAILABLE' }
+        {
+          retryable: false,
+          httpStatus: status,
+          providerErrorCode: 'POST_UNAVAILABLE',
+          postUnavailableReason: status === 404 ? 'video_not_found' : 'comments_disabled',
+        }
       );
     }
   }

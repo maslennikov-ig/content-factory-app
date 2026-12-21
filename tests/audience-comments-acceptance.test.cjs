@@ -317,6 +317,127 @@ function buildServices(prisma, adapterMap, refresh = jest.fn()) {
 }
 
 describe('audience comments end-to-end acceptance scenarios', () => {
+  test('intake is tenant and channel scoped, independent of publishing and automation settings', async () => {
+    const env = createMemoryEnv();
+    const listChannelComments = jest.fn(async () => ({ comments: [], hasMore: false }));
+    const svc = buildServices(env.prisma, { youtube: { listChannelComments } });
+    const set = (enabled, org = 'org-a') => svc.policy.setIntake(org, 'admin', 'ch-yt', enabled);
+    await expect(set(false, 'org-b')).rejects.toMatchObject({ status: 400 });
+    await svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'WORKSPACE_DEFAULT', mode: 'AUTOMATIC' });
+    await set(false);
+    const policy = () => svc.policy.resolveEffectivePolicy('org-a', { integrationId: 'ch-yt' });
+    expect(await policy()).toMatchObject({ mode: 'AUTOMATIC', enabledForAutoReply: false, paused: true });
+    expect(await svc.sync.syncChannel('org-a', 'ch-yt', { isBackfill: true })).toMatchObject({ skipped: true, reason: 'INTAKE_DISABLED' });
+    expect(listChannelComments).not.toHaveBeenCalled();
+    const { channels } = await svc.policy.listSettingsOverview('org-a');
+    expect(channels[0]).toMatchObject({ intakeEnabled: false, syncHealth: { status: 'DISABLED' } });
+    expect(channels[1].intakeEnabled).toBe(true);
+    expect(env.integrations.get('ch-yt').disabled).toBe(false);
+    await set(true);
+    expect(await policy()).toMatchObject({ mode: 'AUTOMATIC', enabledForAutoReply: true, activatedAt: expect.any(Date) });
+    expect(await svc.sync.syncChannel('org-a', 'ch-yt')).toMatchObject({ok:true});
+    expect(listChannelComments).toHaveBeenCalledTimes(1);
+  });
+
+  test('Telegram requires an opt-in and reports real discussion health without polling publications', async () => {
+    const env = createMemoryEnv();
+    env.integrations.get('ch-yt').providerIdentifier = 'telegram';
+    const checkDiscussionAccess = jest.fn()
+      .mockResolvedValueOnce({ status: 'ERROR', code: 'telegram_bot_missing', botUsername: 'test_bot' })
+      .mockResolvedValueOnce({ status: 'OK', code: null });
+    const svc = buildServices(env.prisma, { telegram: { checkDiscussionAccess } });
+    const run = () => svc.sync.syncChannel('org-a', 'ch-yt');
+    expect(await run()).toMatchObject({ reason: 'INTAKE_DISABLED' });
+    expect(checkDiscussionAccess).not.toHaveBeenCalled();
+    await svc.policy.setIntake('org-a', 'admin', 'ch-yt', true);
+    expect(await run()).toMatchObject({ ok: false, errorCode: 'telegram_bot_missing' });
+    const health = async () => (await svc.policy.listSettingsOverview('org-a')).channels[0].syncHealth;
+    expect(await health()).toMatchObject({ status: 'ERROR', botUsername: 'test_bot' });
+    expect(await run()).toMatchObject({ ok: true });
+    expect(await health()).toMatchObject({ status: 'OK', lastErrorCode: null });
+    env.integrations.get('ch-yt').refreshNeeded = true;
+    expect(await health()).toMatchObject({ status: 'ERROR', lastErrorCode: 'token_expired' });
+  });
+
+  test('channel feed imports untracked history once without automation, then receives fresh replies to old videos', async () => {
+    const env = createMemoryEnv();
+    const old = new Date('2019-10-01T10:00:00Z');
+    const item = (id, isChannelOwner, ms) => ({
+      externalPostId:'archive', externalThreadId:'thread', externalCommentId:id,
+      isChannelOwner, publishedAt: new Date(+old + ms), remoteState:'VISIBLE', bodyText:id,
+    });
+    env.trackedPosts.push(...['private','deleted'].map(externalPostId => ({
+      externalPostId, id: externalPostId, organizationId:'org-a', integrationId:'ch-yt', snapshots:[],
+    })));
+    const comments = [item('first', false, 0), item('owner', true, 1), item('followup', false, 2)];
+    const adapter = {
+      listChannelComments: jest.fn(async () => ({ comments, hasMore:false })),
+      inspectVideos: async (_, ids) => ids.map(externalPostId => ({externalPostId, title:'Title '+externalPostId,
+        availability:externalPostId === 'private' ? 'private' : externalPostId === 'deleted' ? 'video_not_found' : 'available'})),
+    };
+    const svc = buildServices(env.prisma, { youtube: adapter });
+    await svc.repo.upsertSyncState({organizationId:'org-a', integrationId:'ch-yt', platform:'youtube', backfillCompletedAt:old});
+    const process = jest.spyOn(svc.sync, 'processIncomingThreadPolicy');
+    const run = () => svc.sync.syncChannel('org-a','ch-yt');
+    expect(await run()).toMatchObject({ok:true, isHistoricalBackfill:true, ingestedCount:3, skippedPostsCount:2});
+    expect(await run()).toMatchObject({ok:true});
+    expect(process).not.toHaveBeenCalled();
+    expect(env.threads.size).toBe(1);
+    const thread = () => [...env.threads.values()][0];
+    expect(thread()).toMatchObject({postTitle:'Title archive', latestCommentText:'followup', unanswered:true, isHistoricalBackfill:true});
+    const { syncHealth } = (await svc.policy.listSettingsOverview('org-a')).channels[0];
+    expect(syncHealth.skippedPosts.map(x=>x.reason).sort()).toEqual(['private','video_not_found']);
+    comments.push({...item('new',false,3),publishedAt:new Date(Date.now()+60000)});
+    await run();
+    expect(thread()).toMatchObject({latestCommentText:'new', isHistoricalBackfill:false});
+    expect(process).toHaveBeenCalledTimes(1);
+  });
+
+  test('a large channel resumes after an empty reply page, safely resets expired cursors and keeps the feed separate from explicit scans', async () => {
+    const env = createMemoryEnv();
+    const page = (id, nextCursor) => ({
+      comments: id ? [{ externalPostId:'old', externalThreadId:id, externalCommentId:id,
+        publishedAt:new Date('2020-06-01T00:00:00Z'), bodyText:id, isChannelOwner:false, remoteState:'VISIBLE' }] : [],
+      nextCursor, hasMore:!!nextCursor,
+    });
+    const listChannelComments = jest.fn()
+      .mockResolvedValueOnce(page('one','p2'))
+      .mockResolvedValueOnce(page(null,'p3'))
+      .mockResolvedValueOnce(page('two','expired'));
+    const listComments = jest.fn(async () => page(null));
+    const svc = buildServices(env.prisma, { youtube: {listChannelComments, listComments} });
+    const run = () => svc.sync.syncChannel('org-a', 'ch-yt');
+    const triage = jest.spyOn(svc.sync, 'processIncomingThreadPolicy');
+    expect(await run()).toMatchObject({ incompletePostsCount:1 });
+    const health = (await svc.policy.listSettingsOverview('org-a')).channels[0].syncHealth;
+    expect(health.historyPending).toBe(true);
+    expect(JSON.stringify(health)).not.toContain('expired');
+    await svc.sync.syncChannel('org-a','ch-yt',{posts:[{externalPostId:'other'}]});
+    expect(listComments).toHaveBeenCalledTimes(1);
+    expect(listChannelComments).toHaveBeenCalledTimes(3);
+    listChannelComments.mockResolvedValueOnce(page('one','p2'))
+      .mockRejectedValueOnce(new svc.pTypes.CommentProviderError('temporary_failure','youtube','expired',{providerErrorCode:'INVALID_CURSOR'}))
+      .mockResolvedValueOnce(page('one','p2'))
+      .mockResolvedValueOnce(page('three'));
+    expect(await run()).toMatchObject({ok:false});
+    expect(await run()).toMatchObject({ok:true});
+    expect(listChannelComments.mock.calls.map(([,opt])=>opt.cursor)).toEqual([null,'p2','p3',null,'expired',null,'p2']);
+    expect(env.threads.size).toBe(3);
+    expect(triage).not.toHaveBeenCalled();
+  });
+
+  test('disabling a source stops a delayed provider page before import', async () => {
+    const env = createMemoryEnv();
+    const svc = buildServices(env.prisma, {youtube:{listChannelComments:async () => {
+      await svc.policy.setIntake('org-a','admin','ch-yt',false);
+      return {comments:[{externalPostId:'old', externalThreadId:'thread', externalCommentId:'id',
+        publishedAt:new Date(0), bodyText:'test', remoteState:'VISIBLE'}],hasMore:false};
+    }}});
+    await svc.sync.syncChannel('org-a','ch-yt');
+    expect(env.threads.size).toBe(0);
+    expect((await svc.policy.listSettingsOverview('org-a')).channels[0].syncHealth.status).toBe('DISABLED');
+  });
+
   test.each(['x', 'reddit'])('a workspace default cannot automate %s', async provider => {
     const env = createMemoryEnv();
     env.integrations.get('ch-yt').providerIdentifier = provider;

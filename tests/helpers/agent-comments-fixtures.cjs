@@ -42,7 +42,14 @@ module.exports = (INJECTION) => {
       listSettingsOverview: async () => ({
         workspaceDefaults: { mode: 'MANUAL', paused: false },
         globalPaused: false,
-        channels: [{ integrationId: 'c1', name: 'YouTube', provider: 'youtube', mode: 'MANUAL', paused: false, capabilities: { readiness: 'supported' } }],
+        channels: [{
+          integrationId: 'c1', name: 'YouTube', provider: 'youtube', mode: 'MANUAL', paused: false,
+          intakeEnabled: true, capabilities: { readiness: 'supported' },
+          syncHealth: {
+            status: 'PARTIAL', lastErrorCode: 'post_unavailable', lastSyncSucceededAt: null,
+            skippedPosts: [{ externalPostId: 'v1', title: INJECTION, reason: 'private' }],
+          },
+        }],
       }),
       updatePolicy: async (_org, _u, _a, input) => ({ scopeType: input.scopeType, mode: input.mode ?? 'MANUAL', policyRevision: 2 }),
       pauseAutomation: async () => ({ paused: true }),

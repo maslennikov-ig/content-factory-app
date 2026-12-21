@@ -46,6 +46,7 @@ import {
   SkipCommentThreadDto,
   SyncCommentsDto,
   UpdateCommentSettingsDto,
+  UpdateCommentSourceDto,
 } from '@contentfactory/nestjs-libraries/dtos/audience-comments/audience-comments.dto';
 
 @ApiTags('Audience Comments')
@@ -138,6 +139,7 @@ export class AudienceCommentsController {
         provider: ch.provider,
         mode: ch.mode,
         paused: ch.paused,
+        intakeEnabled: ch.intakeEnabled,
         capabilities: ch.capabilities,
         syncHealth: ch.syncHealth,
       })),
@@ -214,6 +216,7 @@ export class AudienceCommentsController {
     const effectivePolicy = await this.policy.resolveEffectivePolicy(org.id, {
       integrationId: thread.integrationId,
       trackedPostId: thread.trackedPostId,
+      platform: thread.platform,
     });
     const ctx = await this.context.buildThreadContext(org.id, id);
     return { thread, context: ctx.snapshot, policy: effectivePolicy };
@@ -460,6 +463,16 @@ export class AudienceCommentsController {
     @Body() body: ApplyCommentLearningRuleDto
   ) {
     return this.learning.applyLearningRule(org.id, user?.id ?? null, body);
+  }
+
+  @Patch('/sources')
+  @CheckPolicies([AuthorizationActions.Update, Sections.ADMIN])
+  async updateSource(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Body() body: UpdateCommentSourceDto
+  ) {
+    return this.policy.setIntake(org.id, user.id, body.integrationId, body.enabled);
   }
 
   @Patch('/settings')

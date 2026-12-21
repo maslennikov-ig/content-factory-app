@@ -22,6 +22,7 @@ import {
 } from '../ui/icons';
 import { EmptyState, ErrorState, SkeletonRows } from '../ui/surface';
 import { CommentsSettings } from './settings';
+import { InboxSyncWarning } from './sync-warning';
 import { CommentsInsights } from './insights';
 import {
   ThreadContext,
@@ -156,7 +157,7 @@ function CommentsWorkspace({
   const config = useSWR<{ channels: Channel[]; globalPaused: boolean }>(
     [org, actor, base, 'settings'],
     () => get('/settings'),
-    options
+    { ...options, refreshInterval: 60000 }
   );
   const items = threads.data?.items ?? [];
   const total = threads.data?.total ?? 0;
@@ -577,6 +578,16 @@ function CommentsWorkspace({
           <SkeletonRows rows={5} label={t('loading')} />
         ) : (
           <div className="cf-comment-list mx-auto">
+            {!linked && (
+              <InboxSyncWarning
+                channels={channels}
+                integrationId={scope.integrationId}
+                onSettings={(channelId) => {
+                  navigate('settings');
+                  if (channelId) setPublication({ integrationId: channelId });
+                }}
+              />
+            )}
             {!canEdit && (
               <p className="cf-body-sm text-cf-ink-muted py-3">
                 {c('read_only')}

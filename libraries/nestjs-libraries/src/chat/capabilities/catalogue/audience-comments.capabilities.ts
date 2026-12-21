@@ -397,7 +397,7 @@ export const commentsSettings = defineCapability({
   input: z.object({}),
   risk: 'read',
   door: door(AudienceCommentsController, 'getSettings'),
-  untrusted: [],
+  untrusted: ['channel-post'],
   run: async (ctx) =>
     ctx
       .service(AudienceCommentsPolicyService)
@@ -599,6 +599,12 @@ export const commentsCapabilities = defineCapability({
         provider: ch.provider,
         mode: ch.mode,
         paused: ch.paused,
+        intakeEnabled: ch.intakeEnabled,
+        syncHealth: {
+          status: ch.syncHealth.status,
+          lastErrorCode: ch.syncHealth.lastErrorCode,
+          lastSyncSucceededAt: ch.syncHealth.lastSyncSucceededAt,
+        },
         capabilities: ch.capabilities,
       })),
     };

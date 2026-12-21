@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
 import { Button } from '@contentfactory/react/form/button';
 import { Select } from '@contentfactory/react/form/select';
+import { CheckboxField } from '@contentfactory/react/form/checkbox.field';
 import { PlatformBadge } from '@contentfactory/react/platform/platform.badge';
 import { useT } from '@contentfactory/react/translation/get.transation.service.client';
 import { useVariables } from '@contentfactory/react/helpers/variable.context';
@@ -20,26 +21,24 @@ import { Disclosure } from '../ui/disclosure';
 import { useUser } from '../layout/user.context';
 import { Dialog } from '../ui/layers';
 import { EmptyState, ErrorState, SkeletonRows } from '../ui/surface';
+import { WarningTriangleIcon } from '../ui/icons';
+import {
+  reconnectRequired,
+  sourceEnabled,
+  syncProblem,
+  telegramBotUsername,
+  videoWatchUrl,
+  type Channel,
+} from './inbox';
+import { ReconnectLink, useSyncHealthCopy } from './sync-warning';
 
-type ChannelSettings = {
-  integrationId: string;
-  name: string;
-  provider: string;
+type ChannelSettings = Channel & {
   mode: CommentOperatingMode;
   paused: boolean;
   channelPaused: boolean;
   pauseReason: string | null;
   policyRevision: number;
   rules: CommentPolicyRules;
-  capabilities: ResolvedChannelCommentCapabilities;
-  syncHealth: {
-    status: string;
-    lastSyncSucceededAt: string | null;
-    lastSyncFailedAt: string | null;
-    lastErrorCode: string | null;
-    backoffUntil: string | null;
-    backfillCompletedAt: string | null;
-  };
 };
 
 type SettingsOverview = {
@@ -350,39 +349,97 @@ function ChannelHealth({
   summary: string[];
 }) {
   const words = useSettingsCopy();
+  const issues = useSyncHealthCopy();
   const t = useT();
   const { language } = useVariables();
   const health = channel.syncHealth;
   const capabilities = channel.capabilities;
   const date = (value: string) =>
     new Date(value).toLocaleString(language?.replace('_', '-'));
-  const error =
-    health.status === 'ERROR' &&
-    health.lastErrorCode &&
-    health.lastErrorCode in words.readiness
-      ? words.readiness[health.lastErrorCode as keyof typeof words.readiness]
-      : null;
+  const problem = syncProblem(channel);
+  const historyPending =
+    health.historyPending ||
+    (health.status === 'PARTIAL' &&
+      health.lastErrorCode === 'pagination_incomplete');
+  const skippedPosts = health.skippedPosts ?? [];
+  const bot = telegramBotUsername(health.botUsername);
+  const skippedReasons = {
+    video_not_found: t('audience_comments_sync_video_not_found'),
+    comments_disabled: t('audience_comments_sync_comments_disabled'),
+    private: t('audience_comments_sync_video_private'),
+  };
   const details = new Set([
-    error,
-    words.readiness[capabilities.readiness],
-    !capabilities.matrix.applicable || capabilities.readiness !== 'supported'
+    !problem && capabilities.readiness !== 'supported'
+      ? words.readiness[capabilities.readiness]
+      : null,
+    !problem &&
+    (!capabilities.matrix.applicable || capabilities.readiness !== 'supported')
       ? capabilities.readinessReasonRu
       : null,
   ]);
   for (const label of summary) details.delete(label);
   return (
     <div className="flex flex-col gap-[8px] cf-body-sm text-cf-ink-muted">
-      {Array.from(details).map(
-        (label) =>
-          label && (
-            <p
-              key={label}
-              className={label === error ? 'text-cf-warning' : undefined}
+      {problem && (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-cf-ink">{issues[problem].action}</p>
+          {reconnectRequired(problem) && <ReconnectLink channel={channel} />}
+          {problem.startsWith('telegram_') && bot && (
+            <a
+              href={'https://t.me/' + bot}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 text-cf-ink"
             >
-              {label}
-            </p>
-          )
+              @{bot}
+            </a>
+          )}
+        </div>
       )}
+      {!problem &&
+        health.status === 'NOT_APPLICABLE' &&
+        health.lastErrorCode === 'telegram_not_channel' && (
+          <p>{issues.telegram_not_channel.action}</p>
+        )}
+      {historyPending && <p>{t('audience_comments_sync_history_pending')}</p>}
+      {skippedPosts.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="cf-label-md text-cf-ink">
+            {t('audience_comments_sync_skipped_videos')}
+          </p>
+          <ul className="flex flex-col gap-2">
+            {skippedPosts.map((post) => {
+              const href =
+                channel.provider === 'youtube'
+                  ? videoWatchUrl(post.externalPostId)
+                  : undefined;
+              return (
+                <li key={post.externalPostId} className="break-words">
+                  {href ? (
+                    <a
+                      className="text-cf-ink underline underline-offset-4"
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {post.title || post.externalPostId}
+                    </a>
+                  ) : (
+                    <span className="text-cf-ink">
+                      {post.title || post.externalPostId}
+                    </span>
+                  )}
+                  {post.title && post.title !== post.externalPostId && (
+                    <span className="ms-2">{post.externalPostId}</span>
+                  )}
+                  <p>{skippedReasons[post.reason]}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {Array.from(details).map((label) => label && <p key={label}>{label}</p>)}
       {health.lastSyncSucceededAt && (
         <p>
           {t('audience_comments_settings_last_sync', 'Last successful sync')} ·{' '}
@@ -390,7 +447,9 @@ function ChannelHealth({
         </p>
       )}
       {health.lastSyncFailedAt && health.status === 'ERROR' && (
-        <p>{date(health.lastSyncFailedAt)}</p>
+        <p>
+          {words.sync.ERROR} · {date(health.lastSyncFailedAt)}
+        </p>
       )}
       {health.backoffUntil &&
         new Date(health.backoffUntil).getTime() > Date.now() && (
@@ -467,6 +526,7 @@ export function CommentsSettings({
   const fetch = useFetch();
   const t = useT();
   const words = useSettingsCopy();
+  const issues = useSyncHealthCopy();
   const [pending, setPending] = useState<Mutation | null>(null);
   const [busy, setBusy] = useState(false);
   const mutationLock = useRef(false);
@@ -480,7 +540,12 @@ export function CommentsSettings({
   const user = useUser();
   const overview = useSWR<SettingsOverview>(
     [user?.orgId, user?.id, '/audience-comments', 'settings'],
-    () => get('/audience-comments/settings')
+    () => get('/audience-comments/settings'),
+    {
+      revalidateOnFocus: true,
+      refreshInterval: 60000,
+      shouldRetryOnError: false,
+    }
   );
   const matrix = useSWR<{ matrix: CommentCapabilityMatrixEntry[] }>(
     '/audience-comments/capabilities',
@@ -528,7 +593,8 @@ export function CommentsSettings({
       if (
         command.path === '/audience-comments/sync' &&
         (body.incompletePostsCount > 0 || body.skippedPostsCount > 0)
-      ) return;
+      )
+        return;
       if (body.ok === false) throw new Error('Comments sync failed');
       setSaved(true);
     } catch {
@@ -551,6 +617,22 @@ export function CommentsSettings({
     setError(false);
     if (command.explanation) setPending(command);
     else void run(command);
+  };
+  const sourceChange = (channel: ChannelSettings, enabled: boolean) => {
+    request({
+      path: '/audience-comments/sources',
+      method: 'PATCH',
+      body: { integrationId: channel.integrationId, enabled },
+      title: t('audience_comments_source_receive'),
+      explanation:
+        enabled && channel.mode !== 'MANUAL'
+          ? channel.name +
+            ' · ' +
+            (channel.mode === 'AUTOMATIC'
+              ? t('audience_comments_settings_confirm_auto')
+              : t('audience_comments_settings_confirm_semi'))
+          : undefined,
+    });
   };
   const modeChange = (
     mode: CommentOperatingMode,
@@ -799,7 +881,9 @@ export function CommentsSettings({
                   scopedPublication.policy.sourceScope !== 'PUBLICATION'
                 }
                 capabilities={publicationChannel.capabilities}
-                disabled={!canAdmin || prevented}
+                disabled={
+                  !canAdmin || prevented || !sourceEnabled(publicationChannel)
+                }
                 onChange={(mode) =>
                   modeChange(
                     mode,
@@ -826,6 +910,9 @@ export function CommentsSettings({
         <h2 className="cf-heading-md">
           {t('audience_comments_settings_channels', 'Channels')}
         </h2>
+        <p className="cf-body-sm text-cf-ink-muted">
+          {t('audience_comments_source_hint')}
+        </p>
         {!channels.length && (
           <EmptyState
             title={t(
@@ -836,26 +923,38 @@ export function CommentsSettings({
         )}
         {channels.map((channel) => {
           const cap = channel.capabilities;
+          const enabled = sourceEnabled(channel);
+          const problem = syncProblem(channel);
           const readiness = channel.paused
             ? t('audience_comments_settings_paused', 'Automation paused')
-            : words.readiness[cap.readiness];
+            : !problem && cap.readiness !== 'supported'
+            ? words.readiness[cap.readiness]
+            : undefined;
           const health = channel.syncHealth;
-          const sync =
-            health.status === 'PARTIAL'
-              ? health.lastErrorCode === 'post_unavailable'
-                ? t(
-                    'audience_comments_settings_post_unavailable',
-                    'Some posts are unavailable'
-                  )
-                : t(
-                    'audience_comments_settings_sync_incomplete',
-                    'Not all comments have loaded'
-                  )
-              : words.sync[health.status as keyof typeof words.sync] ||
-                t('audience_comments_settings_unknown', 'Unknown status');
-          const summary = Array.from(
-            new Set([words.modes[channel.mode], readiness, sync])
-          );
+          const sync = problem
+            ? issues[problem].title
+            : health.status === 'PARTIAL'
+            ? health.lastErrorCode === 'post_unavailable'
+              ? t(
+                  'audience_comments_settings_post_unavailable',
+                  'Some posts are unavailable'
+                )
+              : t(
+                  'audience_comments_settings_sync_incomplete',
+                  'Not all comments have loaded'
+                )
+            : ['SYNCING', 'MANUAL_ASSIST', 'NOT_APPLICABLE'].includes(
+                health.status
+              )
+            ? words.sync[health.status as keyof typeof words.sync]
+            : undefined;
+          const summary = !enabled
+            ? [t('audience_comments_source_disabled')]
+            : Array.from(
+                new Set(
+                  [words.modes[channel.mode], readiness, sync].filter(Boolean)
+                )
+              );
           const canPause =
             channel.policyRevision > 0 ||
             cap.availableModes[channel.mode].available;
@@ -863,88 +962,133 @@ export function CommentsSettings({
             channel.syncHealth.backoffUntil &&
             new Date(channel.syncHealth.backoffUntil).getTime() > Date.now();
           return (
-            <Disclosure
+            <div
               key={channel.integrationId}
-              defaultOpen={
-                integrationId === channel.integrationId && !trackedPostId
-              }
               className="border-b border-cf-border pb-[12px]"
-              summary={
-                <>
-                  <span className="inline-flex max-w-full items-center gap-[8px] align-middle">
-                    <PlatformBadge identifier={channel.provider} />
-                    <span className="cf-label-md min-w-0 break-words">
-                      {channel.name}
-                    </span>
-                  </span>
-                  <span className="block ms-[32px] mt-[4px] cf-body-sm text-cf-ink-muted break-words">
-                    {summary.join(' · ')}
-                  </span>
-                </>
-              }
             >
-              <div className="flex flex-col gap-[16px] py-[12px]">
-                <p className="cf-label-md">{cap.displayName}</p>
-                <ModeControl
-                  mode={channel.mode}
-                  inherited={channel.policyRevision === 0}
-                  capabilities={cap}
+              <Disclosure
+                defaultOpen={
+                  (integrationId === channel.integrationId && !trackedPostId) ||
+                  (!integrationId && Boolean(problem))
+                }
+                summary={
+                  <>
+                    <span className="inline-flex max-w-full items-center gap-[8px] align-middle">
+                      <PlatformBadge identifier={channel.provider} />
+                      <span className="cf-label-md min-w-0 break-words">
+                        {channel.name}
+                      </span>
+                    </span>
+                    <span className="block ms-[32px] mt-[4px] cf-body-sm text-cf-ink-muted break-words">
+                      {problem && (
+                        <WarningTriangleIcon
+                          aria-hidden
+                          className="inline-block me-1 text-cf-warning"
+                        />
+                      )}
+                      {summary.join(' · ')}
+                    </span>
+                  </>
+                }
+              >
+                <div className="flex flex-col gap-[16px] py-[12px]">
+                  <p className="cf-label-md">{cap.displayName}</p>
+                  {enabled && (
+                    <>
+                      <ModeControl
+                        mode={channel.mode}
+                        inherited={channel.policyRevision === 0}
+                        capabilities={cap}
+                        disabled={!canAdmin || prevented}
+                        onChange={(mode) =>
+                          modeChange(mode, 'CHANNEL', channel.integrationId)
+                        }
+                      />
+                      <ChannelHealth channel={channel} summary={summary} />
+                      <div className="flex flex-wrap gap-[8px]">
+                        {canAdmin && (channel.channelPaused || canPause) && (
+                          <Button
+                            variant="secondary"
+                            disabled={prevented}
+                            onClick={() =>
+                              pauseChange(channel.channelPaused, channel)
+                            }
+                          >
+                            {channel.channelPaused
+                              ? t(
+                                  'audience_comments_settings_resume',
+                                  'Resume automation'
+                                )
+                              : t(
+                                  'audience_comments_settings_pause',
+                                  'Pause automation'
+                                )}
+                          </Button>
+                        )}
+                        {canEdit &&
+                          cap.matrix.applicable &&
+                          cap.matrix.supportsRead && (
+                            <Button
+                              variant="quiet"
+                              disabled={
+                                prevented ||
+                                !cap.connected ||
+                                (problem !== undefined &&
+                                  reconnectRequired(problem)) ||
+                                !!backoff ||
+                                channel.syncHealth.status === 'SYNCING'
+                              }
+                              onClick={() =>
+                                request({
+                                  path: '/audience-comments/sync',
+                                  method: 'POST',
+                                  body: {
+                                    integrationId: channel.integrationId,
+                                  },
+                                  title: t(
+                                    'audience_comments_settings_sync',
+                                    'Sync comments'
+                                  ),
+                                })
+                              }
+                            >
+                              {t(
+                                'audience_comments_settings_sync',
+                                'Sync comments'
+                              )}
+                            </Button>
+                          )}
+                      </div>
+                      <RulesDetails rules={channel.rules} />
+                    </>
+                  )}
+                </div>
+              </Disclosure>
+              {cap.matrix.applicable && (
+                <CheckboxField
+                  className="ms-2"
+                  label={t(
+                    cap.matrix.supportsRead
+                      ? 'audience_comments_source_receive'
+                      : 'audience_comments_source_notifications'
+                  )}
+                  aria-label={
+                    channel.name +
+                    ' · ' +
+                    t(
+                      cap.matrix.supportsRead
+                        ? 'audience_comments_source_receive'
+                        : 'audience_comments_source_notifications'
+                    )
+                  }
+                  checked={enabled}
                   disabled={!canAdmin || prevented}
-                  onChange={(mode) =>
-                    modeChange(mode, 'CHANNEL', channel.integrationId)
+                  onChange={(event) =>
+                    sourceChange(channel, event.target.checked)
                   }
                 />
-                <ChannelHealth channel={channel} summary={summary} />
-                <div className="flex flex-wrap gap-[8px]">
-                  {canAdmin && (channel.channelPaused || canPause) && (
-                    <Button
-                      variant="secondary"
-                      disabled={prevented}
-                      onClick={() =>
-                        pauseChange(channel.channelPaused, channel)
-                      }
-                    >
-                      {channel.channelPaused
-                        ? t(
-                            'audience_comments_settings_resume',
-                            'Resume automation'
-                          )
-                        : t(
-                            'audience_comments_settings_pause',
-                            'Pause automation'
-                          )}
-                    </Button>
-                  )}
-                  {canEdit &&
-                    cap.matrix.applicable &&
-                    cap.matrix.supportsRead && (
-                      <Button
-                        variant="quiet"
-                        disabled={
-                          prevented ||
-                          !cap.connected ||
-                          !!backoff ||
-                          channel.syncHealth.status === 'SYNCING'
-                        }
-                        onClick={() =>
-                          request({
-                            path: '/audience-comments/sync',
-                            method: 'POST',
-                            body: { integrationId: channel.integrationId },
-                            title: t(
-                              'audience_comments_settings_sync',
-                              'Sync comments'
-                            ),
-                          })
-                        }
-                      >
-                        {t('audience_comments_settings_sync', 'Sync comments')}
-                      </Button>
-                    )}
-                </div>
-                <RulesDetails rules={channel.rules} />
-              </div>
-            </Disclosure>
+              )}
+            </div>
           );
         })}
       </section>

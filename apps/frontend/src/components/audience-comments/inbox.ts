@@ -28,8 +28,97 @@ export type Channel = {
   integrationId: string;
   name: string;
   provider: string;
+  intakeEnabled: boolean;
   capabilities: ResolvedChannelCommentCapabilities;
+  syncHealth: {
+    status: string;
+    lastSyncSucceededAt: string | null;
+    lastSyncFailedAt: string | null;
+    lastErrorCode: string | null;
+    backoffUntil: string | null;
+    backfillCompletedAt: string | null;
+    botUsername?: string;
+    historyPending?: boolean;
+    skippedPosts?: {
+      externalPostId: string;
+      title?: string;
+      reason: 'video_not_found' | 'comments_disabled' | 'private';
+    }[];
+  };
 };
+
+export function sourceEnabled(channel: Channel) {
+  return (
+    channel.intakeEnabled !== false && channel.syncHealth.status !== 'DISABLED'
+  );
+}
+
+export type SyncProblem =
+  | 'token_expired'
+  | 'disconnected'
+  | 'missing_permissions'
+  | 'telegram_group_missing'
+  | 'telegram_bot_missing'
+  | 'telegram_bot_privacy'
+  | 'telegram_unavailable'
+  | 'telegram_not_channel'
+  | 'telegram_ambiguous'
+  | 'sync_failed';
+
+export function syncProblem(channel: Channel): SyncProblem | undefined {
+  const { capabilities: cap, syncHealth: health } = channel;
+  if (
+    !sourceEnabled(channel) ||
+    !cap.matrix.applicable ||
+    !cap.matrix.supportsRead ||
+    cap.readiness === 'not_applicable_channel_type' ||
+    health.status === 'NOT_APPLICABLE'
+  )
+    return;
+
+  if (cap.readiness === 'token_expired') return 'token_expired';
+  if (cap.readiness === 'disconnected') return 'disconnected';
+  if (health.status !== 'ERROR') return;
+
+  switch (health.lastErrorCode) {
+    case 'token_expired':
+    case 'disconnected':
+    case 'missing_permissions':
+    case 'telegram_group_missing':
+    case 'telegram_bot_missing':
+    case 'telegram_bot_privacy':
+    case 'telegram_unavailable':
+    case 'telegram_not_channel':
+    case 'telegram_ambiguous':
+      return health.lastErrorCode;
+    default:
+      return 'sync_failed';
+  }
+}
+
+export function inboxSyncProblems(channels: Channel[], integrationId?: string) {
+  return channels.flatMap((channel) => {
+    if (integrationId && integrationId !== channel.integrationId) return [];
+    const problem = syncProblem(channel);
+    return problem ? [{ channel, problem }] : [];
+  });
+}
+
+export function reconnectRequired(problem: SyncProblem) {
+  return ['token_expired', 'disconnected', 'missing_permissions'].includes(
+    problem
+  );
+}
+
+export function videoWatchUrl(externalPostId: string) {
+  return /^[\w-]{11}$/.test(externalPostId)
+    ? 'https://www.youtube.com/watch?v=' + externalPostId
+    : undefined;
+}
+
+export function telegramBotUsername(value?: string) {
+  return value && /^[A-Za-z0-9_]{5,32}$/.test(value) ? value : undefined;
+}
 export type Command = <T>(
   path: string,
   body: object,

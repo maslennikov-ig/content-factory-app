@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
+import { syncDetails } from './audience-comments-sync-details';
 import {
   DEFAULT_COMMENT_POLICY_RULES,
   mergePolicyRules,
@@ -11,6 +12,10 @@ import {
   type CommentPolicyRules,
   type CommentPolicyScopeType,
 } from './audience-comments.types';
+
+function acceptsComments(source: { paused: boolean } | null | undefined, platform?: string) {
+  return source ? !source.paused : platform !== 'telegram';
+}
 
 function mergeExplicitRules(
   existing: Partial<CommentPolicyRules> | null,
@@ -137,9 +142,10 @@ export class AudienceCommentsPolicyService {
     params: {
       integrationId?: string | null;
       trackedPostId?: string | null;
+      platform?: string;
     } = {}
   ): Promise<CommentEffectivePolicy> {
-    const [workspaceRow, channelRow, publicationRow] = await Promise.all([
+    const [workspaceRow, channelRow, publicationRow, source] = await Promise.all([
       this.repo.findPolicyByScope(organizationId, 'workspace'),
       params.integrationId
         ? this.repo.findPolicyByScope(
@@ -152,6 +158,9 @@ export class AudienceCommentsPolicyService {
             organizationId,
             `publication:${params.trackedPostId}`
           )
+        : Promise.resolve(null),
+      params.integrationId
+        ? this.repo.findPolicyByScope(organizationId, `source:${params.integrationId}`)
         : Promise.resolve(null),
     ]);
 
@@ -166,9 +175,10 @@ export class AudienceCommentsPolicyService {
     const globalPaused = Boolean(workspaceRow?.paused);
     const channelPaused = Boolean(channelRow?.paused);
     const publicationPaused = Boolean(publicationRow?.paused);
-    const paused = globalPaused || channelPaused || publicationPaused;
+    const paused = globalPaused || channelPaused || publicationPaused ||
+      !acceptsComments(source, params.platform);
     // A resume at any level also fences off already scheduled child policies.
-    const boundaries = [workspaceRow, channelRow, publicationRow]
+    const boundaries = [workspaceRow, channelRow, publicationRow, source]
       .map((row) => row?.activatedAt)
       .filter((at): at is Date => !!at);
 
@@ -209,6 +219,41 @@ export class AudienceCommentsPolicyService {
         : 'DEFAULT',
       rules,
     };
+  }
+
+  // Source consent is independent of mode inheritance, publishing and the
+  // emergency pause. Telegram group messages always require an explicit opt-in.
+  async getIntake(organizationId: string, integrationId: string, platform: string) {
+    const source = await this.repo.findPolicyByScope(organizationId, `source:${integrationId}`);
+    return {
+      enabled: acceptsComments(source, platform),
+      activatedAt: source?.activatedAt ?? null,
+      revision: source?.policyRevision ?? 0,
+    };
+  }
+
+  async setIntake(organizationId: string, actorUserId: string, integrationId: string, enabled: boolean) {
+    if (!integrationId || typeof enabled !== 'boolean') {
+      throw new BadRequestException('Укажите канал и включите или выключите приём комментариев.');
+    }
+    const channel = await this.prisma.integration.findFirst({
+      where: { id: integrationId, organizationId, deletedAt: null },
+      select: { providerIdentifier: true },
+    });
+    if (!channel) throw new BadRequestException('Канал не найден в этом рабочем пространстве.');
+    const previous = await this.getIntake(organizationId, integrationId, channel.providerIdentifier);
+    if (previous.enabled !== enabled) {
+      await this.repo.upsertPolicy({
+        organizationId, integrationId, scopeKey: `source:${integrationId}`, scopeType: 'SOURCE',
+        mode: 'MANUAL', paused: !enabled, rulesJson: {}, updatedByUserId: actorUserId,
+        activatedAt: enabled ? new Date() : null,
+      });
+      await this.repo.writeAuditLog({
+        organizationId, integrationId, actorUserId, actorType: 'USER',
+        action: 'COMMENT_INTAKE_CHANGED', detailsJson: { enabled },
+      });
+    }
+    return { integrationId, enabled };
   }
 
   async updatePolicy(
@@ -484,6 +529,8 @@ export class AudienceCommentsPolicyService {
         .map((p) => [p.integrationId!, p])
     );
     const syncByChannel = new Map(syncStates.map((s) => [s.integrationId, s]));
+    const sources = new Map(policies.filter(p => p.scopeType === 'SOURCE')
+      .map(p => [p.integrationId, p]));
 
     const workspaceDefaults = {
       mode: (workspaceRow?.mode as CommentOperatingMode) ?? 'MANUAL',
@@ -500,8 +547,15 @@ export class AudienceCommentsPolicyService {
       const syncState = syncByChannel.get(integration.id);
       const capabilities =
         this.registry.resolveChannelCapabilities(integration);
+      const source = sources.get(integration.id);
+      const intakeEnabled = acceptsComments(source, integration.providerIdentifier);
+      const expired = capabilities.readiness === 'token_expired';
+      const stale = source?.activatedAt && (!syncState?.lastSyncStartedAt ||
+        syncState.lastSyncStartedAt < source.activatedAt);
+      const current = intakeEnabled && !stale ? syncState : null;
       return {
         integrationId: integration.id,
+        intakeEnabled,
         name: integration.name,
         provider: integration.providerIdentifier,
         picture: integration.picture,
@@ -518,25 +572,16 @@ export class AudienceCommentsPolicyService {
           (channelPolicy?.rulesJson as Partial<CommentPolicyRules>) ?? null
         ),
         capabilities,
-        syncHealth: syncState
-          ? {
-              status: syncState.lastSyncStatus,
-              lastSyncSucceededAt: syncState.lastSyncSucceededAt,
-              lastSyncFailedAt: syncState.lastSyncFailedAt,
-              lastErrorCode: syncState.lastErrorCode,
-              lastErrorMessage: syncState.lastErrorMessage,
-              backoffUntil: syncState.backoffUntil,
-              backfillCompletedAt: syncState.backfillCompletedAt,
-            }
-          : {
-              status: 'IDLE',
-              lastSyncSucceededAt: null,
-              lastSyncFailedAt: null,
-              lastErrorCode: null,
-              lastErrorMessage: null,
-              backoffUntil: null,
-              backfillCompletedAt: null,
-            },
+        syncHealth: {
+          ...syncDetails(current?.syncCursorJson),
+          status: !intakeEnabled ? 'DISABLED' : expired ? 'ERROR' : current?.lastSyncStatus ?? 'IDLE',
+          lastSyncSucceededAt: current?.lastSyncSucceededAt ?? null,
+          lastSyncFailedAt: current?.lastSyncFailedAt ?? null,
+          lastErrorCode: intakeEnabled && expired ? 'token_expired' : current?.lastErrorCode ?? null,
+          lastErrorMessage: intakeEnabled && expired ? capabilities.readinessReasonRu : current?.lastErrorMessage ?? null,
+          backoffUntil: current?.backoffUntil ?? null,
+          backfillCompletedAt: current?.backfillCompletedAt ?? null,
+        },
       };
     });
 

@@ -573,6 +573,7 @@ export class AudienceCommentsDeliveryService {
       {
         integrationId: draft.integrationId,
         trackedPostId: thread.trackedPostId,
+        platform: thread.platform,
       }
     );
 

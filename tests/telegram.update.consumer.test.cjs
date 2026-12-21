@@ -716,6 +716,42 @@ describe('persistent Telegram update consumer', () => {
     expect(transaction.telegramPostMetric.update).not.toHaveBeenCalled();
   });
 
+  test('recovers the discussion of an older post from the embedded automatic forward and ingests the reply', async () => {
+    const transaction = createTransaction();
+    const service = createService(transaction);
+    const handleDiscussionReply = jest.fn();
+    service.registerAudienceCommentsHandler({ handleDiscussionReply });
+    const stored = new Map();
+    transaction.telegramDiscussionMessage.upsert.mockImplementation(async ({ create }) => {
+      stored.set(create.discussionMessageId, create);
+      return create;
+    });
+    transaction.telegramDiscussionMessage.findUnique.mockImplementation(async ({ where }) =>
+      stored.get(where.discussionChatId_discussionMessageId.discussionMessageId)
+    );
+    const date = 1780000000;
+    await service.processLeasedUpdate({
+      update_id: 205,
+      message: {
+        chat: { id: -10030, type: 'supergroup' }, message_id: 10, text: 'Old post comment', date,
+        reply_to_message: {
+          chat: { id: -10030, type: 'supergroup' }, message_id: 8,
+          is_automatic_forward: true,
+          forward_origin: { type: 'channel', chat: { id: -10020 }, message_id: 42 },
+        },
+      },
+    });
+    expect(stored.get('8')).toMatchObject({ channelChatId: '-10020', channelMessageId: '42' });
+    expect(stored.get('10')).toMatchObject({ channelChatId: '-10020', channelMessageId: '42' });
+    expect(handleDiscussionReply).toHaveBeenCalledWith(
+      expect.objectContaining({ discussionMessageId: '10', parentDiscussionMessageId: '8', text: 'Old post comment' }),
+      '-10020', '42', expect.objectContaining({ publishedAt: new Date(date * 1000) })
+    );
+    expect(transaction.telegramPostMetric.upsert).toHaveBeenLastCalledWith(expect.objectContaining({
+      update: { commentCount: { increment: 1 } },
+    }));
+  });
+
   test('resumes after the last receipt and asks only for the consumed kinds', async () => {
     const { service, getUpdates, transaction } = createPollingHarness({
       maxUpdateId: 41,

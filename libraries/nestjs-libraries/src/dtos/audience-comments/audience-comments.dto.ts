@@ -157,6 +157,15 @@ export class ApplyCommentLearningRuleDto {
   revert?: boolean;
 }
 
+export class UpdateCommentSourceDto {
+  @IsString()
+  @MaxLength(200)
+  integrationId: string;
+
+  @IsBoolean()
+  enabled: boolean;
+}
+
 export class UpdateCommentSettingsDto {
   @IsEnum(['WORKSPACE_DEFAULT', 'CHANNEL', 'PUBLICATION'])
   scopeType!: CommentPolicyScopeType;

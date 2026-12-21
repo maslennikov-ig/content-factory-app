@@ -28,7 +28,7 @@ function syncEnv(listComments, initialState = null) {
   const prisma = { integration: { findFirst: async ({ where }) => where.organizationId === 'org-a' ? integration : null } };
   const adapter = { listComments };
   const registry = { resolveChannelCapabilities: () => ({ connected: true, matrix: { applicable: true, supportsRead: true } }), getAdapter: () => adapter };
-  const sync = new AudienceCommentsSyncService(prisma, repo, {}, {}, {}, {}, registry, {
+  const sync = new AudienceCommentsSyncService(prisma, repo, { getIntake: async () => ({ enabled: true }) }, {}, {}, {}, registry, {
     tokenFor: async (channel) => channel.token,
   });
   const ingest = jest.spyOn(sync, 'ingestRemoteComment').mockImplementation(async (_org, _id, _platform, _post, item, options) => ({

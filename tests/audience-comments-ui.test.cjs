@@ -26,6 +26,82 @@ const draft = {
 const thread = { ...base, drafts: [draft] };
 
 describe('Audience inbox', () => {
+  const syncChannel = (
+    integrationId,
+    status,
+    lastErrorCode,
+    readiness = 'supported'
+  ) => ({
+    integrationId,
+    provider: 'youtube',
+    intakeEnabled: true,
+    capabilities: {
+      readiness,
+      matrix: { applicable: true, supportsRead: true },
+    },
+    syncHealth: { status, lastErrorCode },
+  });
+  test('only actual sync problems are summarized, with the selected channel scope', () => {
+    const healthy = syncChannel('healthy', 'OK', null);
+    const partial = syncChannel('partial', 'PARTIAL', 'post_unavailable');
+    const expired = syncChannel('expired', 'OK', null, 'token_expired');
+    const failed = syncChannel('failed', 'ERROR', 'temporary_failure');
+    const privacy = syncChannel('privacy', 'ERROR', 'telegram_bot_privacy');
+    const group = syncChannel(
+      'group',
+      'NOT_APPLICABLE',
+      'telegram_not_channel'
+    );
+    const channels = [healthy, partial, expired, failed, privacy, group];
+    expect(
+      model.inboxSyncProblems(channels).map(({ problem }) => problem)
+    ).toEqual(['token_expired', 'sync_failed', 'telegram_bot_privacy']);
+    expect(model.inboxSyncProblems(channels, 'expired')).toEqual([
+      { channel: expired, problem: 'token_expired' },
+    ]);
+    expect(model.inboxSyncProblems(channels, 'healthy')).toEqual([]);
+    expect(
+      model.syncProblem(syncChannel('stale', 'ERROR', 'token_expired'))
+    ).toBe('token_expired');
+    expect(
+      model.syncProblem({
+        ...expired,
+        capabilities: {
+          readiness: 'token_expired',
+          matrix: { applicable: false, supportsRead: false },
+        },
+      })
+    ).toBeUndefined();
+    expect(model.reconnectRequired('token_expired')).toBe(true);
+    expect(model.reconnectRequired('telegram_bot_privacy')).toBe(false);
+  });
+  test('skip metadata uses only recognized video identifiers and bot usernames in links', () => {
+    expect(model.videoWatchUrl('dQw4w9WgXcQ')).toBe(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    );
+    expect(model.videoWatchUrl('watch?other')).toBeUndefined();
+    expect(model.videoWatchUrl('https://youtube.com')).toBeUndefined();
+    expect(model.telegramBotUsername('example_bot')).toBe('example_bot');
+    expect(model.telegramBotUsername('bad/path')).toBeUndefined();
+    expect(model.telegramBotUsername('@example_bot')).toBeUndefined();
+  });
+  test('turning a source off suppresses warnings until it is enabled again', () => {
+    const channel = syncChannel('channel', 'ERROR', 'token_expired');
+    const disabled = { ...channel, intakeEnabled: false };
+    expect(model.sourceEnabled(disabled)).toBe(false);
+    expect(model.inboxSyncProblems([disabled])).toEqual([]);
+    expect(
+      model.syncProblem({
+        ...channel,
+        syncHealth: { status: 'DISABLED', lastErrorCode: 'token_expired' },
+      })
+    ).toBeUndefined();
+    const enabled = { ...disabled, intakeEnabled: true };
+    expect(model.sourceEnabled(enabled)).toBe(true);
+    expect(model.inboxSyncProblems([enabled])).toEqual([
+      { channel: enabled, problem: 'token_expired' },
+    ]);
+  });
   test('overview default, preference is personal and tenant scoped, never stores replies', () => {
     const data = new Map();
     const storage = {
@@ -65,10 +141,16 @@ describe('Audience inbox', () => {
     );
   });
   test('clearing a deep link survives reload without leaking search text to the URL', () => {
-    const url = new URL('https://example.test/comments?integrationId=c&externalPostId=p&campaignId=a&trackedPostId=t&thread=m&lang=ru#top');
+    const url = new URL(
+      'https://example.test/comments?integrationId=c&externalPostId=p&campaignId=a&trackedPostId=t&thread=m&lang=ru#top'
+    );
     expect(model.inboxLocation(url, {})).toBe('/comments?lang=ru#top');
-    expect(model.inboxLocation(url, { integrationId: 'new & one', search: 'private' }))
-      .toBe('/comments?integrationId=new+%26+one&lang=ru#top');
+    expect(
+      model.inboxLocation(url, {
+        integrationId: 'new & one',
+        search: 'private',
+      })
+    ).toBe('/comments?integrationId=new+%26+one&lang=ru#top');
     expect(url.searchParams.get('thread')).toBe('m');
   });
   test('requires an available channel and no outstanding delivery', () => {
@@ -133,14 +215,12 @@ describe('Audience inbox', () => {
     ]);
   });
   test('approval alone never sends and a mismatched text cannot be delivered', async () => {
-    const request = jest
-      .fn()
-      .mockResolvedValue({
-        status: 'APPROVED',
-        approvedDigest: 'x',
-        approvedText: 'First',
-        revision: 3,
-      });
+    const request = jest.fn().mockResolvedValue({
+      status: 'APPROVED',
+      approvedDigest: 'x',
+      approvedText: 'First',
+      revision: 3,
+    });
     await model.submitReply(request, thread, 'First', 'approve', 'token');
     expect(request).toHaveBeenCalledTimes(1);
     request.mockResolvedValueOnce({

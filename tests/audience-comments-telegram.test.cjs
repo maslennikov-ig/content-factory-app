@@ -52,6 +52,26 @@ describe('Telegram audience comments approval workflow & parser', () => {
     });
   });
 
+  test('only an automatic channel forward in the same discussion can restore an old post mapping', () => {
+    const parent = {
+      chat: { id: -1002, type: 'supergroup' }, message_id: 20,
+      is_automatic_forward: true,
+      forward_origin: { type: 'channel', chat: { id: -1001 }, message_id: 10 },
+    };
+    const update = (reply, type = 'supergroup') => ({ update_id: 12, message: {
+      chat: { id: -1002, type }, message_id: 21, reply_to_message: reply, text: 'Комментарий',
+    } });
+    expect(parser.parseTelegramUpdate(update(parent))).toEqual([
+      { kind: 'discussion-forward', channelChatId: '-1001', channelMessageId: '10', discussionChatId: '-1002', discussionMessageId: '20' },
+      expect.objectContaining({ kind: 'discussion-reply', parentDiscussionMessageId: '20' }),
+    ]);
+    expect(parser.parseTelegramUpdate(update({ ...parent, is_automatic_forward: false }))).toEqual([
+      expect.objectContaining({ kind: 'discussion-reply' }),
+    ]);
+    expect(parser.parseTelegramUpdate(update({ ...parent, chat: { id: -1003 } }))).toEqual([]);
+    expect(parser.parseTelegramUpdate(update(parent, 'channel'))).toEqual([]);
+  });
+
   test('approval card contains required fields and all 5 Russian actions', () => {
     const svc = new tgMod.AudienceCommentsTelegramService({}, {}, {}, {}, {});
     const card = svc.buildApprovalCardContent({
@@ -112,6 +132,7 @@ describe('Telegram audience comments approval workflow & parser', () => {
   function approvalFixture({
     mode = 'SEMI_AUTOMATIC', notification = {}, user = true,
     transport = true, admins = [], claims = new Map(),
+    platform = 'youtube', intakeEnabled = true,
     summary = { unread: 2, waitingApproval: 1, escalated: 0, leads: 1, errors: 0 },
   } = {}) {
     const bot = {
@@ -120,7 +141,7 @@ describe('Telegram audience comments approval workflow & parser', () => {
       answerCallbackQuery: jest.fn(),
     };
     const draft = { id: 'd-1', integrationId: 'c1', threadId: 't1', source: 'AI_SEMI_AUTO', status: 'PROPOSED', revision: 1, currentText: 'Предложение' };
-    const thread = { id: 't1', integrationId: 'c1', trackedPostId: 'p1', platform: 'youtube', latestCommentText: 'Вопрос', priority: 'NORMAL', unanswered: true };
+    const thread = { id: 't1', integrationId: 'c1', trackedPostId: 'p1', platform, latestCommentText: 'Вопрос', priority: 'NORMAL', unanswered: true };
     const repo = {
       findDraftById: jest.fn(async () => draft),
       findThreadById: jest.fn(async () => thread),
@@ -129,6 +150,7 @@ describe('Telegram audience comments approval workflow & parser', () => {
       writeAuditLog: jest.fn(),
     };
     const policy = {
+      getIntake: jest.fn(async () => ({ enabled: intakeEnabled })),
       resolveEffectivePolicy: jest.fn(async () => ({
         mode,
         paused: false,
@@ -183,11 +205,20 @@ describe('Telegram audience comments approval workflow & parser', () => {
     ['muted notifications', { notification: { mode: 'OFF' } }],
     ['digest-only notifications', { notification: { mode: 'DIGEST' } }],
     ['ordinary comment in priority-only mode', { notification: { mode: 'PRIORITY_ONLY' } }],
+    ['disabled Telegram intake', { platform: 'telegram', intakeEnabled: false }],
+    ['disabled YouTube intake', { platform: 'youtube', intakeEnabled: false }],
   ])('does not deliver automatic approval cards in %s', async (_title, options) => {
     const { service, bot, repo } = approvalFixture(options);
     await service.notifyDraftReady({ organizationId: 'org-1', threadId: 't1', draftId: 'd-1' });
     expect(bot.sendMessage).not.toHaveBeenCalled();
     expect(repo.updateDraft).not.toHaveBeenCalled();
+  });
+
+  test('an explicitly requested approval card still works for stored comments from a disabled source', async () => {
+    const { service, bot, policy } = approvalFixture({ platform: 'telegram', intakeEnabled: false });
+    await expect(service.sendApprovalCard('org-1', 'd-1', bot)).resolves.toMatchObject({ sent: true });
+    expect(bot.sendMessage).toHaveBeenCalledTimes(1);
+    expect(policy.getIntake).not.toHaveBeenCalled();
   });
 
   test('quiet hours prevent delivery and ambiguous admin fallback is refused', async () => {
@@ -303,11 +334,12 @@ describe('Telegram audience comments approval workflow & parser', () => {
       processIncomingThreadPolicy: jest.fn(async () => undefined),
     };
     const prisma = {
-      integration: { findMany: jest.fn(async () => [{ id: 'channel', organizationId: 'org' }]) },
+      integration: { findMany: jest.fn(async () => [{ id: 'channel', organizationId: 'org', internalId: 'publicchannel', token: '-1001' }]) },
       analyticsTrackedPost: { findFirst: jest.fn(async () => ({ id: 'tracked', externalPostId: '10' })) },
     };
     let handler;
-    new tgMod.AudienceCommentsTelegramService(prisma, repo, {}, {}, sync, {
+    const policy = { getIntake: jest.fn(async () => ({ enabled: true })) };
+    new tgMod.AudienceCommentsTelegramService(prisma, repo, policy, {}, sync, {
       registerAudienceCommentsHandler: (value) => { handler = value; },
     });
     const publishedAt = new Date('2026-01-03T10:00:00Z');
@@ -323,6 +355,44 @@ describe('Telegram audience comments approval workflow & parser', () => {
     expect(sync.ingestRemoteComment.mock.calls[0][3]).toMatchObject({ trackedPostId: 'tracked', externalPostId: '10' });
     expect(sync.processIncomingThreadPolicy.mock.calls.map((call) => call[1])).toEqual(['-1002:21', '-1002:22', '-1002:21']);
     expect(sync.processIncomingThreadPolicy.mock.calls[0][2].onDraftReady).toEqual(expect.any(Function));
+    expect(prisma.integration.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ providerIdentifier: 'telegram', disabled: false, deletedAt: null, OR: [
+        { internalId: { in: ['-1001', '1'] } }, { token: '-1001' },
+      ] }), take: 2,
+    }));
+    prisma.integration.findMany.mockResolvedValueOnce([
+      { id: 'channel', organizationId: 'org', internalId: 'publicchannel', token: '-1001' },
+      { id: 'other', organizationId: 'other-org', internalId: '-1001', token: '-1001' },
+    ]);
+    await handler.handleDiscussionReply(message, '-1001', '10', { publishedAt });
+    prisma.integration.findMany.mockResolvedValueOnce([
+      { id: 'channel', organizationId: 'org', internalId: '-1001', token: '-1003' },
+    ]);
+    await handler.handleDiscussionReply(message, '-1001', '10', { publishedAt });
+    expect(sync.ingestRemoteComment).toHaveBeenCalledTimes(5);
+    expect(policy.getIntake).toHaveBeenCalledTimes(5);
+    expect(policy.getIntake).toHaveBeenCalledWith('org', 'channel', 'telegram');
+  });
+
+  test('disabled Telegram intake stops incoming discussion replies before reading workspace comment data', async () => {
+    const prisma = {
+      integration: { findMany: jest.fn(async () => [{ id: 'channel', organizationId: 'org', internalId: 'publicchannel', token: '-1001' }]) },
+      analyticsTrackedPost: { findFirst: jest.fn() },
+    };
+    const repo = { findMessageByExternalId: jest.fn(), findThreadById: jest.fn() };
+    const sync = { ingestRemoteComment: jest.fn(), processIncomingThreadPolicy: jest.fn() };
+    const policy = { getIntake: jest.fn(async () => ({ enabled: false })) };
+    let handler;
+    new tgMod.AudienceCommentsTelegramService(prisma, repo, policy, {}, sync, {
+      registerAudienceCommentsHandler: (value) => { handler = value; },
+    });
+    await handler.handleDiscussionReply({ text: 'Комментарий', discussionChatId: '-1002', discussionMessageId: '21', parentDiscussionMessageId: '20' }, '-1001', '10', { publishedAt: new Date() });
+    expect(policy.getIntake).toHaveBeenCalledWith('org', 'channel', 'telegram');
+    expect(repo.findMessageByExternalId).not.toHaveBeenCalled();
+    expect(repo.findThreadById).not.toHaveBeenCalled();
+    expect(prisma.analyticsTrackedPost.findFirst).not.toHaveBeenCalled();
+    expect(sync.ingestRemoteComment).not.toHaveBeenCalled();
+    expect(sync.processIncomingThreadPolicy).not.toHaveBeenCalled();
   });
 
   test('both scheduled sync activities forward persisted drafts to the notification bridge', async () => {

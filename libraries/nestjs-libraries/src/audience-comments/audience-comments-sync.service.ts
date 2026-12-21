@@ -2,6 +2,7 @@ import { HttpException, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { AudienceCommentsAccess } from './audience-comments-access';
+import { skippedPost, syncDetails, type SkippedPost } from './audience-comments-sync-details';
 import {
   AudienceCommentsPolicyService,
   computeAutoReplyDelayDate,
@@ -41,6 +42,7 @@ export interface SyncChannelOptions {
 }
 
 const MAX_COMMENT_PAGES_PER_POST = 10;
+const MAX_CHANNEL_PAGES = 3;
 
 type PostSyncContinuation = {
   cursor: string | null;
@@ -112,7 +114,7 @@ export class AudienceCommentsSyncService {
         await this.syncChannel(organizationId, integration.id, options)
       );
     }
-    return { syncedChannels: results.length, results };
+    return { syncedChannels: results.filter(row => row.reason !== 'INTAKE_DISABLED').length, results };
   }
 
   async syncChannel(
@@ -127,6 +129,10 @@ export class AudienceCommentsSyncService {
       return { integrationId, ok: false, error: 'CHANNEL_NOT_FOUND' };
     }
 
+    const intake = await this.policy.getIntake(organizationId, integrationId, integration.providerIdentifier);
+    if (!intake.enabled) {
+      return { integrationId, ok: true, skipped: true, reason: 'INTAKE_DISABLED' };
+    }
     const capabilities = this.registry.resolveChannelCapabilities(integration);
     if (integration.deletedAt || !capabilities.connected) {
       return {
@@ -186,11 +192,40 @@ export class AudienceCommentsSyncService {
       capabilitiesJson: capabilities as any,
     });
 
-    // Discover posts to scan from AnalyticsTrackedPost (reusing owned-post discovery foundation).
-    const trackedPosts = options.posts
-      ? null
-      : await this.prisma.analyticsTrackedPost.findMany({
-          where: { organizationId, integrationId },
+    const auth = {
+      organizationId,
+      integrationId,
+      platform: integration.providerIdentifier,
+      internalId: integration.internalId,
+      accessToken: integration.token,
+      refreshToken: integration.refreshToken,
+      profile: integration.profile,
+      name: integration.name,
+      customInstanceDetails: integration.customInstanceDetails,
+      additionalSettings: integration.additionalSettings,
+    };
+    if (capabilities.matrix.supportsRead && adapter.checkDiscussionAccess) {
+      const health = await adapter.checkDiscussionAccess(auth);
+      const failed = health.status === 'ERROR';
+      await this.repo.upsertSyncState({
+        organizationId, integrationId, platform: auth.platform,
+        lastSyncStatus: health.status, lastErrorCode: health.code,
+        lastErrorMessage: health.message ?? null, backoffUntil: null,
+        syncCursorJson: syncDetails(health),
+        ...(failed ? { lastSyncFailedAt: new Date() } :
+          health.status === 'OK' ? { lastSyncSucceededAt: new Date() } : {}),
+      });
+      return { integrationId, platform: auth.platform, ok: !failed,
+        skipped: health.status === 'NOT_APPLICABLE', errorCode: health.code };
+    }
+
+    // Explicit publication requests stay scoped. A channel feed must work
+    // even if analytics has never discovered a single publication.
+    const feed = capabilities.matrix.supportsRead && !options.posts && options.limitPosts === undefined
+      ? adapter.listChannelComments?.bind(adapter) : undefined;
+    const tracked = async (ids?: string[]): Promise<RemotePostRef[]> => {
+      const rows = await this.prisma.analyticsTrackedPost.findMany({
+          where: { organizationId, integrationId, ...(ids ? { externalPostId: { in: ids } } : {}) },
           include: {
             releaseGroup: {
               select: {
@@ -207,12 +242,9 @@ export class AudienceCommentsSyncService {
             },
           },
           orderBy: { publishedAt: 'desc' },
-          take: options.limitPosts ?? 25,
+          take: ids?.length ?? options.limitPosts ?? (feed ? 50 : 25),
         });
-
-    const posts: RemotePostRef[] =
-      options.posts ??
-      (trackedPosts ?? []).map((p) => ({
+      return rows.map((p) => ({
         externalPostId: p.externalPostId,
         trackedPostId: p.id,
         postId: p.postId,
@@ -232,6 +264,8 @@ export class AudienceCommentsSyncService {
         url: p.externalUrl,
         publishedAt: p.publishedAt,
       }));
+    };
+    const posts = options.posts ?? await tracked();
 
     // Handle read-unsupported platforms (e.g. TikTok comment_count delta alerts).
     if (!capabilities.matrix.supportsRead) {
@@ -276,20 +310,9 @@ export class AudienceCommentsSyncService {
       };
     }
 
-    const auth = {
-      organizationId,
-      integrationId,
-      platform: integration.providerIdentifier,
-      internalId: integration.internalId,
-      accessToken: integration.token,
-      refreshToken: integration.refreshToken,
-      profile: integration.profile,
-      name: integration.name,
-      customInstanceDetails: integration.customInstanceDetails,
-      additionalSettings: integration.additionalSettings,
-    };
-
-    const isInitialSync = !existingSync?.backfillCompletedAt;
+    const saved = existingSync?.syncCursorJson as { channelSince?: unknown } | null;
+    const channelSince = typeof saved?.channelSince === 'number' ? saved.channelSince : null;
+    const isInitialSync = !existingSync?.backfillCompletedAt || (!!feed && !channelSince);
     const isHistorical = Boolean(options.isBackfill || isInitialSync);
     let ingestedCount = 0;
     let invalidatedDraftsCount = 0;
@@ -299,14 +322,46 @@ export class AudienceCommentsSyncService {
     let incompletePostsCount = 0;
     const processedThreadIds = new Set<string>();
     const continuations = readPostSyncContinuations(existingSync?.syncCursorJson);
-    const selectedPostIds = new Set(posts.map((post) => post.externalPostId));
+    const sources = feed ? [{ externalPostId: '$channel' }] : posts;
+    const selectedPostIds = new Set(sources.map((post) => post.externalPostId));
     for (const postId of continuations.keys()) {
-      if (!selectedPostIds.has(postId)) continuations.delete(postId);
+      if (!selectedPostIds.has(postId) && postId !== '$channel') continuations.delete(postId);
     }
-    const syncCursor = () => ({ version: 1, posts: Object.fromEntries(continuations) });
+    const postIndex = new Map(posts.map(post => [post.externalPostId, post]));
+    const inspected = new Set<string>();
+    const skipped = new Map<string, SkippedPost>();
+    const priorDetails = syncDetails(saved);
+    const syncCursor = () => ({
+      version: 1, posts: Object.fromEntries(continuations),
+      ...(feed || channelSince ? { channelSince: channelSince ?? startedAt.getTime() } : {}),
+      ...(continuations.has('$channel') ? { historyPending: true } : {}),
+      skippedPosts: [...skipped.values()].slice(0, 100),
+    });
+
+    const resolvePosts = async (items: RemoteCommentItem[]) => {
+      const ids = [...new Set(items.map(item => item.externalPostId).filter((id): id is string => !!id))];
+      const missing = ids.filter(id => !postIndex.has(id));
+      if (missing.length) {
+        for (const post of await tracked(missing)) postIndex.set(post.externalPostId, post);
+      }
+      const batch = [...new Set([...postIndex.keys(), ...ids])].filter(id => !inspected.has(id));
+      if (!adapter.inspectVideos || !batch.length) return;
+      for (const video of await adapter.inspectVideos(auth, batch)) {
+        const { externalPostId, availability, title, url, publishedAt } = video;
+        const ref = postIndex.get(externalPostId) ?? { externalPostId };
+        inspected.add(externalPostId);
+        if (availability !== 'available') {
+          skipped.set(externalPostId, skippedPost(ref, availability));
+        } else {
+          postIndex.set(externalPostId, { ...ref, title: ref.title ?? title,
+            url: ref.url ?? url, publishedAt: ref.publishedAt ?? publishedAt });
+        }
+      }
+      skippedPostsCount = skipped.size;
+    };
 
     try {
-      if (posts.length) {
+      if (sources.length) {
         const token = await this.access.tokenFor(integration);
         if (!token) {
           throw new CommentProviderError(
@@ -316,7 +371,7 @@ export class AudienceCommentsSyncService {
         }
         auth.accessToken = token;
       }
-      for (const post of posts) {
+      for (const post of sources) {
         const previous = continuations.get(post.externalPostId);
         const postHistorical = isHistorical || previous?.historical === true;
         const postThreadIds = new Set(previous?.touchedThreadIds ?? []);
@@ -331,7 +386,8 @@ export class AudienceCommentsSyncService {
 
         try {
           const readPage = async (after: string | null) => {
-            const res = await adapter.listComments(auth, post, {
+            const res = feed ? await feed(auth, { limit: 100, cursor: after })
+              : await adapter.listComments(auth, post, {
               limit: 50,
               ...(after ? { cursor: after } : {}),
             });
@@ -342,14 +398,24 @@ export class AudienceCommentsSyncService {
                 res.message ?? 'Чтение комментариев недоступно.'
               );
             }
+            if (feed) await resolvePosts(res.comments);
+            const now = await this.policy.getIntake(organizationId, integrationId, auth.platform);
+            if (!now.enabled || now.revision !== intake.revision) {
+              throw new CommentProviderError('temporary_failure', auth.platform, 'Настройки приёма изменились.');
+            }
             for (const item of res.comments) {
+              const id = item.externalPostId;
+              if (feed && (!id || skipped.has(id))) continue;
+              const historical = postHistorical ||
+                (!!feed && item.publishedAt.getTime() <= (channelSince ?? startedAt.getTime())) ||
+                (!!intake.activatedAt && item.publishedAt < intake.activatedAt);
               const outcome = await this.ingestRemoteComment(
                 organizationId,
                 integration.id,
                 integration.providerIdentifier,
-                post,
+                feed && id ? postIndex.get(id) ?? { externalPostId: id } : post,
                 item,
-                { isHistoricalBackfill: postHistorical }
+                { isHistoricalBackfill: historical }
               );
               ingestedCount += 1;
               invalidatedDraftsCount += outcome.invalidatedDrafts;
@@ -361,7 +427,9 @@ export class AudienceCommentsSyncService {
             return res;
           };
 
-          for (let page = 0; page < MAX_COMMENT_PAGES_PER_POST; page += 1) {
+          // Keep the head current even while a long archive is being read.
+          if (feed && previous?.cursor) await readPage(null);
+          for (let page = 0; page < (feed ? MAX_CHANNEL_PAGES : MAX_COMMENT_PAGES_PER_POST); page += 1) {
             rememberProgress();
             const res = await readPage(cursor);
             if (!res.hasMore) {
@@ -380,11 +448,16 @@ export class AudienceCommentsSyncService {
           // A resumed cursor omits newer replies on the platform. Refresh the
           // head before triage. Older pages can still be stale, so drafts from
           // a split scan always require a person to approve them.
-          if (complete && previous?.cursor && !postHistorical && postThreadIds.size) {
+          if (!feed && complete && previous?.cursor && !postHistorical && postThreadIds.size) {
             await readPage(null);
           }
         } catch (error) {
-          if (error instanceof CommentProviderError && error.options?.providerErrorCode === 'POST_UNAVAILABLE') {
+          if (error instanceof CommentProviderError && error.options?.providerErrorCode === 'INVALID_CURSOR') {
+            cursor = null;
+          }
+          if (!feed && error instanceof CommentProviderError && error.options?.providerErrorCode === 'POST_UNAVAILABLE') {
+            const reason = error.options.postUnavailableReason;
+            if (reason) skipped.set(post.externalPostId, skippedPost(post, reason));
             skippedPostsCount += 1;
             continuations.delete(post.externalPostId);
             continue;
@@ -458,7 +531,7 @@ export class AudienceCommentsSyncService {
         organizationId,
         integrationId,
         platform: integration.providerIdentifier,
-        syncCursorJson: syncCursor(),
+        syncCursorJson: { ...syncCursor(), ...(!skipped.size ? priorDetails : {}) },
         lastSyncFailedAt: new Date(),
         lastSyncStatus: 'ERROR',
         lastErrorCode: providerErr?.code ?? 'temporary_failure',
@@ -567,15 +640,21 @@ export class AudienceCommentsSyncService {
     // Providers can return newest-first pages, and repeat them on each poll.
     // Keep the latest viewer question in the inbox even after an owner reply.
     const older = previous && item.publishedAt < previous.latestCommentAt;
-    const fresh =
+    const inbound =
       !existingMsg &&
       !item.isChannelOwner &&
       !isBot &&
       !older &&
-      item.remoteState === 'VISIBLE' &&
-      !options.isHistoricalBackfill;
+      (item.remoteState === 'VISIBLE' || item.remoteState === 'EDITED');
+    // An older page may arrive after an owner reply. The latest viewer
+    // timestamp alone cannot tell which participant spoke last.
+    const alreadyAnswered = inbound && previous && !previous.unanswered &&
+      (await this.repo.findThreadById(organizationId, previous.id))?.messages.some(
+        message => message.direction !== 'INBOUND_VIEWER' && message.publishedAt >= item.publishedAt
+      );
+    const fresh = inbound && !alreadyAnswered && !options.isHistoricalBackfill && item.remoteState === 'VISIBLE';
     const reopen =
-      fresh &&
+      inbound && !alreadyAnswered &&
       !!previous &&
       !previous.deletedRemoteAt &&
       !['ESCALATED', 'ERROR'].includes(previous.status);
@@ -770,6 +849,7 @@ export class AudienceCommentsSyncService {
     const effective = await this.policy.resolveEffectivePolicy(organizationId, {
       integrationId: thread.integrationId,
       trackedPostId: thread.trackedPostId,
+      platform: thread.platform,
     });
 
     // Manual mode: collect only, NO unsolicited AI generation or auto-publishing.
@@ -853,7 +933,9 @@ export class AudienceCommentsSyncService {
     const effective = await this.policy.resolveEffectivePolicy(organizationId, {
       integrationId: thread.integrationId,
       trackedPostId: thread.trackedPostId,
+      platform: thread.platform,
     });
+    if (options.source !== 'AI_ON_DEMAND' && effective.paused) return null;
 
     const { snapshot } = await this.context.buildThreadContext(
       organizationId,
@@ -1044,6 +1126,7 @@ export class AudienceCommentsSyncService {
           {
             integrationId: draft.integrationId,
             trackedPostId: draft.thread?.trackedPostId,
+              platform: draft.thread?.platform,
           }
         );
         const beforeActivation = effective.activatedAt && (

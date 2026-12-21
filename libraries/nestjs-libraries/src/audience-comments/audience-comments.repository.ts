@@ -62,7 +62,7 @@ export class AudienceCommentsRepository {
 
   async upsertPolicy(params: {
     organizationId: string;
-    scopeType: CommentPolicyScopeType;
+    scopeType: CommentPolicyScopeType | 'SOURCE';
     scopeKey: string;
     integrationId?: string | null;
     trackedPostId?: string | null;
@@ -711,7 +711,7 @@ export class AudienceCommentsRepository {
       },
       orderBy: { scheduledSendAt: 'asc' },
       include: {
-        thread: { select: { trackedPostId: true, latestCommentAt: true } },
+        thread: { select: { trackedPostId: true, latestCommentAt: true, platform: true } },
       },
       take: limit,
     });

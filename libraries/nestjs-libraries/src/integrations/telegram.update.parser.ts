@@ -105,7 +105,7 @@ export type TelegramMessageLike = {
   };
   forward_from_chat?: { id?: string | number };
   forward_from_message_id?: string | number;
-  reply_to_message?: { message_id?: string | number };
+  reply_to_message?: TelegramMessageLike;
 };
 
 export type TelegramCallbackQueryLike = {
@@ -186,6 +186,28 @@ export const isTelegramSupportOrSystemCommand = (text?: string): boolean => {
 
 const present = (value: unknown): value is string | number =>
   value !== undefined && value !== null;
+
+const positiveMessageId = (value: unknown) =>
+  /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
+
+const isDiscussionChat = (chat: TelegramMessageLike['chat']) =>
+  /^-\d+$/.test(String(chat?.id)) && (!chat?.type || chat.type === 'supergroup' || chat.type === 'group');
+
+function automaticDiscussionForward(message: TelegramMessageLike): Extract<TelegramUpdateAction, { kind: 'discussion-forward' }> | null {
+  if (!message.is_automatic_forward || !isDiscussionChat(message.chat)) return null;
+  const origin = message.forward_origin;
+  if (origin && origin.type !== 'channel') return null;
+  const channelChatId = origin ? origin.chat?.id : message.forward_from_chat?.id;
+  const channelMessageId = origin ? origin.message_id : message.forward_from_message_id;
+  if (!/^-100\d+$/.test(String(channelChatId)) || !positiveMessageId(channelMessageId) || !positiveMessageId(message.message_id)) return null;
+  return {
+    kind: 'discussion-forward',
+    channelChatId: String(channelChatId),
+    channelMessageId: String(channelMessageId),
+    discussionChatId: String(message.chat!.id),
+    discussionMessageId: String(message.message_id),
+  };
+}
 
 const connectWord = (text?: string) =>
   text?.match(/^\/connect\s+([A-Za-z0-9_-]+)\s*$/)?.[1];
@@ -338,29 +360,19 @@ export function parseTelegramUpdate(
     });
   }
 
-  const origin = incoming.forward_origin;
-  const channelChatId =
-    origin?.type === 'channel'
-      ? origin.chat?.id
-      : incoming.forward_from_chat?.id;
-  const channelMessageId =
-    origin?.type === 'channel'
-      ? origin.message_id
-      : incoming.forward_from_message_id;
+  if (!isDiscussionChat(incoming.chat) || !positiveMessageId(incoming.message_id)) return actions;
 
-  if (
-    incoming.is_automatic_forward &&
-    present(channelChatId) &&
-    present(channelMessageId)
-  ) {
-    actions.push({
-      kind: 'discussion-forward',
-      channelChatId: String(channelChatId),
-      channelMessageId: String(channelMessageId),
-      discussionChatId: String(incoming.chat.id),
-      discussionMessageId: String(incoming.message_id),
-    });
-  } else if (present(incoming.reply_to_message?.message_id)) {
+  if (incoming.is_automatic_forward) {
+    const forward = automaticDiscussionForward(incoming);
+    if (forward) actions.push(forward);
+  } else if (incoming.reply_to_message && positiveMessageId(incoming.reply_to_message.message_id)) {
+    const parent = incoming.reply_to_message;
+    if (parent.chat && (String(parent.chat.id) !== String(incoming.chat.id) || !isDiscussionChat(parent.chat))) return actions;
+    // A reply carries its original parent Message. Telegram marks the
+    // automatic channel forward even if the original update was missed.
+    // Reconstruct the mapping before applying the reply in the same transaction.
+    const parentForward = automaticDiscussionForward(parent);
+    if (parentForward) actions.push(parentForward);
     const authorName = [incoming.from?.first_name, incoming.from?.last_name]
       .filter(Boolean)
       .join(' ')
@@ -370,7 +382,7 @@ export function parseTelegramUpdate(
       kind: 'discussion-reply',
       discussionChatId: String(incoming.chat.id),
       discussionMessageId: String(incoming.message_id),
-      parentDiscussionMessageId: String(incoming.reply_to_message.message_id),
+      parentDiscussionMessageId: String(parent.message_id),
       ...(typeof bodyText === 'string' ? { text: bodyText } : {}),
       ...(present(incoming.from?.id) ? { authorId: String(incoming.from!.id) } : {}),
       ...(incoming.from?.username ? { authorHandle: incoming.from.username } : {}),
