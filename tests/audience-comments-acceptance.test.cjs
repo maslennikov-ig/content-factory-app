@@ -426,6 +426,28 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     expect(triage).not.toHaveBeenCalled();
   });
 
+  test('a fresh question during channel backfill stays fresh and an unavailable parent cannot trigger a draft', async () => {
+    const env = createMemoryEnv();
+    const item = (id, when) => ({externalPostId:'old', externalThreadId:id, externalCommentId:id,
+      publishedAt:when, bodyText:id, isChannelOwner:false, remoteState:'VISIBLE'});
+    const page = (comments, nextCursor, extra = {}) => ({comments, nextCursor, hasMore:!!nextCursor, ...extra});
+    const fresh = new Date(Date.now()+60000);
+    const listChannelComments = jest.fn()
+      .mockResolvedValueOnce(page([item('historical',new Date(0))],'b'))
+      .mockResolvedValueOnce(page([],'c'))
+      .mockResolvedValueOnce(page([],'d'))
+      .mockResolvedValueOnce(page([item('new',fresh), item('removed',fresh)],'new-cursor'))
+      .mockResolvedValueOnce(page([],null,{unavailableThreadIds:['removed']}));
+    const svc = buildServices(env.prisma, {youtube:{listChannelComments}});
+    const triage = jest.spyOn(svc.sync, 'processIncomingThreadPolicy');
+    await svc.sync.syncChannel('org-a','ch-yt');
+    await svc.sync.syncChannel('org-a','ch-yt');
+    expect(env.threads.get('org-a:ch-yt:removed')).toMatchObject({unanswered:false,status:'SKIPPED'});
+    expect(env.threads.get('org-a:ch-yt:new').isHistoricalBackfill).toBe(false);
+    expect(triage).toHaveBeenCalledTimes(1);
+    expect(triage).toHaveBeenCalledWith('org-a',env.threads.get('org-a:ch-yt:new').id,expect.objectContaining({requireReview:true}));
+  });
+
   test('disabling a source stops a delayed provider page before import', async () => {
     const env = createMemoryEnv();
     const svc = buildServices(env.prisma, {youtube:{listChannelComments:async () => {

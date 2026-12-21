@@ -245,13 +245,25 @@ export class YoutubeCommentAdapter implements CommentProviderAdapter {
       }
     }
 
+    const unavailable = new Set<string>();
     for (let page = 0; state.pending.length && page < MAX_REPLY_PAGES_PER_READ; page += 1) {
       const job = state.pending[0];
       const url = this.replyListUrl(job.parentId, job.cursor);
-      const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
-        headers: this.authHeaders(auth.accessToken),
-      });
       quotaUnitsUsed += 1;
+      let data;
+      try {
+        data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
+          headers: this.authHeaders(auth.accessToken),
+        });
+      } catch (error) {
+        if (!(error instanceof CommentProviderError) ||
+            error.options?.providerErrorCode !== 'COMMENT_NOT_FOUND') throw error;
+        // The parent disappeared while its replies were being paged.
+        // Keep the remaining jobs as well as the outer thread-page token.
+        unavailable.add(job.threadId);
+        state.pending.shift();
+        continue;
+      }
       if (!Array.isArray(data?.items) || (job.cursor && data.nextPageToken === job.cursor)) {
         throw new CommentProviderError('temporary_failure', this.identifier, 'YouTube не вернул следующую страницу ответов.', { retryable: true });
       }
@@ -267,7 +279,8 @@ export class YoutubeCommentAdapter implements CommentProviderAdapter {
       : state.nextThreadPage;
     const orderedReplies = [...replies.values()].sort((a, b) => a.publishedAt.getTime() - b.publishedAt.getTime());
     return {
-      comments: comments.concat(orderedReplies),
+      comments: comments.concat(orderedReplies).filter(item => !unavailable.has(item.externalThreadId)),
+      ...(unavailable.size ? { unavailableThreadIds: [...unavailable] } : {}),
       nextCursor,
       hasMore: Boolean(nextCursor),
       incompleteThreadIds: state.pending.map((job) => job.threadId),

@@ -38,6 +38,23 @@ function response(body, status = 200) {
 }
 
 describe('YouTube published comment reads', () => {
+  test('a removed parent drops only its own pending reply job and preserves the outer cursor', async () => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(response({items:[
+        thread('gone', comment('parent'), post.externalPostId, 20),
+        thread('keep', comment('other'), post.externalPostId, 1),
+      ], nextPageToken:'after'}));
+    for (let i=0; i<5; i++) fetchMock.mockResolvedValueOnce(response({items:[], nextPageToken:'p'+i}));
+    fetchMock.mockResolvedValueOnce(response({error:{errors:[{reason:'commentNotFound'}]}},404))
+      .mockResolvedValueOnce(response({items:[reply('answer','other')]}));
+    const adapter = new YoutubeCommentAdapter(fetchMock);
+    const first = await adapter.listChannelComments(auth);
+    const next = await adapter.listChannelComments(auth,{cursor:first.nextCursor});
+    expect(next).toMatchObject({nextCursor:'after', unavailableThreadIds:['gone'], incompleteThreadIds:[]});
+    expect(next.comments.map(c=>c.externalCommentId)).toEqual(['answer']);
+    fetchMock.mockResolvedValueOnce(response({error:{errors:[{reason:'other'}]}},404));
+    await expect(adapter.listChannelComments(auth,{cursor:first.nextCursor})).rejects.toMatchObject({ code:'temporary_failure' });
+  });
   test.each(['channel', 'video'])('%s reads expand incomplete inline replies with the top-level comment ID and page tokens', async (scope) => {
     const top = comment('top-comment', { authorChannelId: { value: auth.internalId } });
     const r1 = reply('reply-1', top.id, { publishedAt: '2026-04-05T10:00:00Z' });

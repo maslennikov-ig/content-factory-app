@@ -403,11 +403,25 @@ export class AudienceCommentsSyncService {
             if (!now.enabled || now.revision !== intake.revision) {
               throw new CommentProviderError('temporary_failure', auth.platform, 'Настройки приёма изменились.');
             }
+            for (const externalId of res.unavailableThreadIds ?? []) {
+              const stale = await this.repo.findThreadByExternalId(organizationId, integrationId, externalId);
+              if (!stale) continue;
+              postThreadIds.delete(stale.id);
+              invalidatedDraftsCount += (await this.repo.invalidatePendingDrafts(
+                organizationId, stale.id, 'Исходный комментарий больше недоступен.'
+              )).count;
+              await this.repo.updateThread(organizationId, stale.id, {
+                status: 'SKIPPED', unread: false, unanswered: false, deletedRemoteAt: new Date(),
+              });
+            }
             for (const item of res.comments) {
               const id = item.externalPostId;
               if (feed && (!id || skipped.has(id))) continue;
-              const historical = postHistorical ||
-                (!!feed && item.publishedAt.getTime() <= (channelSince ?? startedAt.getTime())) ||
+              // The archive may take several runs. New questions on its
+              // refreshed head belong to the live inbox from the first cutoff.
+              const historical = (feed
+                ? !!options.isBackfill || !channelSince || item.publishedAt.getTime() <= channelSince
+                : postHistorical) ||
                 (!!intake.activatedAt && item.publishedAt < intake.activatedAt);
               const outcome = await this.ingestRemoteComment(
                 organizationId,

@@ -59,6 +59,7 @@ export interface ListCommentsResult {
   nextCursor?: string | null;
   hasMore: boolean;
   incompleteThreadIds?: string[];
+  unavailableThreadIds?: string[];
   quotaUnitsUsed?: number;
   unavailableReason?: CommentCapabilityBlockerCode;
   message?: string;
@@ -184,6 +185,13 @@ export function parseHttpStatusToError(
       errors = JSON.parse(bodyText)?.error?.errors;
     } catch {
       // An unrecognized response falls through to the standard HTTP error.
+    }
+    if (status === 404 && Array.isArray(errors) && errors.length &&
+        errors.every((e) => e?.reason === 'commentNotFound')) {
+      return new CommentProviderError(
+        'temporary_failure', provider, 'Комментарий YouTube больше недоступен.',
+        { retryable: false, httpStatus: status, providerErrorCode: 'COMMENT_NOT_FOUND' }
+      );
     }
     const reason = status === 400 ? 'invalidPageToken' : status === 404 ? 'videoNotFound' : 'commentsDisabled';
     if (Array.isArray(errors) && errors.length && errors.every((e) => e?.reason === reason)) {
