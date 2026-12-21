@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { digestBrandProfileContent } from '../brand-profile/brand-profile.validation';
 import { Injectable } from '@nestjs/common';
 import { PrismaRepository, PrismaTransaction } from '../../database/prisma/prisma.service';
+import { assertYouTubeWriteFence } from '../../database/prisma/integrations/youtube-write-fence';
 import { PublicationStoreV106, type PublicationKeyV106, type PublicationResultV106 } from '../../database/prisma/posts/publication-store.v106';
 import type { SocialFactoryKindV1, SocialFactoryPutV1, SocialFactoryRecordV1, SocialFactoryStoreV1, SourceAdmissionV1, SourcePermissionStateV1 } from './contracts/social-factory.v1';
 
@@ -151,74 +152,20 @@ export class SocialFactoryRepository implements SocialFactoryStoreV1 {
     } while (cursor);
     return items;
   }
-  private async redactCascade(organizationId: string, initial: any[], stamp: Date, expiry = false): Promise<number> {
-    const queue = [...initial];
-    const seen = new Set<string>();
-    let count = 0;
-    while (queue.length) {
-      const row = queue.shift()!;
-      const key = resourceRef(row.kind, row.id);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const children = await this.client().socialFactoryRecord.findMany({ where: {
-        organizationId, deletedAt: null, sourceIds: { has: key },
-      } });
-      if (!expiry || !staleInputKinds.has(row.kind)) queue.push(...children);
-      if (row.kind === 'action' && ['native_material_receipt','native_material_revision'].includes(row.payload?.type)) {
-        const material = row.payload.material;
-        if (material?.pieceId && material?.derivationId) {
-          // Only native copies proven to be created by our immutable generation receipt.
-          await this.client().contentPiece.updateMany({ where: { organizationId, id: material.pieceId }, data: { body: '', brief: { redacted: true }, title: 'Source removed' } });
-          const derivations = await this.client().contentDerivation.findMany({ where: { organizationId, id: material.derivationId, contentPieceId: material.pieceId }, select: { postId: true } });
-          await this.client().contentDerivation.updateMany({ where: { organizationId, id: material.derivationId, contentPieceId: material.pieceId }, data: { body: null, title: null } });
-          for (const derivation of derivations) if (derivation.postId) {
-            const root = await this.client().post.findFirst({ where: { organizationId, id: derivation.postId }, select: { group: true } });
-            const posts = root ? await this.client().post.findMany({ where: { organizationId, group: root.group }, select: { id: true, state: true, publicationJournal: true } }) : [];
-            for (const post of posts) await this.client().post.updateMany({ where: { organizationId, id: post.id }, data: { content: '', image: '[]', settings: '{}', ...(!post.publicationJournal && post.state !== 'PUBLISHED' ? { state: 'DRAFT' } : {}) } });
-          }
-        }
-      }
-      const material = row.payload?.material;
-      if (material && Array.isArray(material.assets) || row.kind === 'editorial' && Array.isArray(row.payload?.partialAssets) && row.sourceIds.some((ref: string) => ref.startsWith('source:'))) {
-        const originals = new Set(material?.settings?.visualSourceMediaIds ?? row.payload?.baseInput?.visuals?.imageMediaIds ?? []);
-        const ids = [...new Set([...(material?.assets ?? []).filter((asset: any) => asset.provenance?.sourceIds?.length).map((asset: any) => asset.mediaId), ...(row.kind === 'editorial' && row.sourceIds.some((ref: string) => ref.startsWith('source:')) ? (row.payload?.partialAssets ?? []).map((asset: any) => asset.id) : [])].filter(id => id && !originals.has(id)))];
-        for (const mediaId of ids) {
-          const media = await this.client().media.findFirst({ where: { organizationId, id: mediaId } });
-          if (!media) continue;
-          await this.client().media.updateMany({ where: { organizationId, id: mediaId }, data: { deletedAt: stamp } });
-          const id = `generated-media:${mediaId}`;
-          await this.client().socialFactoryRecord.upsert({ where: { organizationId_kind_id: { organizationId, kind: 'media_purge', id } },
-            create: { organizationId, kind: 'media_purge', id, payload: { mediaId, path: media.path } }, update: {} });
-        }
-      }
-      if (row.kind === 'editorial' && row.sourceIds.some((ref: string) => ref.startsWith('source:')) && typeof row.payload?.unregisteredAsset?.path === 'string') {
-        const path = row.payload.unregisteredAsset.path;
-        const id = `generated-path:${createHash('sha256').update(path).digest('hex')}`;
-        await this.client().socialFactoryRecord.upsert({where:{organizationId_kind_id:{organizationId,kind:'media_purge',id}},create:{organizationId,kind:'media_purge',id,payload:{path}},update:{}});
-      }
-      // Owner-authored settings are separate from derived snapshots and never source-owned.
-      if (['channel_profile', 'campaign', 'grant', 'source_recommendation'].includes(row.kind)) continue;
-      let payload: any = { redacted: true };
-      let invalidatedAt: Date | null = stamp;
-      if (row.kind === 'campaign_item') {
-        const previous = row.payload;
-        const { material, approval, ...plan } = previous;
-        payload = { ...plan, contentRevision: previous.contentRevision + 1,
-          state: previous.state === 'published' ? 'published' : ['submitting','uncertain'].includes(previous.state) ? 'uncertain' : 'needs_input',
-          blocker: { code: 'SOURCE_REVOKED', detail: 'Source-derived content was removed. Supply permitted evidence and prepare a new revision.' } };
-        invalidatedAt = null;
-      }
-      if (row.kind === 'publication_binding') {
-        payload = { campaignId: row.payload.campaignId, itemId: row.payload.itemId, revoked: true };
-        invalidatedAt = null;
-      }
-      const changed = await this.client().socialFactoryRecord.updateMany({ where: {
-        organizationId, kind: row.kind, id: row.id, revision: row.revision,
-      }, data: { payload, sourceIds: [], invalidatedAt, revision: { increment: 1 } } });
-      if (changed.count !== 1) throw new SocialFactoryError('SOCIAL_FACTORY_CONFLICT');
-      count++;
-    }
-    return count;
+  static async purgeYouTubeMetricLineage(
+    tx: Prisma.TransactionClient, organizationId: string, integrationId: string, cutoff?: Date
+  ): Promise<void> {
+    const rows = await tx.socialFactoryRecord.findMany({
+      where: {
+        organizationId,
+        kind: { in: ['observation', 'finding'] }, invalidatedAt: null, deletedAt: null,
+        sourceIds: { has: `source:integration:${integrationId}` },
+        ...(cutoff ? { OR: [{ createdAt: { lte: cutoff } }, { expiresAt: { lte: new Date(cutoff.getTime() + 29 * 24 * 60 * 60 * 1000) } }] } : {}),
+      },
+    });
+    // Keep an invalidated, payload-free record as a tombstone against late
+    // request retries, including downstream copies with resource lineage.
+    await redactCascade(tx, organizationId, rows, new Date(), false, integrationId);
   }
   /** Canonical source identity is distinct from resource kind/id and evidence identity. */
   async invalidateBySource(organizationId: string, sourceId: string): Promise<number> {
@@ -227,7 +174,7 @@ export class SocialFactoryRepository implements SocialFactoryStoreV1 {
       const rows = await scoped.client().socialFactoryRecord.findMany({ where: {
         organizationId, deletedAt: null, sourceIds: { has: sourceRef(sourceId) },
       } });
-      return scoped.redactCascade(organizationId, rows, new Date());
+      return redactCascade(scoped.client(), organizationId, rows, new Date());
     });
   }
   /** Traverses expired rows without the live-read predicate, physically clearing payloads. */
@@ -244,10 +191,52 @@ export class SocialFactoryRepository implements SocialFactoryStoreV1 {
         const changed = await scoped.client().socialFactoryRecord.updateMany({where:{organizationId,kind:row.kind,id:row.id,revision:row.revision},data:{payload:{expired:true},sourceIds:[],invalidatedAt:now,revision:{increment:1}}});
         if(changed.count!==1)throw new SocialFactoryError('SOCIAL_FACTORY_CONFLICT');
       }
-      return caches.length + await scoped.redactCascade(organizationId, rows.filter((row: any) => !staleInputKinds.has(row.kind)), now, true);
+      return caches.length + await redactCascade(scoped.client(), organizationId, rows.filter((row: any) => !staleInputKinds.has(row.kind)), now, true);
     });
   }
+  private async guardYouTubeMeasurementSources<T>(input: SocialFactoryPutV1<T>): Promise<void> {
+    const ids = new Set<string>();
+    const pending = [...(input.sourceIds ?? [])];
+    const seen = new Set<string>();
+    const lineage: any[] = [];
+    while (pending.length) {
+      const ref = pending.pop()!;
+      if (seen.has(ref)) continue;
+      seen.add(ref);
+      if (ref.startsWith('source:integration:')) {
+        ids.add(ref.slice('source:integration:'.length));
+        continue;
+      }
+      const match = /^resource:(observation|finding|discovery|editorial|action|decision|campaign_item):(.+)$/.exec(ref);
+      if (!match) continue;
+      const row = await this.client().socialFactoryRecord.findFirst({
+        where: { organizationId: input.organizationId, kind: match[1], id: match[2] },
+      });
+      if (row) {
+        lineage.push(row);
+        pending.push(...(row.sourceIds ?? []));
+      }
+    }
+    let youtube = false;
+    for (const id of [...ids].sort()) {
+      const account = await this.client().integration.findFirst({
+        where: { organizationId: input.organizationId, id }, select: { providerIdentifier: true },
+      });
+      if (account?.providerIdentifier === 'youtube') {
+        youtube = true;
+        await assertYouTubeWriteFence(this.client(), input.organizationId, id);
+      }
+    }
+    if (youtube && lineage.some(row => row.deletedAt || row.invalidatedAt || (row.expiresAt && row.expiresAt <= new Date())))
+      throw new SocialFactoryError('MEASUREMENT_EVIDENCE_UNAVAILABLE');
+  }
+
   async put<T>(input: SocialFactoryPutV1<T>): Promise<SocialFactoryRecordV1<T>> {
+    const hasMeasurementSource = input.sourceIds?.some(ref => ref.startsWith('source:integration:') || /^resource:(observation|finding|discovery|editorial|action|decision|campaign_item):/.test(ref));
+    const youtubeGrant = input.kind === 'grant' && input.id.startsWith('youtube-derived-metrics:');
+    if ((hasMeasurementSource || youtubeGrant) && !this.bound) return this.transact(store => store.put(input));
+    if (hasMeasurementSource) await this.guardYouTubeMeasurementSources(input);
+    if (youtubeGrant) await assertYouTubeWriteFence(this.client(), input.organizationId, input.id.slice('youtube-derived-metrics:'.length));
     const { organizationId, kind, id, payload, expectedRevision, parentId, sourceIds } = input;
     let expiresAt = input.expiresAt;
     if (sourceIds?.some(ref => ref.startsWith('source:'))) {
@@ -283,10 +272,80 @@ export class SocialFactoryRepository implements SocialFactoryStoreV1 {
       // Expired/invalidated data still must be deletable; only the tombstone is excluded.
       const row = await scoped.client().socialFactoryRecord.findFirst({ where: { organizationId, kind, id, revision: expectedRevision, deletedAt: null } });
       if (!row) throw new SocialFactoryError('SOCIAL_FACTORY_CONFLICT');
-      await scoped.redactCascade(organizationId, [row], new Date());
+      await redactCascade(scoped.client(), organizationId, [row], new Date());
       await scoped.client().socialFactoryRecord.updateMany({ where: { organizationId, kind, id, deletedAt: null }, data: { payload: { redacted: true }, sourceIds: [], deletedAt: new Date(), revision: row.revision + 1 } });
     });
   }
+}
+
+async function redactCascade(client: any, organizationId: string, initial: any[], stamp: Date, expiry = false, metricIntegrationId?: string): Promise<number> {
+  const queue = [...initial];
+  const seen = new Set<string>();
+  let count = 0;
+  while (queue.length) {
+    const row = queue.shift()!;
+    const key = resourceRef(row.kind, row.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const children = await client.socialFactoryRecord.findMany({ where: {
+      organizationId, deletedAt: null, sourceIds: { has: key },
+    } });
+    if (!expiry || !staleInputKinds.has(row.kind)) queue.push(...children);
+    if (row.kind === 'action' && ['native_material_receipt','native_material_revision'].includes(row.payload?.type)) {
+      const material = row.payload.material;
+      if (material?.pieceId && material?.derivationId) {
+        // Only native copies proven to be created by our immutable generation receipt.
+        await client.contentPiece.updateMany({ where: { organizationId, id: material.pieceId }, data: { body: '', brief: { redacted: true }, title: 'Source removed' } });
+        const derivations = await client.contentDerivation.findMany({ where: { organizationId, id: material.derivationId, contentPieceId: material.pieceId }, select: { postId: true } });
+        await client.contentDerivation.updateMany({ where: { organizationId, id: material.derivationId, contentPieceId: material.pieceId }, data: { body: null, title: null } });
+        for (const derivation of derivations) if (derivation.postId) {
+          const root = await client.post.findFirst({ where: { organizationId, id: derivation.postId }, select: { group: true } });
+          const posts = root ? await client.post.findMany({ where: { organizationId, group: root.group }, select: { id: true, state: true, publicationJournal: true } }) : [];
+          for (const post of posts) await client.post.updateMany({ where: { organizationId, id: post.id }, data: { content: '', image: '[]', settings: '{}', ...(!post.publicationJournal && post.state !== 'PUBLISHED' ? { state: 'DRAFT' } : {}) } });
+        }
+      }
+    }
+    const material = row.payload?.material;
+    if (material && Array.isArray(material.assets) || row.kind === 'editorial' && Array.isArray(row.payload?.partialAssets) && row.sourceIds.some((ref: string) => ref.startsWith('source:'))) {
+      const originals = new Set(material?.settings?.visualSourceMediaIds ?? row.payload?.baseInput?.visuals?.imageMediaIds ?? []);
+      const ids = [...new Set([...(material?.assets ?? []).filter((asset: any) => asset.provenance?.sourceIds?.length).map((asset: any) => asset.mediaId), ...(row.kind === 'editorial' && row.sourceIds.some((ref: string) => ref.startsWith('source:')) ? (row.payload?.partialAssets ?? []).map((asset: any) => asset.id) : [])].filter(id => id && !originals.has(id)))];
+      for (const mediaId of ids) {
+        const media = await client.media.findFirst({ where: { organizationId, id: mediaId } });
+        if (!media) continue;
+        await client.media.updateMany({ where: { organizationId, id: mediaId }, data: { deletedAt: stamp } });
+        const id = `generated-media:${mediaId}`;
+        await client.socialFactoryRecord.upsert({ where: { organizationId_kind_id: { organizationId, kind: 'media_purge', id } },
+          create: { organizationId, kind: 'media_purge', id, payload: { mediaId, path: media.path } }, update: {} });
+      }
+    }
+    if (row.kind === 'editorial' && row.sourceIds.some((ref: string) => ref.startsWith('source:')) && typeof row.payload?.unregisteredAsset?.path === 'string') {
+      const path = row.payload.unregisteredAsset.path;
+      const id = `generated-path:${createHash('sha256').update(path).digest('hex')}`;
+      await client.socialFactoryRecord.upsert({where:{organizationId_kind_id:{organizationId,kind:'media_purge',id}},create:{organizationId,kind:'media_purge',id,payload:{path}},update:{}});
+    }
+    // Owner-authored settings are separate from derived snapshots and never source-owned.
+    if (['channel_profile', 'campaign', 'grant', 'source_recommendation'].includes(row.kind)) continue;
+    let payload: any = { redacted: true };
+    let invalidatedAt: Date | null = stamp;
+    if (row.kind === 'campaign_item') {
+      const previous = row.payload;
+      const { material, approval, ...plan } = previous;
+      payload = { ...plan, contentRevision: previous.contentRevision + 1,
+        state: previous.state === 'published' ? 'published' : ['submitting','uncertain'].includes(previous.state) ? 'uncertain' : 'needs_input',
+        blocker: { code: 'SOURCE_REVOKED', detail: 'Source-derived content was removed. Supply permitted evidence and prepare a new revision.' } };
+      invalidatedAt = null;
+    }
+    if (row.kind === 'publication_binding') {
+      payload = { campaignId: row.payload.campaignId, itemId: row.payload.itemId, revoked: true };
+      invalidatedAt = null;
+    }
+    const changed = await client.socialFactoryRecord.updateMany({ where: {
+      organizationId, kind: row.kind, id: row.id, revision: row.revision,
+    }, data: { payload, sourceIds: metricIntegrationId ? [`source:integration:${metricIntegrationId}`] : [], invalidatedAt, revision: { increment: 1 } } });
+    if (changed.count !== 1) throw new SocialFactoryError('SOCIAL_FACTORY_CONFLICT');
+    count++;
+  }
+  return count;
 }
 
 export const sourceRef = (sourceId: string): string => `source:${sourceId}`;

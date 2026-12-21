@@ -535,8 +535,8 @@ export const AdminUsersComponent = () => {
   );
 
   /**
-   * The server refuses a deletion it cannot carry out, and it says which of the
-   * two reasons it was. A raw body would show the person a JSON envelope, so the
+   * The server refuses a deletion it cannot carry out, and it says why.
+   * A raw body would show the person a JSON envelope, so the
    * code is read and answered in their language; anything unrecognised falls
    * back to the text the server sent.
    *
@@ -586,6 +586,12 @@ export const AdminUsersComponent = () => {
           return t(
             'account_delete_user_has_content',
             'This account still owns records inside the product. They have to be removed before the account can go.'
+          );
+        }
+        if (code === 'account_delete_youtube_connected') {
+          return t(
+            'account_delete_youtube_connected',
+            'YouTube connections must be removed before this account can be deleted. In the affected workspaces, select Delete in the YouTube channel menus, then retry account deletion.'
           );
         }
         const nested = nestedBody(parsed)?.message;

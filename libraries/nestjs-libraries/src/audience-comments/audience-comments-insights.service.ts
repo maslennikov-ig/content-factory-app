@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { AudienceCommentThread, Prisma } from '@prisma/client';
+import { assertYouTubeWriteFence } from '../database/prisma/integrations/youtube-write-fence';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import {
   safeLeadUrl,
@@ -210,37 +212,39 @@ export class AudienceCommentsInsightsService {
       throw new NotFoundException('Указанные комментарии не найдены.');
     }
 
-    const primary = threads[0];
-    const title =
-      params.title?.trim() ||
-      shortTopicLabel(primary.latestCommentText, 120);
-    const sourceRefs = threads.map((t) => ({
-      threadId: t.id,
-      platform: t.platform,
-      integrationId: t.integrationId,
-      url: commentSourceUrl(t),
-      excerpt: shortTopicLabel(t.latestCommentText, 240),
-    }));
-    const excerpt =
-      params.note?.trim() ||
-      threads
-        .map((t) => `${t.externalAuthorName || t.platform}: ${t.latestCommentText ?? ''}`)
-        .join('\n')
-        .slice(0, 600);
+    const youtubeIds = [...new Set(threads.filter(t => t.platform === 'youtube').map(t => t.integrationId))].sort();
+    const persist = async (tx: Prisma.TransactionClient, threads: AudienceCommentThread[]) => {
+      const primary = threads[0];
+      const title =
+        params.title?.trim() ||
+        shortTopicLabel(primary.latestCommentText, 120);
+      const sourceRefs = threads.map((t) => ({
+        threadId: t.id,
+        platform: t.platform,
+        integrationId: t.integrationId,
+        url: commentSourceUrl(t),
+        excerpt: shortTopicLabel(t.latestCommentText, 240),
+      }));
+      const excerpt =
+        params.note?.trim() ||
+        threads
+          .map((t) => `${t.externalAuthorName || t.platform}: ${t.latestCommentText ?? ''}`)
+          .join('\n')
+          .slice(0, 600);
 
-    // Ideas captured by hand have no scheduled external feed. Give them an
-    // internal, archived subscription so the existing idea queue can retain
-    // its source name without adding a fake feed or taking a subscription slot.
-    // Archived subscriptions keep their ideas; listLeads reads those independently.
-    const subKey = `cf://audience-comments/${organizationId}`;
-    const subscriptionWhere = { kind: 'URL', canonicalUrl: subKey };
-    let subscription = await this.prisma.contentLeadSubscription.findFirst({
-      where: { organizationId, ...subscriptionWhere },
-    });
-    if (!subscription) {
-      try {
-        subscription = await this.prisma.contentLeadSubscription.create({
-          data: {
+      // Ideas captured by hand have no scheduled external feed. Give them an
+      // internal, archived subscription so the existing idea queue can retain
+      // its source name without adding a fake feed or taking a subscription slot.
+      // Archived subscriptions keep their ideas; listLeads reads those independently.
+      const subKey = `cf://audience-comments/${organizationId}`;
+      const subscriptionWhere = { kind: 'URL', canonicalUrl: subKey };
+      let subscription = await tx.contentLeadSubscription.findFirst({
+        where: { organizationId, ...subscriptionWhere },
+      });
+      if (!subscription && youtubeIds.length) {
+        subscription = await tx.contentLeadSubscription.upsert({
+          where: { organizationId_kind_canonicalUrl: { organizationId, ...subscriptionWhere } },
+          create: {
             organizationId,
             ...subscriptionWhere,
             displayName: 'Комментарии аудитории',
@@ -248,71 +252,134 @@ export class AudienceCommentsInsightsService {
             state: 'PAUSED',
             deletedAt: new Date(),
           },
+          update: {},
         });
-      } catch (error) {
-        if (!isUniqueConflict(error)) throw error;
-        subscription = await this.prisma.contentLeadSubscription.findFirst({
-          where: { organizationId, ...subscriptionWhere },
-        });
-        if (!subscription) throw error;
       }
-    }
+      if (!subscription) {
+        try {
+          subscription = await tx.contentLeadSubscription.create({
+            data: {
+              organizationId,
+              ...subscriptionWhere,
+              displayName: 'Комментарии аудитории',
+              createdByUserId: actorUserId,
+              state: 'PAUSED',
+              deletedAt: new Date(),
+            },
+          });
+        } catch (error) {
+          if (!isUniqueConflict(error)) throw error;
+          subscription = await tx.contentLeadSubscription.findFirst({
+            where: { organizationId, ...subscriptionWhere },
+          });
+          if (!subscription) throw error;
+        }
+      }
 
-    const externalId = `comments:${sha256Hex(JSON.stringify(threadIds))}`;
-    // The Ideas UI consumes URL-only, versioned refs. Detailed thread ids are
-    // private audit/response data and must not be stored in that URL contract.
-    const sourceUrls = [...new Set(sourceRefs.flatMap(({ url }) => url ? [url] : []))];
-    const sourceRefsJson: LeadSourceRefsV1 = {
-      version: 1,
-      sources: sourceUrls.slice(0, SOURCE_REF_CAP).map(url => ({
-        url,
-        canonicalUrl: null,
-        primaryStatus: 'UNKNOWN',
-      })),
-      attributions: [],
-      truncated: sourceUrls.length > SOURCE_REF_CAP,
-    };
-    const leadWhere = { subscriptionId: subscription.id, externalId };
-    let lead = await this.prisma.contentLead.findFirst({ where: { organizationId, ...leadWhere } });
-    if (!lead) {
-      try {
-        lead = await this.prisma.contentLead.create({
+      const externalId = `comments:${sha256Hex(JSON.stringify(threadIds))}`;
+      // The Ideas UI consumes URL-only, versioned refs. Detailed thread ids are
+      // private audit/response data and must not be stored in that URL contract.
+      const sourceUrls = [...new Set(sourceRefs.flatMap(({ url }) => url ? [url] : []))];
+      const sourceRefsJson: LeadSourceRefsV1 = {
+        version: 1,
+        sources: sourceUrls.slice(0, SOURCE_REF_CAP).map(url => ({
+          url,
+          canonicalUrl: null,
+          primaryStatus: 'UNKNOWN',
+        })),
+        attributions: [],
+        truncated: sourceUrls.length > SOURCE_REF_CAP,
+      };
+      const leadWhere = { subscriptionId: subscription.id, externalId };
+      let lead = await tx.contentLead.findFirst({ where: { organizationId, ...leadWhere } });
+      if (!lead) {
+        const create = {
+          organizationId,
+          ...leadWhere,
+          title,
+          excerpt,
+          sourceUrl: sourceUrls[0] ?? '',
+          ...(sourceUrls.length ? { sourceRefsJson } : {}),
+          reasonRu: `Создано из ${threads.length} коммент. аудитории (${primary.platform}).`,
+          reasonEn: `Created from ${threads.length} audience comment(s) (${primary.platform}).`,
+          status: 'NEW',
+          publishedAt: primary.latestCommentAt,
+          observedAt: new Date(),
+        };
+        if (youtubeIds.length) {
+          lead = await tx.contentLead.upsert({
+            where: { organizationId_subscriptionId_externalId: { organizationId, ...leadWhere } },
+            create,
+            update: {},
+          });
+        } else try {
+          lead = await tx.contentLead.create({
+            data: create,
+          });
+        } catch (error) {
+          if (!isUniqueConflict(error)) throw error;
+          lead = await tx.contentLead.findFirst({ where: { organizationId, ...leadWhere } });
+          if (!lead) throw error;
+        }
+      }
+
+      const audit = {
+        organizationId,
+        integrationId: primary.integrationId,
+        threadId: primary.id,
+        action: 'CONVERTED_TO_IDEA',
+        actorType: 'USER' as const,
+        actorUserId,
+      };
+      if (youtubeIds.length) {
+        // Preserve source lineage even if YouTube is not the first selected thread.
+        // On an idempotent retry, keep original authored/generated flags.
+        const existing = await tx.audienceCommentAuditLog.findFirst({
+          where: { organizationId, action: audit.action, detailsJson: { path: ['leadId'], equals: lead.id } },
+          select: { id: true },
+        });
+        if (!existing) await tx.audienceCommentAuditLog.create({
           data: {
-            organizationId,
-            ...leadWhere,
-            title,
-            excerpt,
-            sourceUrl: sourceUrls[0] ?? '',
-            ...(sourceUrls.length ? { sourceRefsJson } : {}),
-            reasonRu: `Создано из ${threads.length} коммент. аудитории (${primary.platform}).`,
-            reasonEn: `Created from ${threads.length} audience comment(s) (${primary.platform}).`,
-            status: 'NEW',
-            publishedAt: primary.latestCommentAt,
-            observedAt: new Date(),
+            ...audit,
+            detailsJson: {
+              leadId: lead.id,
+              threadIds,
+              youtubeIntegrationIds: youtubeIds,
+              youtubeUrls: sourceRefs.filter(ref => ref.platform === 'youtube').flatMap(ref => ref.url ? [ref.url] : []),
+              generatedTitle: !params.title?.trim(),
+              generatedExcerpt: !params.note?.trim(),
+            },
           },
         });
-      } catch (error) {
-        if (!isUniqueConflict(error)) throw error;
-        lead = await this.prisma.contentLead.findFirst({ where: { organizationId, ...leadWhere } });
-        if (!lead) throw error;
-      }
-    }
+      } else await this.repo.writeAuditLog({
+        organizationId,
+        integrationId: primary.integrationId,
+        threadId: primary.id,
+        action: 'CONVERTED_TO_IDEA',
+        actorType: 'USER',
+        actorUserId,
+        detailsJson: { leadId: lead.id, threadIds },
+      });
 
-    await this.repo.writeAuditLog({
-      organizationId,
-      integrationId: primary.integrationId,
-      threadId: primary.id,
-      action: 'CONVERTED_TO_IDEA',
-      actorType: 'USER',
-      actorUserId,
-      detailsJson: { leadId: lead.id, threadIds },
-    });
-
-    return {
-      leadId: lead.id,
-      title: lead.title,
-      status: lead.status,
-      sourceRefs,
+      return {
+        leadId: lead.id,
+        title: lead.title,
+        status: lead.status,
+        sourceRefs,
+      };
     };
+    if (!youtubeIds.length) return persist(this.prisma, threads);
+
+    return this.prisma.$transaction(async tx => {
+      for (const id of youtubeIds) await assertYouTubeWriteFence(tx, organizationId, id);
+      const current = await tx.audienceCommentThread.findMany({
+        where: { organizationId, id: { in: threadIds } },
+        orderBy: [{ latestCommentAt: 'desc' }, { id: 'asc' }],
+      });
+      if (current.length !== threadIds.length) {
+        throw new ConflictException('Comment data has expired or been removed.');
+      }
+      return persist(tx, current);
+    });
   }
 }

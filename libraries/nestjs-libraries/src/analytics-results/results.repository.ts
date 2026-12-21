@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaRepository } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { withYouTubeWriteFence } from '../database/prisma/integrations/youtube-write-fence';
+import { expireYouTubeMetrics, purgeYouTubeMetrics } from './youtube-metrics-retention';
+import { PrismaRepository, type PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import type {
   RawPostMetricsReading,
   ResultsAgeBucket,
@@ -120,10 +122,38 @@ export function extractCampaignIdFromSettings(
 
 @Injectable()
 export class AnalyticsResultsRepository {
-  constructor(private readonly prisma: PrismaRepository<any>) {}
+  constructor(private readonly prisma: PrismaRepository<keyof PrismaService>) {}
 
   private get db(): Record<string, any> {
     return this.prisma.model as Record<string, any>;
+  }
+
+  private writeForChannel<T>(
+    organizationId: string,
+    integrationId: string,
+    platform: string,
+    write: (db: Record<string, any>) => Promise<T>
+  ): Promise<T> {
+    return platform === 'youtube'
+      ? withYouTubeWriteFence(this.prisma.model, organizationId, integrationId, write)
+      : write(this.db);
+  }
+
+  private async writeForTrackedPost<T>(
+    organizationId: string,
+    trackedPostId: string,
+    write: (db: Record<string, any>, platform: string) => Promise<T>
+  ): Promise<T> {
+    const row = await this.db.analyticsTrackedPost.findFirst({
+      where: { organizationId, id: trackedPostId },
+      select: { integrationId: true, platform: true },
+    });
+    if (!row) throw new Error('Tracked publication no longer exists');
+    return this.writeForChannel(organizationId, row.integrationId, row.platform, db => write(db, row.platform));
+  }
+
+  expireYouTubeMetrics(now: Date): Promise<void> {
+    return expireYouTubeMetrics(this.prisma.model, now);
   }
 
   async findTelegramMetricsByChatId(
@@ -247,6 +277,20 @@ export class AnalyticsResultsRepository {
     if (!this.db.analyticsTrackedPost) {
       return { hiddenPosts: 0, deletedSnapshots: 0 };
     }
+    const channel = await this.db.integration.findFirst({
+      where: { organizationId, id: integrationId },
+      select: { providerIdentifier: true },
+    });
+    if (mode === 'purge' && channel?.providerIdentifier === 'youtube') {
+      await this.prisma.model.$transaction(async tx => {
+        const claim = await tx.integration.updateMany({
+          where: { organizationId, id: integrationId, providerIdentifier: 'youtube', deletedAt: { not: null } },
+          data: { id: integrationId },
+        });
+        if (claim.count === 1) await purgeYouTubeMetrics(tx, organizationId, integrationId);
+      });
+      return { hiddenPosts: 0, deletedSnapshots: 0 };
+    }
     const externalPosts = await this.db.analyticsTrackedPost.findMany({
       where: {
         organizationId,
@@ -324,16 +368,19 @@ export class AnalyticsResultsRepository {
 
   async reactivateHiddenChannelPosts(
     organizationId: string,
-    integrationId: string
+    integrationId: string,
+    platform = ''
   ): Promise<void> {
     if (!this.db.analyticsTrackedPost) return;
-    await this.db.analyticsTrackedPost.updateMany({
-      where: {
-        organizationId,
-        integrationId,
-        visibilityState: 'HIDDEN_DISCONNECTED',
-      },
-      data: { visibilityState: 'ACTIVE' },
+    await this.writeForChannel(organizationId, integrationId, platform, async db => {
+      await db.analyticsTrackedPost.updateMany({
+        where: {
+          organizationId,
+          integrationId,
+          visibilityState: 'HIDDEN_DISCONNECTED',
+        },
+        data: { visibilityState: 'ACTIVE' },
+      });
     });
   }
 
@@ -431,97 +478,15 @@ export class AnalyticsResultsRepository {
       releaseGroupId?: string | null;
     }
   ): Promise<any> {
-    const existingByPost = await this.db.analyticsTrackedPost.findFirst({
-      where: {
-        organizationId,
-        postId: params.postId,
-      },
-    });
-
-    const existingByExternal = await this.db.analyticsTrackedPost.findUnique({
-      where: {
-        organizationId_integrationId_externalPostId: {
+    return this.writeForChannel(organizationId, params.integrationId, params.platform, async db => {
+      const existingByPost = await db.analyticsTrackedPost.findFirst({
+        where: {
           organizationId,
-          integrationId: params.integrationId,
-          externalPostId: params.externalPostId,
-        },
-      },
-    });
-
-    let saved: any;
-    if (
-      existingByPost &&
-      existingByExternal &&
-      existingByPost.id !== existingByExternal.id
-    ) {
-      // Merge the provisional `native:<id>` stub into the real `externalPostId` row
-      const mergedReleaseGroupId =
-        params.releaseGroupId ??
-        existingByPost.releaseGroupId ??
-        existingByExternal.releaseGroupId ??
-        null;
-      saved = await this.db.analyticsTrackedPost.update({
-        where: {
-          organizationId_id: {
-            organizationId,
-            id: existingByExternal.id,
-          },
-        },
-        data: {
           postId: params.postId,
-          format: params.format,
-          source: 'NATIVE',
-          title: params.title ?? existingByExternal.title,
-          excerpt: params.excerpt ?? existingByExternal.excerpt,
-          externalUrl: params.externalUrl ?? existingByExternal.externalUrl,
-          customTags: params.customTags?.length
-            ? params.customTags
-            : existingByPost.customTags,
-          ...(mergedReleaseGroupId ? { releaseGroupId: mergedReleaseGroupId } : {}),
-          visibilityState: 'ACTIVE',
         },
       });
-      if (this.db.analyticsTrackedLink) {
-        await this.db.analyticsTrackedLink.updateMany({
-          where: { organizationId, trackedPostId: existingByPost.id },
-          data: {
-            trackedPostId: saved.id,
-            ...(saved.releaseGroupId
-              ? { releaseGroupId: saved.releaseGroupId }
-              : {}),
-          },
-        });
-      }
-      await this.db.analyticsTrackedPost.delete({
-        where: {
-          organizationId_id: {
-            organizationId,
-            id: existingByPost.id,
-          },
-        },
-      });
-    } else if (existingByPost) {
-      saved = await this.db.analyticsTrackedPost.update({
-        where: {
-          organizationId_id: {
-            organizationId,
-            id: existingByPost.id,
-          },
-        },
-        data: {
-          externalPostId: params.externalPostId,
-          format: params.format,
-          source: 'NATIVE',
-          title: params.title ?? existingByPost.title,
-          excerpt: params.excerpt ?? existingByPost.excerpt,
-          externalUrl: params.externalUrl ?? existingByPost.externalUrl,
-          ...(params.customTags?.length ? { customTags: params.customTags } : {}),
-          ...(params.releaseGroupId ? { releaseGroupId: params.releaseGroupId } : {}),
-          visibilityState: 'ACTIVE',
-        },
-      });
-    } else {
-      saved = await this.db.analyticsTrackedPost.upsert({
+
+      const existingByExternal = await db.analyticsTrackedPost.findUnique({
         where: {
           organizationId_integrationId_externalPostId: {
             organizationId,
@@ -529,48 +494,132 @@ export class AnalyticsResultsRepository {
             externalPostId: params.externalPostId,
           },
         },
-        create: {
-          organizationId,
-          integrationId: params.integrationId,
-          postId: params.postId,
-          externalPostId: params.externalPostId,
-          platform: params.platform,
-          format: params.format,
-          source: 'NATIVE',
-          title: params.title,
-          excerpt: params.excerpt,
-          externalUrl: params.externalUrl,
-          publishedAt: params.publishedAt,
-          customTags: params.customTags ?? [],
-          releaseGroupId: params.releaseGroupId ?? null,
-          visibilityState: 'ACTIVE',
-        },
-        update: {
-          postId: params.postId,
-          format: params.format,
-          source: 'NATIVE',
-          title: params.title ?? undefined,
-          excerpt: params.excerpt ?? undefined,
-          externalUrl: params.externalUrl ?? undefined,
-          ...(params.customTags?.length ? { customTags: params.customTags } : {}),
-          ...(params.releaseGroupId ? { releaseGroupId: params.releaseGroupId } : {}),
-          visibilityState: 'ACTIVE',
-        },
       });
-    }
 
-    if (this.db.analyticsTrackedLink) {
-      await this.db.analyticsTrackedLink.updateMany({
-        where: { organizationId, postId: params.postId },
-        data: {
-          trackedPostId: saved.id,
-          integrationId: params.integrationId,
-          ...(saved.releaseGroupId ? { releaseGroupId: saved.releaseGroupId } : {}),
-        },
-      });
-    }
+      let saved: any;
+      if (
+        existingByPost &&
+        existingByExternal &&
+        existingByPost.id !== existingByExternal.id
+      ) {
+        // Merge the provisional `native:<id>` stub into the real `externalPostId` row
+        const mergedReleaseGroupId =
+          params.releaseGroupId ??
+          existingByPost.releaseGroupId ??
+          existingByExternal.releaseGroupId ??
+          null;
+        saved = await db.analyticsTrackedPost.update({
+          where: {
+            organizationId_id: {
+              organizationId,
+              id: existingByExternal.id,
+            },
+          },
+          data: {
+            postId: params.postId,
+            format: params.format,
+            source: 'NATIVE',
+            title: params.platform === 'youtube' ? params.title : (params.title ?? existingByExternal.title),
+            excerpt: params.platform === 'youtube' ? params.excerpt : (params.excerpt ?? existingByExternal.excerpt),
+            externalUrl: params.platform === 'youtube' ? params.externalUrl : (params.externalUrl ?? existingByExternal.externalUrl),
+            customTags: params.customTags?.length
+              ? params.customTags
+              : existingByPost.customTags,
+            ...(mergedReleaseGroupId ? { releaseGroupId: mergedReleaseGroupId } : {}),
+            visibilityState: 'ACTIVE',
+          },
+        });
+        if (db.analyticsTrackedLink) {
+          await db.analyticsTrackedLink.updateMany({
+            where: { organizationId, trackedPostId: existingByPost.id },
+            data: {
+              trackedPostId: saved.id,
+              ...(saved.releaseGroupId
+                ? { releaseGroupId: saved.releaseGroupId }
+                : {}),
+            },
+          });
+        }
+        await db.analyticsTrackedPost.delete({
+          where: {
+            organizationId_id: {
+              organizationId,
+              id: existingByPost.id,
+            },
+          },
+        });
+      } else if (existingByPost) {
+        saved = await db.analyticsTrackedPost.update({
+          where: {
+            organizationId_id: {
+              organizationId,
+              id: existingByPost.id,
+            },
+          },
+          data: {
+            externalPostId: params.externalPostId,
+            format: params.format,
+            source: 'NATIVE',
+            title: params.platform === 'youtube' ? params.title : (params.title ?? existingByPost.title),
+            excerpt: params.platform === 'youtube' ? params.excerpt : (params.excerpt ?? existingByPost.excerpt),
+            externalUrl: params.platform === 'youtube' ? params.externalUrl : (params.externalUrl ?? existingByPost.externalUrl),
+            ...(params.customTags?.length ? { customTags: params.customTags } : {}),
+            ...(params.releaseGroupId ? { releaseGroupId: params.releaseGroupId } : {}),
+            visibilityState: 'ACTIVE',
+          },
+        });
+      } else {
+        saved = await db.analyticsTrackedPost.upsert({
+          where: {
+            organizationId_integrationId_externalPostId: {
+              organizationId,
+              integrationId: params.integrationId,
+              externalPostId: params.externalPostId,
+            },
+          },
+          create: {
+            organizationId,
+            integrationId: params.integrationId,
+            postId: params.postId,
+            externalPostId: params.externalPostId,
+            platform: params.platform,
+            format: params.format,
+            source: 'NATIVE',
+            title: params.title,
+            excerpt: params.excerpt,
+            externalUrl: params.externalUrl,
+            publishedAt: params.publishedAt,
+            customTags: params.customTags ?? [],
+            releaseGroupId: params.releaseGroupId ?? null,
+            visibilityState: 'ACTIVE',
+          },
+          update: {
+            postId: params.postId,
+            format: params.format,
+            source: 'NATIVE',
+            title: params.platform === 'youtube' ? params.title : (params.title ?? undefined),
+            excerpt: params.platform === 'youtube' ? params.excerpt : (params.excerpt ?? undefined),
+            externalUrl: params.platform === 'youtube' ? params.externalUrl : (params.externalUrl ?? undefined),
+            ...(params.customTags?.length ? { customTags: params.customTags } : {}),
+            ...(params.releaseGroupId ? { releaseGroupId: params.releaseGroupId } : {}),
+            visibilityState: 'ACTIVE',
+          },
+        });
+      }
 
-    return saved;
+      if (db.analyticsTrackedLink) {
+        await db.analyticsTrackedLink.updateMany({
+          where: { organizationId, postId: params.postId },
+          data: {
+            trackedPostId: saved.id,
+            integrationId: params.integrationId,
+            ...(saved.releaseGroupId ? { releaseGroupId: saved.releaseGroupId } : {}),
+          },
+        });
+      }
+
+      return saved;
+    });
   }
 
   async upsertExternalImportedPost(
@@ -586,49 +635,51 @@ export class AnalyticsResultsRepository {
       publishedAt: Date;
     }
   ): Promise<{ created: boolean; row: any }> {
-    const existing = await this.db.analyticsTrackedPost.findUnique({
-      where: {
-        organizationId_integrationId_externalPostId: {
-          organizationId,
-          integrationId: params.integrationId,
-          externalPostId: params.externalPostId,
+    return this.writeForChannel(organizationId, params.integrationId, params.platform, async db => {
+      const existing = await db.analyticsTrackedPost.findUnique({
+        where: {
+          organizationId_integrationId_externalPostId: {
+            organizationId,
+            integrationId: params.integrationId,
+            externalPostId: params.externalPostId,
+          },
         },
-      },
-    });
-    if (!existing) {
-      const row = await this.db.analyticsTrackedPost.create({
+      });
+      if (!existing) {
+        const row = await db.analyticsTrackedPost.create({
+          data: {
+            organizationId,
+            integrationId: params.integrationId,
+            externalPostId: params.externalPostId,
+            platform: params.platform,
+            format: params.format,
+            source: 'EXTERNAL',
+            title: params.title,
+            excerpt: params.excerpt,
+            externalUrl: params.externalUrl,
+            publishedAt: params.publishedAt,
+            visibilityState: 'ACTIVE',
+          },
+        });
+        return { created: true, row };
+      }
+      const row = await db.analyticsTrackedPost.update({
+        where: {
+          organizationId_id: {
+            organizationId,
+            id: existing.id,
+          },
+        },
         data: {
-          organizationId,
-          integrationId: params.integrationId,
-          externalPostId: params.externalPostId,
-          platform: params.platform,
-          format: params.format,
-          source: 'EXTERNAL',
-          title: params.title,
-          excerpt: params.excerpt,
-          externalUrl: params.externalUrl,
-          publishedAt: params.publishedAt,
+          format: existing.source === 'EXTERNAL' ? params.format : existing.format,
+          title: params.platform === 'youtube' ? (existing.source === 'EXTERNAL' ? params.title : existing.title) : (existing.title ?? params.title),
+          excerpt: params.platform === 'youtube' ? (existing.source === 'EXTERNAL' ? params.excerpt : existing.excerpt) : (existing.excerpt ?? params.excerpt),
+          externalUrl: params.platform === 'youtube' ? (existing.source === 'EXTERNAL' ? params.externalUrl : existing.externalUrl) : (existing.externalUrl ?? params.externalUrl),
           visibilityState: 'ACTIVE',
         },
       });
-      return { created: true, row };
-    }
-    const row = await this.db.analyticsTrackedPost.update({
-      where: {
-        organizationId_id: {
-          organizationId,
-          id: existing.id,
-        },
-      },
-      data: {
-        format: existing.source === 'EXTERNAL' ? params.format : existing.format,
-        title: existing.title ?? params.title,
-        excerpt: existing.excerpt ?? params.excerpt,
-        externalUrl: existing.externalUrl ?? params.externalUrl,
-        visibilityState: 'ACTIVE',
-      },
+      return { created: false, row };
     });
-    return { created: false, row };
   }
 
   async listActiveTrackedPostsForChannelSync(
@@ -679,54 +730,56 @@ export class AnalyticsResultsRepository {
     reading: RawPostMetricsReading,
     observedAt: Date
   ): Promise<void> {
-    const nonNullPatch: Record<string, unknown> = { observedAt };
-    const fields: Array<keyof RawPostMetricsReading> = [
-      'views',
-      'reach',
-      'likes',
-      'comments',
-      'shares',
-      'saves',
-      'reactions',
-      'clicks',
-      'watchTimeSeconds',
-      'avgViewDurationSeconds',
-      'avgViewPercentage',
-      'subscribersGained',
-    ];
-    for (const key of fields) {
-      if (reading[key] !== null && reading[key] !== undefined) {
-        nonNullPatch[key] = reading[key];
+    return this.writeForTrackedPost(organizationId, trackedPostId, async (db, platform) => {
+      const nonNullPatch: Record<string, unknown> = { observedAt };
+      const fields: Array<keyof RawPostMetricsReading> = [
+        'views',
+        'reach',
+        'likes',
+        'comments',
+        'shares',
+        'saves',
+        'reactions',
+        'clicks',
+        'watchTimeSeconds',
+        'avgViewDurationSeconds',
+        'avgViewPercentage',
+        'subscribersGained',
+      ];
+      for (const key of fields) {
+        if (platform === 'youtube' || (reading[key] !== null && reading[key] !== undefined)) {
+          nonNullPatch[key] = reading[key] ?? null;
+        }
       }
-    }
 
-    await this.db.analyticsPostMetricSnapshot.upsert({
-      where: {
-        organizationId_trackedPostId_ageBucket: {
+      await db.analyticsPostMetricSnapshot.upsert({
+        where: {
+          organizationId_trackedPostId_ageBucket: {
+            organizationId,
+            trackedPostId,
+            ageBucket,
+          },
+        },
+        create: {
           organizationId,
           trackedPostId,
           ageBucket,
+          views: reading.views,
+          reach: reading.reach,
+          likes: reading.likes,
+          comments: reading.comments,
+          shares: reading.shares,
+          saves: reading.saves,
+          reactions: reading.reactions,
+          clicks: reading.clicks,
+          watchTimeSeconds: reading.watchTimeSeconds,
+          avgViewDurationSeconds: reading.avgViewDurationSeconds,
+          avgViewPercentage: reading.avgViewPercentage,
+          subscribersGained: reading.subscribersGained,
+          observedAt,
         },
-      },
-      create: {
-        organizationId,
-        trackedPostId,
-        ageBucket,
-        views: reading.views,
-        reach: reading.reach,
-        likes: reading.likes,
-        comments: reading.comments,
-        shares: reading.shares,
-        saves: reading.saves,
-        reactions: reading.reactions,
-        clicks: reading.clicks,
-        watchTimeSeconds: reading.watchTimeSeconds,
-        avgViewDurationSeconds: reading.avgViewDurationSeconds,
-        avgViewPercentage: reading.avgViewPercentage,
-        subscribersGained: reading.subscribersGained,
-        observedAt,
-      },
-      update: ageBucket === 'latest' ? nonNullPatch : {},
+        update: ageBucket === 'latest' ? nonNullPatch : {},
+      });
     });
   }
 
@@ -735,14 +788,16 @@ export class AnalyticsResultsRepository {
     trackedPostId: string,
     lastSyncedAt: Date
   ): Promise<void> {
-    await this.db.analyticsTrackedPost.update({
-      where: {
-        organizationId_id: {
-          organizationId,
-          id: trackedPostId,
+    return this.writeForTrackedPost(organizationId, trackedPostId, async db => {
+      await db.analyticsTrackedPost.update({
+        where: {
+          organizationId_id: {
+            organizationId,
+            id: trackedPostId,
+          },
         },
-      },
-      data: { lastSyncedAt },
+        data: { lastSyncedAt },
+      });
     });
   }
 
@@ -1255,24 +1310,40 @@ export class AnalyticsResultsRepository {
     brief: Record<string, unknown>;
     language: 'ru' | 'en';
     tags?: Record<string, unknown>;
+    trackedPostId?: string | null;
   }): Promise<{ id: string; totalPieces: number }> {
-    const created = await this.db.contentPiece.create({
-      data: {
-        organizationId: params.organizationId,
-        kind: 'CORE',
-        title: params.title,
-        body: params.body,
-        brief: params.brief,
-        language: params.language,
-        tags: params.tags,
-        createdByUserId: params.userId,
-      },
-      select: { id: true },
-    });
-    const totalPieces = await this.db.contentPiece.count({
-      where: { organizationId: params.organizationId },
-    });
-    return { id: created.id, totalPieces };
+    const create = async (db: Record<string, any>) => {
+      const created = await db.contentPiece.create({
+        data: {
+          organizationId: params.organizationId,
+          kind: 'CORE',
+          title: params.title,
+          body: params.body,
+          brief: params.brief,
+          language: params.language,
+          tags: params.tags,
+          createdByUserId: params.userId,
+        },
+        select: { id: true },
+      });
+      const totalPieces = await db.contentPiece.count({
+        where: { organizationId: params.organizationId },
+      });
+      return { id: created.id, totalPieces };
+    };
+    if (params.trackedPostId) {
+      return this.writeForTrackedPost(params.organizationId, params.trackedPostId, async (db, platform) => {
+        if (platform === 'youtube') {
+          const source = await db.analyticsTrackedPost.findFirst({
+            where: { organizationId: params.organizationId, id: params.trackedPostId, visibilityState: 'ACTIVE' },
+            select: { id: true },
+          });
+          if (!source) throw new Error('Publication source is no longer available');
+        }
+        return create(db);
+      });
+    }
+    return create(this.db);
   }
 
   async stampRepublishedResult(

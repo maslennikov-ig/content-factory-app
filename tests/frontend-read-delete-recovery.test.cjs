@@ -39,7 +39,7 @@ const stub = new Proxy(
   {},
   { get: (_, name) => (name === '__esModule' ? false : Empty) }
 );
-let role, request, toast, confirm, context, dragOptions;
+let role, request, toast, confirm, context, dragOptions, channelModal;
 function useLocalSWR(key, load) {
   const [state, setState] = React.useState({ isLoading: !!key });
   const latest = React.useRef(load);
@@ -222,7 +222,7 @@ const loadMediaBox = () =>
     process.env.CF_TEST_BASELINE
   );
 
-const loadChannelMenu = () =>
+const loadChannelMenu = (identifier = 'telegram') =>
   loadWithMocks(
     MENU,
     {
@@ -250,14 +250,14 @@ const loadChannelMenu = () =>
         useToaster: () => ({ show: toast }),
       },
       '@contentfactory/frontend/components/layout/new-modal': {
-        useModals: () => ({ openModal: () => {} }),
+        useModals: () => ({ openModal: channelModal }),
       },
       '@contentfactory/frontend/components/layout/user.context': {
         useUser: () => ({ role }),
       },
       '@contentfactory/frontend/components/launches/calendar.context': {
         useCalendar: () => ({
-          integrations: [INTEGRATION],
+          integrations: [{ ...INTEGRATION, identifier }],
           reloadCalendarView: () => {},
         }),
       },
@@ -278,6 +278,7 @@ beforeEach(() => {
   role = 'ADMIN';
   toast = jest.fn();
   confirm = jest.fn(async () => true);
+  channelModal = jest.fn();
   request = jest.fn();
   context = {
     display: 'week',
@@ -494,6 +495,7 @@ test.each([403, 500, 'network', 406, 200])(
       })
     );
     await act(async () => await actions.remove());
+    expect(confirm).toHaveBeenCalledWith(words.are_you_sure_delete_channel, words.delete_channel_title);
     expect(global.chrome.runtime.sendMessage).toHaveBeenCalledTimes(
       kind === 200 ? 1 : 0
     );
@@ -504,6 +506,72 @@ test.each([403, 500, 'network', 406, 200])(
       );
   }
 );
+
+const mountYoutubeRemoval = () => {
+  let actions;
+  const change = jest.fn();
+  const { Menu } = loadChannelMenu('youtube');
+  render(h(Menu, {
+    id: INTEGRATION.id,
+    onChange: change,
+    canEnable: false,
+    canDisable: true,
+    canChangeProfilePicture: false,
+    canChangeNickName: false,
+    refreshChannel: () => () => {},
+    renderActions: (_, own) => {
+      actions = own;
+      return null;
+    },
+  }));
+  return { actions, change };
+};
+
+test('YouTube removal discloses revocation and data deletion before sending the request', async () => {
+  confirm.mockResolvedValue(false);
+  const { actions } = mountYoutubeRemoval();
+  await act(async () => await actions.remove());
+  expect(confirm).toHaveBeenCalledWith(words.confirm_youtube_channel_removal, words.delete_channel_title);
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('completed YouTube removal updates the screen and reports success', async () => {
+  request.mockResolvedValue(new Response('{}'));
+  const { actions, change } = mountYoutubeRemoval();
+  await act(async () => await actions.remove());
+  expect(request).toHaveBeenCalledWith('/integrations', {
+    method: 'DELETE',
+    body: JSON.stringify({ id: INTEGRATION.id }),
+  });
+  expect(change).toHaveBeenCalledWith(true);
+  expect(toast).toHaveBeenCalledWith(words.channel_deleted, 'success');
+  expect(channelModal).not.toHaveBeenCalled();
+});
+
+test('a shared Google grant leaves the channel untouched and offers the Google permissions link', async () => {
+  request.mockResolvedValue(new Response(JSON.stringify({ code: 'YOUTUBE_SHARED_GRANT' }), { status: 409 }));
+  const { actions, change } = mountYoutubeRemoval();
+  await act(async () => await actions.remove());
+  expect(change).not.toHaveBeenCalled();
+  expect(global.chrome.runtime.sendMessage).not.toHaveBeenCalled();
+  expect(toast.mock.calls.some(([, tone]) => tone === 'success')).toBe(false);
+  expect(channelModal).toHaveBeenCalledTimes(1);
+  render(channelModal.mock.calls[0][0].children);
+  expect(screen.getByText(words.youtube_channel_removal_shared_grant)).toBeTruthy();
+  expect(screen.getByRole('link', { name: words.open_google_permissions }).getAttribute('href')).toBe('https://security.google.com/settings/security/permissions');
+});
+
+test('pending YouTube cleanup refreshes status and does not report deletion', async () => {
+  request.mockResolvedValue(new Response('{}', { status: 503 }));
+  const { actions, change } = mountYoutubeRemoval();
+  await act(async () => await actions.remove());
+  expect(change).toHaveBeenCalledWith(false);
+  expect(global.chrome.runtime.sendMessage).not.toHaveBeenCalled();
+  expect(toast.mock.calls.some(([, tone]) => tone === 'success')).toBe(false);
+  expect(channelModal).toHaveBeenCalledTimes(1);
+  render(channelModal.mock.calls[0][0].children);
+  expect(screen.getByText(words.youtube_channel_removal_pending)).toBeTruthy();
+});
 function providerFixture(display) {
   const module = loadWithMocks(
     'apps/frontend/src/components/launches/calendar.context.tsx',

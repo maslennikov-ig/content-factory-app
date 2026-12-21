@@ -1225,8 +1225,8 @@ export class ResultsDashboardService {
     } else {
       const derivedTitle =
         input.title?.trim() ||
-        posts.find((p: any) => p.title)?.title ||
-        posts.find((p: any) => p.excerpt)?.excerpt?.slice(0, 100) ||
+        posts.find((p: any) => p.title && !(p.platform === 'youtube' && p.source === 'EXTERNAL'))?.title ||
+        posts.find((p: any) => p.excerpt && !(p.platform === 'youtube' && p.source === 'EXTERNAL'))?.excerpt?.slice(0, 100) ||
         'Cross-platform release';
       targetRelease = await this.repo.createManualReleaseGroup(
         organizationId,
@@ -1349,9 +1349,9 @@ export class ResultsDashboardService {
       if (!targetRelease) {
         const derivedTitle =
           customTitle ||
-          post.title ||
-          post.excerpt?.slice(0, 100) ||
-          releaseKey;
+          (post.platform === 'youtube' && post.source === 'EXTERNAL'
+            ? releaseKey
+            : post.title || post.excerpt?.slice(0, 100) || releaseKey);
         targetRelease = await this.repo.upsertReleaseGroupByKey(organizationId, {
           releaseKey,
           title: derivedTitle,
@@ -1428,6 +1428,8 @@ export class ResultsDashboardService {
     let sourceTags: string[] = [];
     let trackedPostToStamp: string | null = null;
     let releaseToStamp: string | null = null;
+    let youtubeCopy = false;
+    let youtubeCopiedTitle: string | null = null;
 
     if (input.trackedPostId) {
       const tp = await this.repo.findTrackedPostById(
@@ -1464,6 +1466,8 @@ export class ResultsDashboardService {
         sourceBody.split(/\r?\n/)[0]?.slice(0, 96) ||
         'Republished piece';
       sourceTags = Array.isArray(tp.customTags) ? tp.customTags : [];
+      youtubeCopy = tp.platform === 'youtube' && tp.source === 'EXTERNAL';
+      if (youtubeCopy) youtubeCopiedTitle = sourceTitle;
     } else if (input.releaseGroupId) {
       const rg = await this.repo.findReleaseGroupById(
         organizationId,
@@ -1497,6 +1501,8 @@ export class ResultsDashboardService {
           primaryAdaptation.excerpt ||
           primaryAdaptation.title ||
           rg.title;
+        youtubeCopy = primaryAdaptation.platform === 'youtube' && primaryAdaptation.source === 'EXTERNAL';
+        if (youtubeCopy && (sourceTitle === primaryAdaptation.title || sourceTitle === primaryAdaptation.excerpt?.slice(0, 100))) youtubeCopiedTitle = sourceTitle;
         sourceTags = Array.isArray(primaryAdaptation.customTags)
           ? primaryAdaptation.customTags
           : [];
@@ -1524,6 +1530,7 @@ export class ResultsDashboardService {
         trackedPostId: trackedPostToStamp,
         releaseGroupId: releaseToStamp,
         republishedAt: now.toISOString(),
+        ...(youtubeCopy ? { youtubeCopiedTitle, youtubeCopiedBody: sourceBody } : {}),
       },
     };
 
@@ -1531,6 +1538,7 @@ export class ResultsDashboardService {
       await this.repo.createRepublishedContentPiece({
         organizationId,
         userId,
+        trackedPostId: trackedPostToStamp,
         title: sourceTitle,
         body: sourceBody,
         brief: briefPayload,

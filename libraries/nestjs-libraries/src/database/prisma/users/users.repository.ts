@@ -858,6 +858,24 @@ export class UsersRepository {
           );
         }
 
+        // Never cascade the only grant before the provider has received the
+        // removal request. Other members' channels in a shared workspace stay.
+        const sole = { in: soleOrganizationIds };
+        if (await tx.youTubeAuthorization.count({ where: { authorizedBy: user.id } }) > 0 || (soleOrganizationIds.length && (
+          await tx.integration.findFirst({
+            where: { organizationId: sole, providerIdentifier: 'youtube', deletedAt: null },
+            select: { id: true },
+          }) || await tx.youTubeRemoval.findFirst({
+            where: { organizationId: sole, state: { in: ['REVOKE', 'PURGE', 'CACHE'] } },
+            select: { integrationId: true },
+          })
+        ))) {
+          throw new HttpException({
+            code: 'account_delete_youtube_connected',
+            message: 'Remove the YouTube connection and wait for cleanup before deleting this account.',
+          }, 409);
+        }
+
         // Keep minimal wallet/job audit, but no deleted owner retains a usable token.
         await tx.videoSubscriptionOAuthAttempt.updateMany({where: {actorId: user.id}, data: {encryptedVerifier: '', consumedAt: new Date()}});
         await tx.videoSubscriptionConnection.updateMany({where: {ownerId: user.id}, data: {state: 'owner_deleted', encryptedTokens: null, generation: {increment: 1}, tokenVersion: {increment: 1}, refreshOwner: null, refreshUntil: null}});

@@ -158,6 +158,7 @@ function deletionRepository({
   marketplaceOrgs = [],
   counts = {},
   avatarHolders = [],
+  youtubeAuthorization = false,
 }) {
   const mutations = [];
   const countFor = (model, organizationId) =>
@@ -173,7 +174,9 @@ function deletionRepository({
     videoSubscriptionConnection: {updateMany: async () => ({count: 0}), findMany: async () => []},
     videoSubscriptionGrant: {updateMany: async () => ({count: 0})},
     post: counter('post'),
-    integration: counter('integration'),
+    integration: { ...counter('integration'), findFirst: async () => null },
+    youTubeAuthorization: { count: async () => youtubeAuthorization ? 1 : 0 },
+    youTubeRemoval: { findFirst: async () => null },
     contentPiece: counter('contentPiece'),
     user: {
       findUnique: async () => user,
@@ -839,4 +842,12 @@ test('a sole workspace goes, and a former member keeps the avatar picked there',
     ['user.update', { id: 'former-member' }, { pictureId: 'media-copy' }],
     ['organization.delete', { id: 'own-org' }],
   ]);
+});
+
+test('an active YouTube grant blocks account deletion before the workspace can cascade',async()=>{
+  const {repository,mutations}=deletionRepository({
+    user:member,members:[{userId:'member-1',organizationId:'own-org'}],emptyOrgs:['own-org'], youtubeAuthorization:true,
+  });
+  await expect(repository.deleteAccount('member-1',true)).rejects.toMatchObject({status:409,code:'account_delete_youtube_connected'});
+  expect(mutations).toEqual([]);
 });

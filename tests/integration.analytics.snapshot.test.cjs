@@ -21,42 +21,7 @@ new Function('exports', 'require', 'module', compiled)(
 );
 const { mergeAnalyticsSnapshots, utcAnalyticsDay } = loaded.exports;
 
-function loadTypeScriptModule(relativePath, mocks = {}) {
-  const moduleFilename = path.resolve(__dirname, '..', relativePath);
-  const moduleCompiled = ts.transpileModule(
-    fs.readFileSync(moduleFilename, 'utf8'),
-    {
-      fileName: moduleFilename,
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2021,
-        esModuleInterop: true,
-        experimentalDecorators: true,
-        emitDecoratorMetadata: true,
-      },
-    }
-  ).outputText;
-  const moduleLoaded = { exports: {} };
-  const localRequire = (request) =>
-    Object.prototype.hasOwnProperty.call(mocks, request)
-      ? mocks[request]
-      : require(request);
-  new Function(
-    'exports',
-    'require',
-    'module',
-    '__filename',
-    '__dirname',
-    moduleCompiled
-  )(
-    moduleLoaded.exports,
-    localRequire,
-    moduleLoaded,
-    moduleFilename,
-    path.dirname(moduleFilename)
-  );
-  return moduleLoaded.exports;
-}
+const { loadTypeScriptModule } = require('./helpers/load-ts-module.cjs');
 
 const { AnalyticsSnapshotService } = loadTypeScriptModule(
   'libraries/nestjs-libraries/src/integrations/analytics.snapshot.service.ts',

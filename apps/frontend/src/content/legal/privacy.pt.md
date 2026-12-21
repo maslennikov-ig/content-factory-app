@@ -258,14 +258,14 @@ de identidade. Depois apagaremos a conta e o seu conteúdo.
 
 O que você pode fazer sozinho, sem nos pedir:
 
-- desconectar um canal de rede social. A publicação nele para na hora e o canal
+- desconectar um canal de rede social, exceto o YouTube. A publicação nele para na hora e o canal
   some da interface. O registro é marcado como apagado, mas continua no banco de
   dados até que os dados da conta sejam removidos;
 - apagar publicações, arquivos, assinaturas, conjuntos e webhooks;
 - apagar quaisquer chaves de provedor de IA que você tenha inserido;
 - cancelar a inscrição no boletim pelo link do próprio e-mail.
 
-Para parar de coletar novos comentários do YouTube, desative a coleta do canal nas configurações da caixa de entrada de comentários (Comentários → Caixa de entrada → Configurações e plataformas → Canais → Receber comentários). O histórico é mantido, e ainda é possível publicar vídeos. Você pode revogar o acesso à sua conta do Google nas [configurações de aplicativos conectados do Google](https://security.google.com/settings/security/permissions). Os tokens do canal e os dados da API podem permanecer armazenados após a desconexão ou revogação. Você pode solicitar a exclusão dos dados do Google e do YouTube armazenados, inclusive sem excluir a conta do Content Factory, pelos contatos de suporte da seção 1. Excluir dados no Content Factory não exclui vídeos, comentários nem outros dados no YouTube. Para isso, use o próprio YouTube.
+Para parar de coletar novos comentários do YouTube, desative a coleta do canal nas configurações da caixa de entrada de comentários (Comentários → Caixa de entrada → Configurações e plataformas → Canais → Receber comentários). O histórico é mantido, e ainda é possível publicar vídeos. Para excluir um canal do YouTube, selecione «Excluir» no menu do canal. Solicitamos a revogação imediata do acesso pelo Google e excluímos os tokens do canal e os dados da API do YouTube armazenados, incluindo comentários copiados e dados analíticos. Se o acesso pelo Google for compartilhado com outras conexões ou não puder ser identificado com segurança, a exclusão será recusada. Você pode revogar o acesso de todas as conexões que usam essa conta do Google nas [configurações de aplicativos conectados do Google](https://security.google.com/settings/security/permissions). Verificamos periodicamente se o acesso foi revogado pelo Google e, ao detectar a revogação, excluímos os tokens e os dados da API do YouTube armazenados. Em caso de falha temporária, a exclusão dos dados pode demorar mais. Você pode solicitar a exclusão dos dados do Google e do YouTube armazenados, inclusive sem excluir a conta do Content Factory, pelos contatos de suporte da seção 1. Excluir dados no Content Factory não exclui vídeos, comentários nem outros dados no YouTube. Para isso, use o próprio YouTube.
 
 ## 9. Idade
 

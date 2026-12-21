@@ -263,7 +263,7 @@ d'identità. Cancelleremo quindi l'account e il suo contenuto.
 
 Cosa può fare da sé, senza chiedercelo:
 
-- scollegare un canale di un social network. La pubblicazione su quel canale si
+- scollegare un canale di un social network diverso da YouTube. La pubblicazione su quel canale si
   ferma subito e il canale sparisce dall'interfaccia. Il record viene
   contrassegnato come cancellato ma resta nel database finché i dati
   dell'account non vengono rimossi;
@@ -271,7 +271,7 @@ Cosa può fare da sé, senza chiedercelo:
 - cancellare le chiavi dei fornitori di IA che ha inserito;
 - disiscriversi dalla newsletter con il link contenuto nell'e-mail stessa.
 
-Per interrompere la raccolta dei nuovi commenti di YouTube, disattivi la raccolta per il canale nelle impostazioni della posta in arrivo dei commenti (Commenti → Posta in arrivo → Impostazioni e piattaforme → Canali → Ricevi commenti). La cronologia rimane e la pubblicazione di video resta disponibile. Può revocare l'accesso al Suo account Google nelle [impostazioni delle app collegate di Google](https://security.google.com/settings/security/permissions). I token del canale e i dati API possono rimanere memorizzati dopo lo scollegamento o la revoca. Può richiedere la cancellazione dei dati Google e YouTube conservati, anche senza cancellare l'account Content Factory, tramite i contatti di assistenza della sezione 1. La cancellazione dei dati in Content Factory non cancella video, commenti o altri dati su YouTube. Per farlo, utilizzi YouTube.
+Per interrompere la raccolta dei nuovi commenti di YouTube, disattivi la raccolta per il canale nelle impostazioni della posta in arrivo dei commenti (Commenti → Posta in arrivo → Impostazioni e piattaforme → Canali → Ricevi commenti). La cronologia rimane e la pubblicazione di video resta disponibile. Per rimuovere un canale YouTube, selezioni «Elimina» nel menu del canale. Richiediamo la revoca immediata dell’accesso tramite Google ed eliminiamo i token del canale e i dati delle API di YouTube memorizzati, inclusi i commenti copiati e i dati analitici. Se l’accesso tramite Google è condiviso con altre connessioni o non può essere identificato in modo sicuro, la rimozione viene rifiutata. Può revocare l’accesso a tutte le connessioni che utilizzano tale account Google nelle [impostazioni delle app collegate di Google](https://security.google.com/settings/security/permissions). Verifichiamo periodicamente se l’accesso è stato revocato tramite Google e, quando rileviamo la revoca, cancelliamo i token e i dati delle API di YouTube memorizzati. In caso di problemi temporanei, l’eliminazione dei dati può richiedere più tempo. Può richiedere la cancellazione dei dati Google e YouTube conservati, anche senza cancellare l'account Content Factory, tramite i contatti di assistenza della sezione 1. La cancellazione dei dati in Content Factory non cancella video, commenti o altri dati su YouTube. Per farlo, utilizzi YouTube.
 
 ## 9. Età
 

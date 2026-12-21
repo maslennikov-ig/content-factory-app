@@ -69,6 +69,13 @@ export class AudienceCommentsLearningService {
       editShare !== null &&
       editShare >= 0.1
     ) {
+      const channel = await this.prisma.integration.findFirst({
+        where: { id: params.integrationId, organizationId: params.organizationId },
+        select: { providerIdentifier: true },
+      });
+      // Keep YouTube feedback channel-scoped. The brand-voice learning store
+      // has no provider lineage and can outlive the authorization.
+      if (channel?.providerIdentifier === 'youtube') return event;
       const pairHash = sha256Hex(`${params.organizationId}:${params.draftId}:${finalText}`);
       const defaultAvatar = await this.prisma.projectBrandProfile.findFirst({
         where: { organizationId: params.organizationId, isDefault: true },

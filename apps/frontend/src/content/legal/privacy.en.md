@@ -247,14 +247,14 @@ We will then delete the account and its contents.
 
 What you can do yourself, without asking us:
 
-- disconnect a social network channel. Publishing to it stops at once and the
+- disconnect a social network channel other than YouTube. Publishing to it stops at once and the
   channel disappears from the interface. The record is marked as deleted but
   stays in the database until the account data is removed;
 - delete posts, files, signatures, sets and webhooks;
 - delete any AI provider keys you entered;
 - unsubscribe from the newsletter using the link in the email itself.
 
-To stop collecting new YouTube comments, turn off comment collection for the channel in the Comments inbox settings (Comments → Inbox → Settings and platforms → Channels → Receive comments). Existing history is retained and video publishing remains available. To revoke access to your Google account, use [Google's connected-app settings](https://security.google.com/settings/security/permissions). Channel credentials and API data can remain in our storage after disconnecting or revoking access. You can request deletion of stored Google and YouTube data, including without deleting your Content Factory account, through the support contacts in section 1. Deleting data stored by Content Factory does not delete videos, comments or other data on YouTube. Use YouTube itself to delete those.
+To stop collecting new YouTube comments, turn off comment collection for the channel in the Comments inbox settings (Comments → Inbox → Settings and platforms → Channels → Receive comments). Existing history is retained and video publishing remains available. To remove a YouTube channel, select Delete in its channel menu. We request immediate revocation of Google access and delete the channel’s stored credentials and YouTube API data, including copied comments and analytics. If Google access is shared with other connections or cannot be safely identified, removal is refused. You can revoke access for all connections using that Google account in [Google's connected-app settings](https://security.google.com/settings/security/permissions). We periodically check whether access has been revoked through Google and clean up stored credentials and YouTube API data when revocation is detected. Cleanup can take longer if a temporary failure occurs. You can request deletion of stored Google and YouTube data, including without deleting your Content Factory account, through the support contacts in section 1. Deleting data stored by Content Factory does not delete videos, comments or other data on YouTube. Use YouTube itself to delete those.
 
 ## 9. Age
 

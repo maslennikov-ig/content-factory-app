@@ -260,7 +260,7 @@ adicional de identidad. Después borraremos la cuenta y su contenido.
 
 Lo que puede hacer usted mismo, sin pedírnoslo:
 
-- desconectar un canal de red social. La publicación en él se detiene de
+- desconectar un canal de red social distinto de YouTube. La publicación en él se detiene de
   inmediato y el canal desaparece de la interfaz. El registro queda marcado como
   borrado, pero permanece en la base de datos hasta que se eliminan los datos de
   la cuenta;
@@ -268,7 +268,7 @@ Lo que puede hacer usted mismo, sin pedírnoslo:
 - borrar cualquier clave de proveedor de IA que haya introducido;
 - darse de baja del boletín con el enlace del propio correo.
 
-Para dejar de recopilar nuevos comentarios de YouTube, desactive la recopilación del canal en los ajustes de la bandeja de entrada de comentarios (Comentarios → Bandeja de entrada → Ajustes y plataformas → Canales → Recibir comentarios). Se conserva el historial y sigue siendo posible publicar vídeos. Puede revocar el acceso a su cuenta de Google en los [ajustes de aplicaciones conectadas de Google](https://security.google.com/settings/security/permissions). Los tokens del canal y los datos de la API pueden permanecer almacenados tras la desconexión o revocación. Puede solicitar la eliminación de los datos de Google y YouTube conservados, incluso sin borrar su cuenta de Content Factory, a través de los contactos de asistencia del apartado 1. La eliminación de datos en Content Factory no borra los vídeos, comentarios u otros datos de YouTube. Para ello, utilice el propio YouTube.
+Para dejar de recopilar nuevos comentarios de YouTube, desactive la recopilación del canal en los ajustes de la bandeja de entrada de comentarios (Comentarios → Bandeja de entrada → Ajustes y plataformas → Canales → Recibir comentarios). Se conserva el historial y sigue siendo posible publicar vídeos. Para eliminar un canal de YouTube, seleccione «Eliminar» en el menú del canal. Solicitamos la revocación inmediata del acceso a través de Google y eliminamos los tokens del canal y los datos de la API de YouTube almacenados, incluidos los comentarios copiados y las estadísticas. Si el acceso a través de Google está compartido con otras conexiones o no se puede identificar de forma segura, se rechaza la eliminación. Puede revocar el acceso de todas las conexiones que usan esa cuenta de Google en los [ajustes de aplicaciones conectadas de Google](https://security.google.com/settings/security/permissions). Comprobamos periódicamente si se ha revocado el acceso a través de Google y eliminamos los tokens y los datos de la API de YouTube almacenados al detectar la revocación. En caso de un fallo temporal, la eliminación de los datos puede tardar más. Puede solicitar la eliminación de los datos de Google y YouTube conservados, incluso sin borrar su cuenta de Content Factory, a través de los contactos de asistencia del apartado 1. La eliminación de datos en Content Factory no borra los vídeos, comentarios u otros datos de YouTube. Para ello, utilice el propio YouTube.
 
 ## 9. Edad
 

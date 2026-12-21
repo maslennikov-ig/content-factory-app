@@ -37,6 +37,10 @@ export class RefreshIntegrationService {
       return false as const;
     }
 
+    if (integration.providerIdentifier === 'youtube') {
+      return (await this._integrationService.saveYouTubeRefresh(integration, refresh)) ? refresh : false;
+    }
+
     let picture = integration.picture!;
     if (
       refresh.picture &&

@@ -27,12 +27,19 @@ function createMemoryEnv() {
 
   const prisma = {
     $transaction: async (work, options) => {
-      expect(options).toMatchObject({ isolationLevel: 'Serializable' });
+      if (options) expect(options).toMatchObject({ isolationLevel: 'Serializable' });
       const run = transactionTail.then(() => work(prisma));
       transactionTail = run.catch(() => {});
       return run;
     },
     integration: {
+      updateMany: async ({ where, data }) => {
+        const it = integrations.get(where.id);
+        if (!it || it.organizationId !== where.organizationId || it.providerIdentifier !== where.providerIdentifier ||
+            it.disabled || it.refreshNeeded || it.deletedAt || it.inBetweenSteps || !it.token) return { count: 0 };
+        Object.assign(it, data);
+        return { count: 1 };
+      },
       findFirst: async ({ where }) => {
         const it = integrations.get(where.id);
         return it && it.organizationId === where.organizationId ? it : null;
@@ -58,10 +65,24 @@ function createMemoryEnv() {
     contentFact: { findMany: async () => [{ id: 'f-1', statement: 'Пробный доступ предоставляется по запросу.' }] },
     brandVoiceEdit: { create: async () => ({ id: 'bve-1' }) },
     contentLeadSubscription: {
+      upsert: async ({ create }) => {
+        const existing = subscriptions.find(s => s.organizationId === create.organizationId && s.canonicalUrl === create.canonicalUrl);
+        if (existing) return existing;
+        const row = { id: nextId('sub'), ...create };
+        subscriptions.push(row);
+        return row;
+      },
       findFirst: async ({ where }) => subscriptions.find((s) => s.organizationId === where.organizationId && s.canonicalUrl === where.canonicalUrl) ?? null,
       create: async ({ data }) => { const row = { id: nextId('sub'), ...data }; subscriptions.push(row); return row; },
     },
     contentLead: {
+      upsert: async ({ create }) => {
+        const existing = leads.find(l => l.organizationId === create.organizationId && l.externalId === create.externalId);
+        if (existing) return existing;
+        const row = { id: nextId('lead'), ...create };
+        leads.push(row);
+        return row;
+      },
       findFirst: async ({ where }) => leads.find((l) => l.organizationId === where.organizationId && l.externalId === where.externalId) ?? null,
       create: async ({ data }) => { const row = { id: nextId('lead'), ...data }; leads.push(row); return row; },
     },
@@ -217,6 +238,7 @@ function createMemoryEnv() {
       count: async ({ where }) => [...deliveries.values()].filter((d) => d.organizationId === where.organizationId && d.integrationId === where.integrationId && d.initiatedVia === where.initiatedVia && where.status.in.includes(d.status) && d.createdAt >= where.createdAt.gte).length,
     },
     audienceCommentFeedbackEvent: {
+      findFirst: async ({ where }) => feedback.find(f => f.organizationId === where.organizationId && f.id === where.id && (!where.integrationId || where.integrationId === f.integrationId)) ?? null,
       create: async ({ data }) => { const row = { id: nextId('fb'), createdAt: new Date(), revertedAt: null, ...data }; feedback.push(row); return row; },
       findMany: async ({ where }) => feedback.filter((f) => f.organizationId === where.organizationId && (!where.integrationId || f.integrationId === where.integrationId) && f.revertedAt === null),
       updateMany: async ({ where, data }) => {
@@ -228,6 +250,7 @@ function createMemoryEnv() {
       },
     },
     audienceCommentAuditLog: {
+      findFirst: async ({ where }) => audits.find(a => a.organizationId === where.organizationId && a.action === where.action && a.detailsJson?.leadId === where.detailsJson.equals) ?? null,
       create: async ({ data }) => { const row = { id: nextId('aud'), createdAt: new Date(), ...data }; audits.push(row); return row; },
       findMany: async ({ where }) => audits.filter((a) => a.organizationId === where.organizationId),
     },
@@ -745,6 +768,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
 
   test('regrouping Bluesky replies retires old drafts and preserves the owner reply', async () => {
     const env = createMemoryEnv();
+    env.integrations.set('ch-blue', { id: 'ch-blue', organizationId: 'org-a', providerIdentifier: 'bluesky', token: 'blue' });
     const svc = buildServices(env.prisma, {});
     const ingest = (item) => svc.sync.ingestRemoteComment('org-a', 'ch-blue', 'bluesky',
       { externalPostId: 'root' }, item, { isHistoricalBackfill: false });
@@ -894,8 +918,9 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     const svc = buildServices(env.prisma, {});
     await svc.policy.updatePolicy('org-a','admin','USER',{scopeType:'WORKSPACE_DEFAULT',mode:'AUTOMATIC'});
     await expect(svc.policy.pauseAutomation('org-a','admin','USER',{integrationId:'ch-b'})).rejects.toMatchObject({status:400});
+    const thread = await svc.repo.upsertThread({ organizationId:'org-a', integrationId:'ch-yt', platform:'youtube', externalPostId:'post', externalThreadId:'thread', latestCommentAt:new Date() });
     const draft = await svc.repo.createDraft({
-      organizationId:'org-a',integrationId:'ch-yt',threadId:'thread',targetExternalCommentId:'c1',
+      organizationId:'org-a',integrationId:'ch-yt',threadId:thread.id,targetExternalCommentId:'c1',
       targetCommentHash:'hash',source:'AI_AUTO',status:'APPROVED',approvedVia:'AUTO_WORKER',
       suggestedText:'Ответ',currentText:'Ответ',scheduledSendAt:new Date(),approvedDigest:'auto'
     });

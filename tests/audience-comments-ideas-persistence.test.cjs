@@ -41,13 +41,26 @@ function harness(threads) {
   const leads = [];
   const matches = (object, filter) => Object.entries(filter).every(([key, value]) => object[key] === value);
   const uniqueConflict = () => Object.assign(new Error('Already exists'), { code: 'P2002' });
+  const audits = [];
+  let tail = Promise.resolve();
   const prisma = {
+    $transaction: (work) => {
+      const result = tail.then(() => work(prisma));
+      tail = result.catch(() => {});
+      return result;
+    },
+    integration: { findFirst: async () => ({ providerIdentifier: 'youtube' }), updateMany: async () => ({ count: 1 }) },
+    audienceCommentAuditLog: {
+      findFirst: async ({ where }) => audits.find(a => a.organizationId === where.organizationId && a.action === where.action && a.detailsJson?.leadId === where.detailsJson.equals) ?? null,
+      create: jest.fn(async ({ data }) => { audits.push(data); return data; }),
+    },
     audienceCommentThread: {
       findMany: jest.fn(async ({ where }) => threads
         .filter(row => row.organizationId === where.organizationId && where.id.in.includes(row.id))
         .sort((a, b) => b.latestCommentAt - a.latestCommentAt || a.id.localeCompare(b.id))),
     },
     contentLeadSubscription: {
+      upsert: async ({ create }) => subscriptions.find(s => matches(s, { organizationId: create.organizationId, canonicalUrl: create.canonicalUrl, kind: create.kind })) ?? prisma.contentLeadSubscription.create({ data: create }),
       findFirst: jest.fn(async ({ where }) => subscriptions.find(row => matches(row, where)) ?? null),
       create: jest.fn(async ({ data }) => {
         if (subscriptions.some(row => matches(row, { organizationId: data.organizationId, canonicalUrl: data.canonicalUrl, kind: data.kind }))) throw uniqueConflict();
@@ -57,6 +70,7 @@ function harness(threads) {
       }),
     },
     contentLead: {
+      upsert: async ({ create }) => leads.find(l => matches(l, { organizationId: create.organizationId, subscriptionId: create.subscriptionId, externalId: create.externalId })) ?? prisma.contentLead.create({ data: create }),
       findFirst: jest.fn(async ({ where }) => leads.find(row => matches(row, where)) ?? null),
       create: jest.fn(async ({ data }) => {
         if (leads.some(row => matches(row, { organizationId: data.organizationId, subscriptionId: data.subscriptionId, externalId: data.externalId }))) throw uniqueConflict();
@@ -119,10 +133,13 @@ describe('comment-to-idea persistence and normal Ideas queue contract', () => {
       sourceUrl: h.leads[0].sourceUrl, sourceRefsJson: h.leads[0].sourceRefsJson,
     });
     expect(result.sourceRefs.map(row => row.threadId)).toEqual(['a', 'b', 'c']);
-    expect(h.repo.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+    expect(h.prisma.audienceCommentAuditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       organizationId: 'org-a', actorUserId: 'author-1',
-      action: 'CONVERTED_TO_IDEA', detailsJson: { leadId: result.leadId, threadIds: ['a', 'b', 'c'] },
-    }));
+      action: 'CONVERTED_TO_IDEA', detailsJson: expect.objectContaining({
+        leadId: result.leadId, threadIds: ['a', 'b', 'c'], youtubeIntegrationIds: ['channel-a'],
+        generatedTitle: false, generatedExcerpt: false,
+      }),
+    }) });
   });
 
   test('rejects missing actor and mixed-tenant selection before any persistence', async () => {

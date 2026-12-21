@@ -271,7 +271,7 @@ contenu.
 
 Ce que vous pouvez faire vous-même, sans nous le demander :
 
-- déconnecter un canal de réseau social. La publication vers ce canal s'arrête
+- déconnecter un canal de réseau social autre que YouTube. La publication vers ce canal s'arrête
   aussitôt et le canal disparaît de l'interface. L'enregistrement est marqué
   comme supprimé mais reste dans la base de données jusqu'à la suppression des
   données du compte ;
@@ -280,7 +280,7 @@ Ce que vous pouvez faire vous-même, sans nous le demander :
 - supprimer les clés de fournisseurs d'IA que vous avez saisies ;
 - vous désabonner de la newsletter avec le lien contenu dans l'e-mail lui-même.
 
-Pour arrêter la collecte de nouveaux commentaires YouTube, désactivez la collecte de la chaîne dans les paramètres de la boîte de réception des commentaires (Commentaires → Boîte de réception → Paramètres et plateformes → Canaux → Recevoir les commentaires). L'historique est conservé et la publication de vidéos reste possible. Vous pouvez révoquer l'accès à votre compte Google dans les [paramètres des applications connectées de Google](https://security.google.com/settings/security/permissions). Les jetons de chaîne et les données de l'API peuvent rester stockés après la déconnexion ou la révocation. Vous pouvez demander la suppression des données Google et YouTube conservées, y compris sans supprimer votre compte Content Factory, auprès des contacts d'assistance de la section 1. La suppression des données chez Content Factory ne supprime pas les vidéos, commentaires ni autres données sur YouTube. Pour cela, utilisez YouTube directement.
+Pour arrêter la collecte de nouveaux commentaires YouTube, désactivez la collecte de la chaîne dans les paramètres de la boîte de réception des commentaires (Commentaires → Boîte de réception → Paramètres et plateformes → Canaux → Recevoir les commentaires). L'historique est conservé et la publication de vidéos reste possible. Pour supprimer une chaîne YouTube, sélectionnez « Supprimer » dans le menu de la chaîne. Nous demandons la révocation immédiate de l’accès via Google et supprimons les jetons de la chaîne et les données de l’API YouTube conservés, dont les commentaires copiés et les statistiques. Si l’accès via Google est partagé avec d’autres connexions ou ne peut pas être identifié de façon sûre, la suppression est refusée. Vous pouvez révoquer l’accès de toutes les connexions utilisant ce compte Google dans les [paramètres des applications connectées de Google](https://security.google.com/settings/security/permissions). Nous vérifions périodiquement si l’accès a été révoqué via Google et, si une révocation est détectée, supprimons les jetons et les données de l’API YouTube conservés. Une défaillance temporaire peut retarder la suppression des données. Vous pouvez demander la suppression des données Google et YouTube conservées, y compris sans supprimer votre compte Content Factory, auprès des contacts d'assistance de la section 1. La suppression des données chez Content Factory ne supprime pas les vidéos, commentaires ni autres données sur YouTube. Pour cela, utilisez YouTube directement.
 
 ## 9. Âge
 

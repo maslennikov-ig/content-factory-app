@@ -1374,6 +1374,43 @@ model BrandProfileAuditEvent {
   @@index([organizationId, action, createdAt])
 }
 
+/// Minimal retry and restore receipt. A workspace cascade must not erase the
+/// proof required to sanitize an older backup. Never store provider IDs or tokens.
+model YouTubeRemoval {
+  integrationId  String    @id
+  organizationId String
+  state          String
+  reason         String
+  requestedAt    DateTime  @default(now())
+  nextAttemptAt  DateTime  @default(now())
+  revokedAt      DateTime?
+  purgedAt       DateTime?
+  completedAt    DateTime?
+
+  @@index([state, nextAttemptAt])
+}
+
+/// One global serialisation point for Google authorization callbacks and
+/// deletion admission. Never hold the database lock across a remote call.
+model YouTubeGrantBarrier {
+  id            String    @id
+  revision      Int       @default(0)
+  lastRemovalAt DateTime?
+  lastCheckAt   DateTime?
+}
+
+/// Local actor and last successful provider check. Old grants without an
+/// observed authorizer must never be assigned to an arbitrary workspace user.
+model YouTubeAuthorization {
+  integrationId  String    @id
+  organizationId String
+  authorizedBy   String?
+  lastVerifiedAt DateTime?
+  invalidSince   DateTime?
+
+  @@index([authorizedBy])
+}
+
 model ContentSource {
   id                      String             @id @default(uuid())
   organizationId          String

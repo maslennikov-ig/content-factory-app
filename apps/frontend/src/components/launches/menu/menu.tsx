@@ -280,12 +280,18 @@ export const Menu: FC<{
   }, [t]);
   const deleteChannel = useCallback(async () => {
     if (!manageChannel) return;
+    const isYoutube = findIntegration?.identifier === 'youtube';
     if (
       !(await deleteDialog(
-        t(
-          'are_you_sure_delete_channel',
-          'Are you sure you want to delete this channel?'
-        ),
+        isYoutube
+          ? t(
+              'confirm_youtube_channel_removal',
+              'Remove this YouTube channel? We will revoke Google access immediately and delete the channel’s stored data in Content Factory, including copied comments and analytics, and posts for this channel. Your videos and comments on YouTube will stay as they are.'
+            )
+          : t(
+              'are_you_sure_delete_channel',
+              'Are you sure you want to delete this channel?'
+            ),
         t('delete_channel_title', 'Delete Channel')
       ))
     ) {
@@ -306,6 +312,52 @@ export const Menu: FC<{
           ),
           'warning'
         );
+        return;
+      }
+      if (isYoutube && deleteIntegration.status === 409) {
+        const refusal = await deleteIntegration.json().catch(() => null);
+        if (refusal?.code === 'YOUTUBE_SHARED_GRANT') {
+          setShow(false);
+          modal.openModal({
+            title: t('delete_channel_title', 'Delete Channel'),
+            askClose: false,
+            children: (
+              <div className="flex flex-col gap-3 cf-body-sm">
+                <p>
+                  {t(
+                    'youtube_channel_removal_shared_grant',
+                    'The channel could not be removed because Google access may be shared with other connections or cannot be identified safely. To revoke access for all connections using this Google account, open Google’s permissions settings and remove Content Factory.'
+                  )}
+                </p>
+                <a
+                  href="https://security.google.com/settings/security/permissions"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cf-accent underline underline-offset-2 hover:text-cf-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cf-focus"
+                >
+                  {t('open_google_permissions', 'Open Google permissions settings')}
+                </a>
+              </div>
+            ),
+          });
+          return;
+        }
+      }
+      if (isYoutube && deleteIntegration.status === 503) {
+        setShow(false);
+        modal.openModal({
+          title: t('delete_channel_title', 'Delete Channel'),
+          askClose: false,
+          children: (
+            <p className="cf-body-sm">
+              {t(
+                'youtube_channel_removal_pending',
+                'Revocation of Google access and removal of stored data could not be confirmed. Content Factory retries accepted removal requests. Check the channel status later. If it is still connected, try removing it again.'
+              )}
+            </p>
+          ),
+        });
+        onChange(false);
         return;
       }
       if (!deleteIntegration.ok) throw new Error('Channel deletion refused');
@@ -331,7 +383,7 @@ export const Menu: FC<{
     } catch {
       toast.show(t('channel_delete_failed_retry', 'Could not delete the channel. Please try again.'), 'warning');
     }
-  }, [t, extensionId, id, fetch, toast, onChange, manageChannel]);
+  }, [t, extensionId, id, fetch, toast, onChange, manageChannel, findIntegration?.identifier, modal]);
 
   const enableChannel = useCallback(async () => {
     await fetch('/integrations/enable', {

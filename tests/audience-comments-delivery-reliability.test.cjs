@@ -56,6 +56,7 @@ describe('delivery claims retry serializable write conflicts', () => {
     const lock = jest.fn();
     const create = jest.fn();
     const client = {
+      integration: { findFirst: async () => ({ providerIdentifier: 'youtube' }), updateMany: async () => ({ count: 1 }) },
       audienceCommentThread: { findFirst: jest.fn(async () => ({ ...thread, deliveries: [{ id: 'other-claim', draftId: 'other-draft', status: 'CLAIMED' }] })) },
       audienceCommentDraft: { updateMany: lock },
       audienceCommentDelivery: { findUnique: jest.fn(async () => null), create },
@@ -74,7 +75,7 @@ describe('delivery claims retry serializable write conflicts', () => {
   test('no second delivery is created for the same draft after a serializable retry', async () => {
     const prior = { id: 'delivery', draftId: 'draft', status: 'SENT' };
     const create = jest.fn();
-    const client = { audienceCommentDelivery: { findUnique: jest.fn(async () => prior), create } };
+    const client = { integration: { findFirst: async () => ({ providerIdentifier: 'youtube' }), updateMany: async () => ({ count: 1 }) }, audienceCommentDelivery: { findUnique: jest.fn(async () => prior), create } };
     const transaction = jest.fn()
       .mockRejectedValueOnce(conflict())
       .mockImplementationOnce((work) => work(client));

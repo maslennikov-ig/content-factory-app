@@ -20,6 +20,10 @@ import { NotificationService } from '@contentfactory/nestjs-libraries/database/p
 import dayjs from 'dayjs';
 import { timer } from '@contentfactory/helpers/utils/timer';
 import { ioRedis } from '@contentfactory/nestjs-libraries/redis/redis.service';
+import { purgeYouTubeAnalyticsCache } from './youtube-analytics-cache';
+import { youtubeAvatarReference } from '../../../upload/youtube-avatar-reference';
+import type { GoogleConnection } from './youtube-authorization';
+import { isInvalidGoogleGrant } from '../../../integrations/social/youtube-revoke';
 import { RefreshToken } from '@contentfactory/nestjs-libraries/integrations/social.abstract';
 import { IntegrationTimeDto } from '@contentfactory/nestjs-libraries/dtos/integrations/integration.time.dto';
 import { UploadFactory } from '@contentfactory/nestjs-libraries/upload/upload.factory';
@@ -442,9 +446,12 @@ export class IntegrationService {
     isBetweenSteps = false,
     refresh?: string,
     timezone?: number,
-    customInstanceDetails?: string
+    customInstanceDetails?: string,
+    google?: GoogleConnection
   ) {
-    const uploadedPicture = picture
+    const uploadedPicture = provider === 'youtube'
+      ? youtubeAvatarReference(picture) ?? undefined
+      : picture
       ? picture?.indexOf('imagedelivery.net') > -1
         ? picture
         : await this.storage.uploadSimple(picture).catch((err) => {
@@ -469,7 +476,8 @@ export class IntegrationService {
       isBetweenSteps,
       refresh,
       timezone,
-      customInstanceDetails
+      customInstanceDetails,
+      google
     );
   }
 
@@ -693,6 +701,11 @@ export class IntegrationService {
         }
 
         const { refreshToken, accessToken, expiresIn } = data;
+        if (integration.providerIdentifier === 'youtube') {
+          if (await this.saveYouTubeRefresh(integration, data)) result.refreshed++;
+          else result.failed++;
+          continue;
+        }
         await this.createOrUpdateIntegration(
           undefined,
           !!provider.oneTimeToken,
@@ -742,6 +755,29 @@ export class IntegrationService {
     return this._integrationRepository.deleteChannel(org, id);
   }
 
+  saveYouTubeRefresh(snapshot: Integration, auth: Parameters<IntegrationRepository['saveYouTubeRefresh']>[1]) {
+    return this._integrationRepository.saveYouTubeRefresh(snapshot, auth);
+  }
+
+  youtubeCleanupActions(removePosts: (org: string, id: string) => Promise<string[]>) {
+    return {
+      removePosts,
+      clearCache: (org: string, id: string) => purgeYouTubeAnalyticsCache(ioRedis, org, id),
+      invalidGrant: async (refresh: string) => {
+        try {
+          await this._integrationManager.getSocialIntegration('youtube').refreshToken(refresh);
+          return false;
+        } catch (error) {
+          return isInvalidGoogleGrant(error);
+        }
+      },
+    };
+  }
+
+  deleteYoutubeChannel(org: string, id: string, removePosts: (org: string, id: string) => Promise<string[]>) {
+    return this._integrationRepository.deleteYoutubeChannel(org, id, this.youtubeCleanupActions(removePosts));
+  }
+
   async disableIntegrations(org: string, totalChannels: number) {
     return this._integrationRepository.disableIntegrations(org, totalChannels);
   }
@@ -751,6 +787,7 @@ export class IntegrationService {
   }
 
   async saveProviderPage(org: string, id: string, data: any) {
+    const startedAt = new Date();
     const getIntegration = await this._integrationRepository.getIntegrationById(
       org,
       id
@@ -790,7 +827,7 @@ export class IntegrationService {
       inBetweenSteps: false,
       token: getIntegrationInformation.access_token,
       profile: getIntegrationInformation.username,
-    });
+    }, getIntegration.token, startedAt);
 
     const resolvedId = saved?.id || id;
     try {
@@ -837,6 +874,11 @@ export class IntegrationService {
 
     if (!getIntegration) {
       throw new Error('Invalid integration');
+    }
+
+    if (getIntegration.providerIdentifier === 'youtube' && (getIntegration.deletedAt || !getIntegration.token || (getIntegration.disabled && getIntegration.refreshNeeded))) {
+      if (strictRefusal) throw analyticsNeedsReconnect();
+      return [];
     }
 
     if (getIntegration.type !== 'social') {
@@ -902,7 +944,8 @@ export class IntegrationService {
       }
     }
 
-    const getIntegrationData = await ioRedis.get(
+    const cacheable = getIntegration.providerIdentifier !== 'youtube';
+    const getIntegrationData = cacheable && await ioRedis.get(
       `integration:${org.id}:${integration}:${date}`
     );
     if (getIntegrationData) {
@@ -921,7 +964,7 @@ export class IntegrationService {
           +date,
           liveAnalytics
         );
-        await ioRedis.set(
+        if (cacheable) await ioRedis.set(
           `integration:${org.id}:${integration}:${date}`,
           JSON.stringify(loadAnalytics),
           'EX',
@@ -1282,7 +1325,9 @@ export class IntegrationService {
 
     let picture: string | undefined;
     if (syncedMeta?.picture) {
-      if (syncedMeta.picture.startsWith('/')) {
+      if (integration.providerIdentifier === 'youtube') {
+        picture = youtubeAvatarReference(syncedMeta.picture) ?? undefined;
+      } else if (syncedMeta.picture.startsWith('/')) {
         picture = syncedMeta.picture;
       } else {
         const uploaded = await UploadFactory.createStorage()

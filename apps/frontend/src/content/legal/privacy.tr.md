@@ -250,14 +250,14 @@ Ardından hesabı ve içeriğini sileriz.
 
 Bize sormadan kendiniz yapabilecekleriniz:
 
-- bir sosyal ağ kanalının bağlantısını kesmek. Ona yayın hemen durur ve kanal
+- YouTube dışındaki bir sosyal ağ kanalının bağlantısını kesmek. Ona yayın hemen durur ve kanal
   arayüzden kaybolur. Kayıt silinmiş olarak işaretlenir, ama hesap verileri
   kaldırılana kadar veritabanında kalır;
 - gönderileri, dosyaları, imzaları, kümeleri ve webhook'ları silmek;
 - girdiğiniz yapay zekâ sağlayıcı anahtarlarını silmek;
 - e-postanın kendisindeki bağlantıyla bültenden çıkmak.
 
-Yeni YouTube yorumlarının toplanmasını durdurmak için yorum gelen kutusu ayarlarında ilgili kanalın yorum toplama özelliğini kapatın (Yorumlar → Gelen kutusu → Ayarlar ve platformlar → Kanallar → Yorumları al). Mevcut geçmiş saklanır ve video yayımlama kullanılabilir kalır. Google hesabınıza erişimi [Google bağlı uygulama ayarları](https://security.google.com/settings/security/permissions) üzerinden iptal edebilirsiniz. Kanal jetonları ve API verileri bağlantı kesildikten veya erişim iptal edildikten sonra depolamamızda kalabilir. 1. bölümdeki destek iletişim bilgilerini kullanarak Content Factory hesabınızı silmeden de saklanan Google ve YouTube verilerinin silinmesini isteyebilirsiniz. Content Factory'deki verileri silmek YouTube'daki videoları, yorumları veya diğer verileri silmez. Bunun için YouTube'u kullanın.
+Yeni YouTube yorumlarının toplanmasını durdurmak için yorum gelen kutusu ayarlarında ilgili kanalın yorum toplama özelliğini kapatın (Yorumlar → Gelen kutusu → Ayarlar ve platformlar → Kanallar → Yorumları al). Mevcut geçmiş saklanır ve video yayımlama kullanılabilir kalır. Bir YouTube kanalını kaldırmak için kanal menüsünde «Sil» seçeneğini seçin. Google erişiminin derhal iptal edilmesini ister ve kopyalanan yorumlar ile analiz verileri dahil saklanan kanal jetonlarını ve YouTube API verilerini sileriz. Google erişimi başka bağlantılarla ortaksa veya güvenli biçimde belirlenemiyorsa kaldırma isteği reddedilir. Bu Google hesabını kullanan tüm bağlantıların erişimini [Google bağlı uygulama ayarları](https://security.google.com/settings/security/permissions) üzerinden iptal edebilirsiniz. Google üzerinden erişimin iptal edilip edilmediğini düzenli olarak kontrol eder, iptali tespit ettiğimizde saklanan jetonları ve YouTube API verilerini sileriz. Geçici bir arıza durumunda verilerin silinmesi daha uzun sürebilir. 1. bölümdeki destek iletişim bilgilerini kullanarak Content Factory hesabınızı silmeden de saklanan Google ve YouTube verilerinin silinmesini isteyebilirsiniz. Content Factory'deki verileri silmek YouTube'daki videoları, yorumları veya diğer verileri silmez. Bunun için YouTube'u kullanın.
 
 ## 9. Yaş
 

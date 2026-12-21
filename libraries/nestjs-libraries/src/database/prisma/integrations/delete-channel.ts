@@ -16,8 +16,9 @@
  */
 export type ChannelDeleteServices = {
   integrations: {
-    getIntegrationById: (org: string, id: string) => Promise<unknown>;
+    getIntegrationById: (org: string, id: string) => Promise<{ providerIdentifier: string } | null>;
     deleteChannel: (org: string, id: string) => Promise<unknown>;
+    deleteYoutubeChannel: (org: string, id: string, removePosts: (org: string, id: string) => Promise<string[]>) => Promise<{ channel: unknown; posts: number }>;
   };
   posts: {
     deleteChannelPosts: (org: string, id: string) => Promise<string[]>;
@@ -32,6 +33,11 @@ export const deleteChannelWithPosts = async (
   if (!id) return null;
   const channel = await integrations.getIntegrationById(org, id);
   if (!channel) return null;
+  if (channel.providerIdentifier === 'youtube') {
+    return integrations.deleteYoutubeChannel(org, id, (workspace, channelId) =>
+      posts.deleteChannelPosts(workspace, channelId)
+    );
+  }
   const deleted = await posts.deleteChannelPosts(org, id);
   return {
     channel: await integrations.deleteChannel(org, id),

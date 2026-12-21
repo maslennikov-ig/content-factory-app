@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { withYouTubeWriteFence } from '../database/prisma/integrations/youtube-write-fence';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { IntegrationManager } from '@contentfactory/nestjs-libraries/integrations/integration.manager';
 import {
@@ -19,6 +21,7 @@ export class AnalyticsSnapshotService {
   async captureOne(
     integration: {
       id: string;
+      organizationId: string;
       internalId: string;
       providerIdentifier: string;
       token: string;
@@ -35,28 +38,33 @@ export class AnalyticsSnapshotService {
       integration.internalId,
       integration.token
     );
-    let collected = 0;
-    for (const item of values) {
-      if (!Number.isFinite(item.value)) continue;
-      await this.prisma.integrationAnalyticsSnapshot.upsert({
-        where: {
-          integrationId_metric_bucket: {
+    const persist = async (db: Prisma.TransactionClient) => {
+      let collected = 0;
+      for (const item of values) {
+        if (!Number.isFinite(item.value)) continue;
+        await db.integrationAnalyticsSnapshot.upsert({
+          where: {
+            integrationId_metric_bucket: {
+              integrationId: integration.id,
+              metric: item.metric,
+              bucket,
+            },
+          },
+          create: {
             integrationId: integration.id,
             metric: item.metric,
+            value: Math.round(item.value),
             bucket,
           },
-        },
-        create: {
-          integrationId: integration.id,
-          metric: item.metric,
-          value: Math.round(item.value),
-          bucket,
-        },
-        update: { value: Math.round(item.value) },
-      });
-      collected += 1;
-    }
-    return collected;
+          update: { value: Math.round(item.value) },
+        });
+        collected += 1;
+      }
+      return collected;
+    };
+    return integration.providerIdentifier === 'youtube'
+      ? withYouTubeWriteFence(this.prisma, integration.organizationId, integration.id, persist)
+      : persist(this.prisma);
   }
 
   async captureAll(now = new Date()) {
@@ -69,6 +77,7 @@ export class AnalyticsSnapshotService {
       },
       select: {
         id: true,
+        organizationId: true,
         internalId: true,
         providerIdentifier: true,
         token: true,

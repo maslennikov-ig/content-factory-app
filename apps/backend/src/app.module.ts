@@ -1,3 +1,4 @@
+import { YouTubeRetentionScheduler } from './services/youtube-retention.scheduler';
 import { SocialFactoryModule } from '@contentfactory/nestjs-libraries/content-intelligence/social-factory/social-factory.module';
 import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '@contentfactory/nestjs-libraries/database/prisma/database.module';
@@ -59,6 +60,7 @@ import { VoiceRetentionModule } from '@contentfactory/backend/services/content-i
   ],
   controllers: [],
   providers: [
+    YouTubeRetentionScheduler,
     {
       provide: APP_GUARD,
       useClass: ThrottlerBehindProxyGuard,

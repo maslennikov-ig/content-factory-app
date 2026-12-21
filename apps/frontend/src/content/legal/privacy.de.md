@@ -266,7 +266,7 @@ Inhalte.
 
 Was Sie selbst tun können, ohne uns zu fragen:
 
-- einen Kanal eines sozialen Netzwerks trennen. Die Veröffentlichung dorthin
+- einen Kanal eines sozialen Netzwerks außer YouTube trennen. Die Veröffentlichung dorthin
   hört sofort auf, und der Kanal verschwindet aus der Oberfläche. Der Eintrag
   wird als gelöscht markiert, bleibt aber in der Datenbank, bis die Kontodaten
   entfernt werden;
@@ -274,7 +274,7 @@ Was Sie selbst tun können, ohne uns zu fragen:
 - alle von Ihnen eingegebenen Schlüssel von KI-Anbietern löschen;
 - den Newsletter über den Link in der E-Mail selbst abbestellen.
 
-Um keine neuen YouTube-Kommentare mehr abzurufen, deaktivieren Sie die Kommentarerfassung für den betreffenden Kanal in den Einstellungen des Kommentar-Posteingangs (Kommentare → Posteingang → Einstellungen und Plattformen → Kanäle → Kommentare empfangen). Der bisherige Verlauf bleibt erhalten und Videos können weiterhin veröffentlicht werden. Den Zugriff auf Ihr Google-Konto können Sie in den [Google-Einstellungen für verbundene Anwendungen](https://security.google.com/settings/security/permissions) widerrufen. Kanaltoken und API-Daten können nach der Trennung oder dem Widerruf in unserem Speicher verbleiben. Über die Supportkontakte in Abschnitt 1 können Sie die Löschung gespeicherter Google- und YouTube-Daten auch ohne Löschung Ihres Content-Factory-Kontos beantragen. Die Löschung bei Content Factory löscht keine Videos, Kommentare oder sonstigen Daten auf YouTube. Verwenden Sie dafür YouTube selbst.
+Um keine neuen YouTube-Kommentare mehr abzurufen, deaktivieren Sie die Kommentarerfassung für den betreffenden Kanal in den Einstellungen des Kommentar-Posteingangs (Kommentare → Posteingang → Einstellungen und Plattformen → Kanäle → Kommentare empfangen). Der bisherige Verlauf bleibt erhalten und Videos können weiterhin veröffentlicht werden. Um einen YouTube-Kanal zu entfernen, wählen Sie im Kanalmenü „Löschen“. Wir veranlassen den sofortigen Widerruf des Google-Zugriffs und löschen die gespeicherten Kanaltoken und YouTube-API-Daten, darunter kopierte Kommentare und Analysedaten. Wenn der Google-Zugriff mit anderen Verbindungen geteilt wird oder nicht sicher zugeordnet werden kann, wird die Entfernung abgelehnt. In den [Google-Einstellungen für verbundene Anwendungen](https://security.google.com/settings/security/permissions) können Sie den Zugriff für alle Verbindungen über dieses Google-Konto widerrufen. Wir prüfen regelmäßig, ob der Zugriff über Google widerrufen wurde, und löschen bei einem erkannten Widerruf die gespeicherten Kanaltoken und YouTube-API-Daten. Bei vorübergehenden Störungen kann die Löschung länger dauern. Über die Supportkontakte in Abschnitt 1 können Sie die Löschung gespeicherter Google- und YouTube-Daten auch ohne Löschung Ihres Content-Factory-Kontos beantragen. Die Löschung bei Content Factory löscht keine Videos, Kommentare oder sonstigen Daten auf YouTube. Verwenden Sie dafür YouTube selbst.
 
 ## 9. Alter
 

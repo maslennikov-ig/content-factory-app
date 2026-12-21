@@ -173,6 +173,9 @@ export class NoAuthIntegrationsController {
       await ioRedis.del(`redirect:${body.state}`);
     }
 
+    const isGoogle = integration === 'youtube' || integration === 'gmb';
+    const startedAt = new Date();
+    let googleSubject: string | undefined;
     const {
       error,
       accessToken,
@@ -207,6 +210,7 @@ export class NoAuthIntegrationsController {
           });
         }
 
+        if (isGoogle && auth.id) googleSubject = String(auth.id);
         if (refresh && integrationProvider.reConnect) {
           console.log('reconnect');
           try {
@@ -320,7 +324,7 @@ export class NoAuthIntegrationsController {
         expiresIn,
         username,
         refresh ? false : integrationProvider.isBetweenSteps,
-        body.refresh,
+        isGoogle ? refresh ?? undefined : body.refresh,
         +body.timezone,
         integrationProvider.isChromeExtension
           ? this.encryptedExtensionCookies(body.code, connectionGeneration!)
@@ -330,7 +334,12 @@ export class NoAuthIntegrationsController {
           ? AuthService.fixedEncryption(
               Buffer.from(body.code, 'base64').toString()
             )
-          : undefined
+          : undefined,
+        ...(googleSubject ? [{
+          subject: googleSubject,
+          startedAt,
+          actor: (await ioRedis.get(`product-event-user:${body.state}`)) || undefined,
+        }] as const : [])
       );
 
     if (!integrationProvider.isBetweenSteps && !refresh) {

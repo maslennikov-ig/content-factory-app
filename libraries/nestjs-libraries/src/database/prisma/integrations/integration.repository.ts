@@ -8,6 +8,10 @@ import { UploadFactory } from '@contentfactory/nestjs-libraries/upload/upload.fa
 import { PlugDto } from '@contentfactory/nestjs-libraries/dtos/plugs/plug.dto';
 import type { ContentLanguage } from '@contentfactory/nestjs-libraries/dtos/content.language';
 import { credentialProviderFamily } from '@contentfactory/nestjs-libraries/integrations/social/credential-families';
+import { deleteYoutubeChannel, type YouTubeCleanup } from './youtube-channel-revocation';
+import { admitGoogleConnection } from './youtube-grant-barrier';
+import { recordAuthorization, saveYouTubeRefresh, selectYouTubeChannel, type GoogleConnection } from './youtube-authorization';
+import { youtubeAvatarReference } from '../../../upload/youtube-avatar-reference';
 
 export type ExtensionIntegrationSnapshot = Pick<Integration,
   'id' | 'organizationId' | 'internalId' | 'providerIdentifier' | 'token' | 'customInstanceDetails'>;
@@ -64,7 +68,7 @@ const channelVisiblePostsWhere = (org: string): Prisma.PostWhereInput => ({
 export class IntegrationRepository {
   private storage = UploadFactory.createStorage();
   constructor(
-    private _integration: PrismaRepository<'integration' | 'projectBrandProfile'>,
+    private _integration: PrismaRepository<'integration' | 'projectBrandProfile' | '$transaction'>,
     private _posts: PrismaRepository<'post'>,
     private _plugs: PrismaRepository<'plugs'>,
     private _exisingPlugData: PrismaRepository<'exisingPlugData'>,
@@ -294,7 +298,7 @@ export class IntegrationRepository {
     });
   }
 
-  async updateIntegration(id: string, params: Partial<Integration>) {
+  async updateIntegration(id: string, params: Partial<Integration>, expectedToken?: string, startedAt = new Date()) {
     const organizationId = params.organizationId;
     if (!organizationId) {
       throw new NotFoundException('Integration not found');
@@ -311,6 +315,14 @@ export class IntegrationRepository {
     });
     if (!fresh) {
       throw new NotFoundException('Integration not found');
+    }
+
+    if (fresh.providerIdentifier === 'youtube') {
+      const updated = await this._integration.model.$transaction(tx =>
+        selectYouTubeChannel(tx, organizationId, id, params, expectedToken || '', startedAt)
+      );
+      await this.restoreChannelAnalyticsOnReconnect(organizationId, updated.id);
+      return updated;
     }
 
     const existing = await this._integration.model.integration.findUnique({
@@ -465,7 +477,8 @@ export class IntegrationRepository {
     isBetweenSteps = false,
     refresh?: string,
     timezone?: number,
-    customInstanceDetails?: string
+    customInstanceDetails?: string,
+    google?: GoogleConnection
   ) {
     // Only `create` reads this: a reconnected channel keeps its own times.
     const postTimes = {
@@ -474,7 +487,9 @@ export class IntegrationRepository {
     const workspaceDefaults = !refresh
       ? await this.resolveNewChannelWorkspaceDefaults(org)
       : {};
-    const upsert = await this._integration.model.integration.upsert({
+    const isYT = provider === 'youtube';
+    const avatar = isYT ? { picture: youtubeAvatarReference(picture) } : picture ? { picture } : {};
+    const write = (target: Pick<Prisma.TransactionClient,'integration'>) => target.integration.upsert({
       where: {
         organizationId_internalId: {
           internalId,
@@ -491,7 +506,7 @@ export class IntegrationRepository {
         providerIdentifier: provider,
         token,
         profile: username,
-        ...(picture ? { picture } : {}),
+        ...avatar,
         inBetweenSteps: isBetweenSteps,
         refreshToken: refreshToken || '',
         ...(expiresIn
@@ -501,7 +516,7 @@ export class IntegrationRepository {
         ...postTimes,
         organizationId: org,
         refreshNeeded: false,
-        rootInternalId: internalId,
+        rootInternalId: google?.subject || internalId,
         ...(workspaceDefaults.contentLanguage
           ? { contentLanguage: workspaceDefaults.contentLanguage }
           : {}),
@@ -522,7 +537,8 @@ export class IntegrationRepository {
             }
           : {}),
         ...(name ? { name } : {}),
-        ...(picture ? { picture } : {}),
+        ...avatar,
+        ...(google?.subject ? { rootInternalId: google.subject } : {}),
         ...(username ? { profile: username } : {}),
         providerIdentifier: provider,
         token,
@@ -536,7 +552,24 @@ export class IntegrationRepository {
         deletedAt: null,
         refreshNeeded: false,
       },
-    }).catch(async (error: unknown) => {
+    });
+    const upsert = await (isYT || (provider === 'gmb' && google)
+      ? this._integration.model.$transaction(async tx => {
+          if (!google?.subject) throw new ConflictException('Please restart Google authorization.');
+          await admitGoogleConnection(tx, google.subject, google.startedAt);
+          const current = await tx.integration.findUnique({
+            where: { organizationId_internalId: { organizationId: org, internalId } },
+          });
+          if (current?.deletedAt || (isYT && refresh && !current) ||
+              (isYT && !refreshToken && current && current.rootInternalId !== google.subject)) {
+            throw new ConflictException('This authorization changed. Please start a new connection.');
+          }
+          const saved = await write(tx);
+          if (isYT) await recordAuthorization(tx, saved, google.actor);
+          return saved;
+        })
+      : write(this._integration.model)
+    ).catch(async (error: unknown) => {
       const code = (error as { code?: string })?.code;
       if (code === 'P2002' || code === 'P2025') {
         const existing = await this._integration.model.integration.findUnique({
@@ -553,7 +586,7 @@ export class IntegrationRepository {
       throw error;
     });
 
-    if (oneTimeToken) {
+    if (oneTimeToken && !isYT) {
       const rootId =
         (
           await this._integration.model.integration.findFirst({
@@ -627,6 +660,7 @@ export class IntegrationRepository {
     return this._integration.model.integration.update({
       where: {
         id,
+        deletedAt: null,
       },
       data: {
         ...(name ? { name } : {}),
@@ -937,6 +971,7 @@ export class IntegrationRepository {
       where: {
         id,
         organizationId: org,
+        deletedAt: null,
       },
       data: {
         disabled: false,
@@ -982,6 +1017,14 @@ export class IntegrationRepository {
     });
     await this.scrubChannelAnalyticsOnRevoke(org, id, 'purge');
     return updated;
+  }
+
+  async deleteYoutubeChannel(org: string, id: string, actions: YouTubeCleanup) {
+    return deleteYoutubeChannel(this._integration.model, org, id, actions);
+  }
+
+  saveYouTubeRefresh(snapshot: Integration, auth: Parameters<typeof saveYouTubeRefresh>[2]) {
+    return saveYouTubeRefresh(this._integration.model, snapshot, auth);
   }
 
   private async restoreChannelAnalyticsOnReconnect(org: string, id: string) {

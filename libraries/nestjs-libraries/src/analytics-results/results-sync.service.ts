@@ -482,7 +482,8 @@ export class ResultsSyncService {
     try {
       await this.repo.reactivateHiddenChannelPosts(
         organizationId,
-        integrationId
+        integrationId,
+        String(integration.providerIdentifier)
       );
 
       const activeIntegration = await this.ensureFreshToken(integration, now);
@@ -724,6 +725,7 @@ export class ResultsSyncService {
                   ?.captureOne(
                     {
                       id: activeIntegration.id,
+                      organizationId,
                       internalId: String(activeIntegration.internalId || ''),
                       providerIdentifier: platform,
                       token: newAccessToken,
@@ -779,6 +781,7 @@ export class ResultsSyncService {
         ?.captureOne(
           {
             id: activeIntegration.id,
+            organizationId,
             internalId: String(activeIntegration.internalId || ''),
             providerIdentifier: platform,
             token: syncCtx.accessToken,
@@ -888,8 +891,8 @@ export class ResultsSyncService {
       let origin = 'AUTO';
       const title =
         pieceInfo?.title ||
-        tracked.title ||
         firstHeadingOrLine(post.title, post.content) ||
+        tracked.title ||
         'Release';
 
       if (explicitKey) {
@@ -1161,6 +1164,7 @@ export class ResultsSyncService {
   }> {
     const now = options.now ?? new Date();
     const nowMs = now.getTime();
+    await this.repo.expireYouTubeMetrics(now);
     const supportedProviders = [
       'youtube',
       'instagram',

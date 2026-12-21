@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { assertYouTubeWriteFence, withYouTubeWriteFence } from '../database/prisma/integrations/youtube-write-fence';
+import { youtubeAudienceExpiry } from './youtube-audience-retention';
 import type {
   CommentActionSource,
   CommentDeliveryStatus,
@@ -37,6 +39,42 @@ export interface ListThreadsFilter {
 @Injectable()
 export class AudienceCommentsRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  private async channelWrite<T>(
+    organizationId: string,
+    integrationId: string | null | undefined,
+    operation: (tx: Prisma.TransactionClient, youtube: boolean) => Promise<T>,
+    platform?: string
+  ): Promise<T> {
+    if (!integrationId) return operation(this.prisma, false);
+    const provider = platform ?? (await this.prisma.integration.findFirst({
+      where: { id: integrationId, organizationId },
+      select: { providerIdentifier: true },
+    }))?.providerIdentifier;
+    if (!provider) throw new ConflictException('Comment channel has been removed.');
+    if (provider === 'youtube') {
+      return withYouTubeWriteFence(this.prisma, organizationId, integrationId, tx => operation(tx, true));
+    }
+    return operation(this.prisma, false);
+  }
+
+  private async assertThread(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    integrationId: string,
+    threadId: string,
+    draftId?: string | null
+  ) {
+    const thread = await tx.audienceCommentThread.findFirst({
+      where: { id: threadId, organizationId, integrationId },
+      select: { id: true },
+    });
+    if (!thread) throw new ConflictException('Comment data has expired or been removed.');
+    if (draftId && !await tx.audienceCommentDraft.findFirst({
+      where: { id: draftId, organizationId, integrationId, threadId },
+      select: { id: true },
+    })) throw new ConflictException('Comment draft has expired or been removed.');
+  }
 
   // ---------------------------------------------------------------------------
   // Policies
@@ -76,61 +114,62 @@ export class AudienceCommentsRepository {
     rulesJson: Prisma.InputJsonValue;
     updatedByUserId?: string | null;
   }) {
-    const existing = await this.findPolicyByScope(
-      params.organizationId,
-      params.scopeKey
-    );
-    if (existing) {
-      return this.prisma.audienceCommentPolicy.update({
-        where: {
-          organizationId_scopeKey: {
-            organizationId: params.organizationId,
-            scopeKey: params.scopeKey,
+    return this.channelWrite(params.organizationId, params.integrationId, async (tx) => {
+      const existing = await tx.audienceCommentPolicy.findUnique({
+        where: { organizationId_scopeKey: { organizationId: params.organizationId, scopeKey: params.scopeKey } },
+      });
+      if (existing) {
+        return tx.audienceCommentPolicy.update({
+          where: {
+            organizationId_scopeKey: {
+              organizationId: params.organizationId,
+              scopeKey: params.scopeKey,
+            },
           },
-        },
+          data: {
+            mode: params.mode,
+            policyRevision: existing.policyRevision + 1,
+            ...(params.paused !== undefined ? { paused: params.paused } : {}),
+            ...(params.pausedAt !== undefined
+              ? { pausedAt: params.pausedAt }
+              : {}),
+            ...(params.pausedByUserId !== undefined
+              ? { pausedByUserId: params.pausedByUserId }
+              : {}),
+            ...(params.pauseReason !== undefined
+              ? { pauseReason: params.pauseReason }
+              : {}),
+            ...(params.enabledForAutoReply !== undefined
+              ? { enabledForAutoReply: params.enabledForAutoReply }
+              : {}),
+            ...(params.activatedAt !== undefined
+              ? { activatedAt: params.activatedAt }
+              : {}),
+            rulesJson: params.rulesJson,
+            updatedByUserId: params.updatedByUserId ?? null,
+          },
+        });
+      }
+
+      return tx.audienceCommentPolicy.create({
         data: {
+          organizationId: params.organizationId,
+          scopeType: params.scopeType,
+          scopeKey: params.scopeKey,
+          integrationId: params.integrationId ?? null,
+          trackedPostId: params.trackedPostId ?? null,
           mode: params.mode,
-          policyRevision: existing.policyRevision + 1,
-          ...(params.paused !== undefined ? { paused: params.paused } : {}),
-          ...(params.pausedAt !== undefined
-            ? { pausedAt: params.pausedAt }
-            : {}),
-          ...(params.pausedByUserId !== undefined
-            ? { pausedByUserId: params.pausedByUserId }
-            : {}),
-          ...(params.pauseReason !== undefined
-            ? { pauseReason: params.pauseReason }
-            : {}),
-          ...(params.enabledForAutoReply !== undefined
-            ? { enabledForAutoReply: params.enabledForAutoReply }
-            : {}),
-          ...(params.activatedAt !== undefined
-            ? { activatedAt: params.activatedAt }
-            : {}),
+          policyRevision: 1,
+          paused: params.paused ?? false,
+          pausedAt: params.pausedAt ?? null,
+          pausedByUserId: params.pausedByUserId ?? null,
+          pauseReason: params.pauseReason ?? null,
+          enabledForAutoReply: params.enabledForAutoReply ?? false,
+          activatedAt: params.activatedAt ?? null,
           rulesJson: params.rulesJson,
           updatedByUserId: params.updatedByUserId ?? null,
         },
       });
-    }
-
-    return this.prisma.audienceCommentPolicy.create({
-      data: {
-        organizationId: params.organizationId,
-        scopeType: params.scopeType,
-        scopeKey: params.scopeKey,
-        integrationId: params.integrationId ?? null,
-        trackedPostId: params.trackedPostId ?? null,
-        mode: params.mode,
-        policyRevision: 1,
-        paused: params.paused ?? false,
-        pausedAt: params.pausedAt ?? null,
-        pausedByUserId: params.pausedByUserId ?? null,
-        pauseReason: params.pauseReason ?? null,
-        enabledForAutoReply: params.enabledForAutoReply ?? false,
-        activatedAt: params.activatedAt ?? null,
-        rulesJson: params.rulesJson,
-        updatedByUserId: params.updatedByUserId ?? null,
-      },
     });
   }
 
@@ -170,7 +209,7 @@ export class AudienceCommentsRepository {
     knownCommentCountByPostJson?: Prisma.InputJsonValue;
     capabilitiesJson?: Prisma.InputJsonValue;
   }) {
-    return this.prisma.audienceCommentSyncState.upsert({
+    return this.channelWrite(params.organizationId, params.integrationId, (tx) => tx.audienceCommentSyncState.upsert({
       where: {
         organizationId_integrationId: {
           organizationId: params.organizationId,
@@ -233,7 +272,7 @@ export class AudienceCommentsRepository {
           ? { capabilitiesJson: params.capabilitiesJson }
           : {}),
       },
-    });
+    }), params.platform);
   }
 
   // ---------------------------------------------------------------------------
@@ -312,7 +351,7 @@ export class AudienceCommentsRepository {
     preserveLatest?: boolean;
     lastSyncedAt?: Date;
   }) {
-    return this.prisma.audienceCommentThread.upsert({
+    return this.channelWrite(params.organizationId, params.integrationId, (tx, youtube) => tx.audienceCommentThread.upsert({
       where: {
         organizationId_integrationId_externalThreadId: {
           organizationId: params.organizationId,
@@ -350,6 +389,7 @@ export class AudienceCommentsRepository {
         latestCommentAt: params.latestCommentAt,
         latestCommentHash: params.latestCommentHash ?? null,
         lastSyncedAt: params.lastSyncedAt ?? new Date(),
+        ...(youtube ? { retentionExpiresAt: youtubeAudienceExpiry(params.lastSyncedAt ?? new Date()) } : {}),
       },
       update: {
         ...(params.trackedPostId !== undefined
@@ -396,8 +436,9 @@ export class AudienceCommentsRepository {
               isHistoricalBackfill: params.isHistoricalBackfill,
             }),
         lastSyncedAt: params.lastSyncedAt ?? new Date(),
+        ...(youtube ? { retentionExpiresAt: youtubeAudienceExpiry(params.lastSyncedAt ?? new Date()) } : {}),
       },
-    });
+    }), params.platform);
   }
 
   async updateThread(
@@ -406,13 +447,19 @@ export class AudienceCommentsRepository {
     data: Prisma.AudienceCommentThreadUpdateManyMutationInput,
     expectedStatus?: CommentThreadStatus
   ) {
-    return this.prisma.audienceCommentThread.updateMany({
-      where: {
-        organizationId,
-        id: threadId,
-        ...(expectedStatus ? { status: expectedStatus } : {}),
-      },
-      data,
+    const row = await this.prisma.audienceCommentThread.findFirst({
+      where: { organizationId, id: threadId },
+      select: { integrationId: true },
+    });
+    return this.channelWrite(organizationId, row?.integrationId, async (tx) => {
+      return tx.audienceCommentThread.updateMany({
+        where: {
+          organizationId,
+          id: threadId,
+          ...(expectedStatus ? { status: expectedStatus } : {}),
+        },
+        data,
+      });
     });
   }
 
@@ -618,7 +665,7 @@ export class AudienceCommentsRepository {
     editedAt?: Date | null;
     deletedAt?: Date | null;
   }) {
-    return this.prisma.audienceCommentMessage.upsert({
+    return this.channelWrite(params.organizationId, params.integrationId, (tx) => tx.audienceCommentMessage.upsert({
       where: {
         organizationId_integrationId_externalCommentId: {
           organizationId: params.organizationId,
@@ -677,7 +724,7 @@ export class AudienceCommentsRepository {
           ? { authorAvatarUrl: params.authorAvatarUrl }
           : {}),
       },
-    });
+    }), params.platform);
   }
 
   // ---------------------------------------------------------------------------
@@ -745,36 +792,39 @@ export class AudienceCommentsRepository {
     approvedVia?: CommentActionSource | null;
     approvedAt?: Date | null;
   }) {
-    return this.prisma.audienceCommentDraft.create({
-      data: {
-        organizationId: params.organizationId,
-        threadId: params.threadId,
-        integrationId: params.integrationId,
-        targetExternalCommentId: params.targetExternalCommentId,
-        targetCommentHash: params.targetCommentHash,
-        revision: 1,
-        source: params.source,
-        status: params.status,
-        suggestedText: params.suggestedText,
-        currentText: params.currentText,
-        approvedText: params.approvedText ?? null,
-        approvedDigest: params.approvedDigest ?? null,
-        language: params.language ?? null,
-        triageCategory: params.triageCategory ?? null,
-        confidence: params.confidence ?? null,
-        rationale: params.rationale ?? null,
-        sourcesUsedJson: params.sourcesUsedJson,
-        warningsJson: params.warningsJson,
-        modelProvider: params.modelProvider ?? null,
-        modelId: params.modelId ?? null,
-        promptTokens: params.promptTokens ?? null,
-        completionTokens: params.completionTokens ?? null,
-        estimatedCostUsd: params.estimatedCostUsd ?? null,
-        scheduledSendAt: params.scheduledSendAt ?? null,
-        approvedByUserId: params.approvedByUserId ?? null,
-        approvedVia: params.approvedVia ?? null,
-        approvedAt: params.approvedAt ?? null,
-      },
+    return this.channelWrite(params.organizationId, params.integrationId, async (tx, youtube) => {
+      if (youtube) await this.assertThread(tx, params.organizationId, params.integrationId, params.threadId);
+      return tx.audienceCommentDraft.create({
+        data: {
+          organizationId: params.organizationId,
+          threadId: params.threadId,
+          integrationId: params.integrationId,
+          targetExternalCommentId: params.targetExternalCommentId,
+          targetCommentHash: params.targetCommentHash,
+          revision: 1,
+          source: params.source,
+          status: params.status,
+          suggestedText: params.suggestedText,
+          currentText: params.currentText,
+          approvedText: params.approvedText ?? null,
+          approvedDigest: params.approvedDigest ?? null,
+          language: params.language ?? null,
+          triageCategory: params.triageCategory ?? null,
+          confidence: params.confidence ?? null,
+          rationale: params.rationale ?? null,
+          sourcesUsedJson: params.sourcesUsedJson,
+          warningsJson: params.warningsJson,
+          modelProvider: params.modelProvider ?? null,
+          modelId: params.modelId ?? null,
+          promptTokens: params.promptTokens ?? null,
+          completionTokens: params.completionTokens ?? null,
+          estimatedCostUsd: params.estimatedCostUsd ?? null,
+          scheduledSendAt: params.scheduledSendAt ?? null,
+          approvedByUserId: params.approvedByUserId ?? null,
+          approvedVia: params.approvedVia ?? null,
+          approvedAt: params.approvedAt ?? null,
+        },
+      });
     });
   }
 
@@ -789,9 +839,15 @@ export class AudienceCommentsRepository {
       scheduledSendAt?: Date | null;
     }
   ) {
-    return this.prisma.audienceCommentDraft.updateMany({
-      where: { organizationId, id: draftId, ...expected },
-      data,
+    const row = await this.prisma.audienceCommentDraft.findFirst({
+      where: { organizationId, id: draftId },
+      select: { integrationId: true },
+    });
+    return this.channelWrite(organizationId, row?.integrationId, async (tx) => {
+      return tx.audienceCommentDraft.updateMany({
+        where: { organizationId, id: draftId, ...expected },
+        data,
+      });
     });
   }
 
@@ -800,17 +856,23 @@ export class AudienceCommentsRepository {
     threadId: string,
     reason: string
   ) {
-    return this.prisma.audienceCommentDraft.updateMany({
-      where: {
-        organizationId,
-        threadId,
-        status: { in: ['PROPOSED', 'EDITED', 'APPROVED'] },
-      },
-      data: {
-        status: 'INVALIDATED_STALE',
-        invalidatedReason: reason,
-        scheduledSendAt: null,
-      },
+    const row = await this.prisma.audienceCommentThread.findFirst({
+      where: { organizationId, id: threadId },
+      select: { integrationId: true },
+    });
+    return this.channelWrite(organizationId, row?.integrationId, async (tx) => {
+      return tx.audienceCommentDraft.updateMany({
+        where: {
+          organizationId,
+          threadId,
+          status: { in: ['PROPOSED', 'EDITED', 'APPROVED'] },
+        },
+        data: {
+          status: 'INVALIDATED_STALE',
+          invalidatedReason: reason,
+          scheduledSendAt: null,
+        },
+      });
     });
   }
 
@@ -871,6 +933,9 @@ export class AudienceCommentsRepository {
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await this.prisma.$transaction(async (transaction) => {
+          if (params.platform === 'youtube') {
+            await assertYouTubeWriteFence(transaction, organizationId, params.integrationId);
+          }
           const existing = await transaction.audienceCommentDelivery.findUnique({
             where: {
               organizationId_draftId_actionType: { organizationId, draftId, actionType },
@@ -1004,18 +1069,24 @@ export class AudienceCommentsRepository {
       autoReplyCount?: { increment: number };
     } = {}
   ) {
-    // A newer viewer reply may arrive while the provider request is in flight.
-    // Keep that comment open, while recording the successful older reply.
-    const updated = await this.prisma.audienceCommentThread.updateMany({
-      where: { organizationId, id: threadId, ...target, deletedRemoteAt: null },
-      data: { status: 'ANSWERED', unanswered: false, unread: false, ...counters },
+    const row = await this.prisma.audienceCommentThread.findFirst({
+      where: { organizationId, id: threadId },
+      select: { integrationId: true },
     });
-    if (!updated.count && Object.keys(counters).length) {
-      await this.prisma.audienceCommentThread.updateMany({
-        where: { organizationId, id: threadId },
-        data: counters,
+    return this.channelWrite(organizationId, row?.integrationId, async (tx) => {
+      // A newer viewer reply may arrive while the provider request is in flight.
+      // Keep that comment open, while recording the successful older reply.
+      const updated = await tx.audienceCommentThread.updateMany({
+        where: { organizationId, id: threadId, ...target, deletedRemoteAt: null },
+        data: { status: 'ANSWERED', unanswered: false, unread: false, ...counters },
       });
-    }
+      if (!updated.count && Object.keys(counters).length) {
+        await tx.audienceCommentThread.updateMany({
+          where: { organizationId, id: threadId },
+          data: counters,
+        });
+      }
+    });
   }
 
   async updateDelivery(
@@ -1032,9 +1103,15 @@ export class AudienceCommentsRepository {
       attemptCount?: number;
     }
   ) {
-    return this.prisma.audienceCommentDelivery.updateMany({
+    const row = await this.prisma.audienceCommentDelivery.findFirst({
       where: { organizationId, id: deliveryId },
-      data,
+      select: { integrationId: true },
+    });
+    return this.channelWrite(organizationId, row?.integrationId, async (tx) => {
+      return tx.audienceCommentDelivery.updateMany({
+        where: { organizationId, id: deliveryId },
+        data,
+      });
     });
   }
 
@@ -1110,22 +1187,32 @@ export class AudienceCommentsRepository {
     learningRuleJson?: Prisma.InputJsonValue;
     actorUserId?: string | null;
   }) {
-    return this.prisma.audienceCommentFeedbackEvent.create({
-      data: {
-        organizationId: params.organizationId,
-        integrationId: params.integrationId,
-        threadId: params.threadId,
-        draftId: params.draftId ?? null,
-        eventType: params.eventType,
-        suggestedText: params.suggestedText ?? null,
-        finalText: params.finalText ?? null,
-        editDiffSummary: params.editDiffSummary ?? null,
-        editShare: params.editShare ?? null,
-        reason: params.reason ?? null,
-        appliedToLearning: params.appliedToLearning ?? false,
-        learningRuleJson: params.learningRuleJson,
-        actorUserId: params.actorUserId ?? null,
-      },
+    return this.channelWrite(params.organizationId, params.integrationId, async (tx, youtube) => {
+      if (youtube && params.threadId !== 'manual-rule') {
+        // Explicit learning rules can refer to an existing feedback event rather than a thread.
+        const ruleSource = params.appliedToLearning && await tx.audienceCommentFeedbackEvent.findFirst({
+          where: { id: params.threadId, organizationId: params.organizationId, integrationId: params.integrationId },
+          select: { id: true },
+        });
+        if (!ruleSource) await this.assertThread(tx, params.organizationId, params.integrationId, params.threadId, params.draftId);
+      }
+      return tx.audienceCommentFeedbackEvent.create({
+        data: {
+          organizationId: params.organizationId,
+          integrationId: params.integrationId,
+          threadId: params.threadId,
+          draftId: params.draftId ?? null,
+          eventType: params.eventType,
+          suggestedText: params.suggestedText ?? null,
+          finalText: params.finalText ?? null,
+          editDiffSummary: params.editDiffSummary ?? null,
+          editShare: params.editShare ?? null,
+          reason: params.reason ?? null,
+          appliedToLearning: params.appliedToLearning ?? false,
+          learningRuleJson: params.learningRuleJson,
+          actorUserId: params.actorUserId ?? null,
+        },
+      });
     });
   }
 
@@ -1147,12 +1234,18 @@ export class AudienceCommentsRepository {
   }
 
   async revertFeedbackEvent(organizationId: string, eventId: string) {
-    return this.prisma.audienceCommentFeedbackEvent.updateMany({
+    const row = await this.prisma.audienceCommentFeedbackEvent.findFirst({
       where: { organizationId, id: eventId },
-      data: {
-        appliedToLearning: false,
-        revertedAt: new Date(),
-      },
+      select: { integrationId: true },
+    });
+    return this.channelWrite(organizationId, row?.integrationId, async (tx) => {
+      return tx.audienceCommentFeedbackEvent.updateMany({
+        where: { organizationId, id: eventId },
+        data: {
+          appliedToLearning: false,
+          revertedAt: new Date(),
+        },
+      });
     });
   }
 
@@ -1176,18 +1269,23 @@ export class AudienceCommentsRepository {
     actorUserId?: string | null;
     detailsJson?: Prisma.InputJsonValue;
   }) {
-    return this.prisma.audienceCommentAuditLog.create({
-      data: {
-        organizationId: params.organizationId,
-        integrationId: params.integrationId ?? null,
-        threadId: params.threadId ?? null,
-        draftId: params.draftId ?? null,
-        deliveryId: params.deliveryId ?? null,
-        action: params.action,
-        actorType: params.actorType,
-        actorUserId: params.actorUserId ?? null,
-        detailsJson: params.detailsJson,
-      },
+    return this.channelWrite(params.organizationId, params.integrationId, async (tx, youtube) => {
+      if (youtube && params.integrationId && params.threadId) {
+        await this.assertThread(tx, params.organizationId, params.integrationId, params.threadId, params.draftId);
+      }
+      return tx.audienceCommentAuditLog.create({
+        data: {
+          organizationId: params.organizationId,
+          integrationId: params.integrationId ?? null,
+          threadId: params.threadId ?? null,
+          draftId: params.draftId ?? null,
+          deliveryId: params.deliveryId ?? null,
+          action: params.action,
+          actorType: params.actorType,
+          actorUserId: params.actorUserId ?? null,
+          detailsJson: params.detailsJson,
+        },
+      });
     });
   }
 

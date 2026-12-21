@@ -252,14 +252,14 @@ chứng xác minh danh tính. Sau đó, chúng tôi sẽ xóa tài khoản cùng
 
 Những gì bạn có thể tự làm mà không cần hỏi chúng tôi:
 
-- ngắt kết nối một kênh mạng xã hội. Việc đăng bài lên đó dừng ngay lập tức và
+- ngắt kết nối một kênh mạng xã hội ngoài YouTube. Việc đăng bài lên đó dừng ngay lập tức và
   kênh biến mất khỏi giao diện. Bản ghi được đánh dấu là đã xóa nhưng vẫn nằm
   trong cơ sở dữ liệu cho đến khi dữ liệu tài khoản bị gỡ bỏ;
 - xóa bài đăng, tệp, chữ ký, bộ và webhook;
 - xóa mọi khóa nhà cung cấp AI mà bạn đã nhập;
 - hủy đăng ký bản tin bằng liên kết nằm trong chính email đó.
 
-Để ngừng thu thập bình luận YouTube mới, hãy tắt thu thập của kênh trong cài đặt hộp thư đến bình luận (Bình luận → Hộp thư đến → Cài đặt và nền tảng → Kênh → Nhận bình luận). Lịch sử hiện có được giữ lại và bạn vẫn có thể đăng video. Bạn có thể thu hồi quyền truy cập tài khoản Google tại [cài đặt các ứng dụng đã kết nối của Google](https://security.google.com/settings/security/permissions). Token của kênh và dữ liệu API có thể vẫn được lưu sau khi ngắt kết nối hoặc thu hồi quyền. Bạn có thể yêu cầu xóa dữ liệu Google và YouTube đã lưu, kể cả khi không xóa tài khoản Content Factory, qua thông tin liên hệ hỗ trợ ở mục 1. Xóa dữ liệu trong Content Factory không xóa video, bình luận hay dữ liệu khác trên YouTube. Hãy dùng chính YouTube để làm việc đó.
+Để ngừng thu thập bình luận YouTube mới, hãy tắt thu thập của kênh trong cài đặt hộp thư đến bình luận (Bình luận → Hộp thư đến → Cài đặt và nền tảng → Kênh → Nhận bình luận). Lịch sử hiện có được giữ lại và bạn vẫn có thể đăng video. Để xóa một kênh YouTube, hãy chọn Xóa trong menu của kênh. Chúng tôi yêu cầu thu hồi ngay lập tức quyền truy cập qua Google và xóa token của kênh cùng dữ liệu API YouTube đã lưu, bao gồm bình luận đã sao chép và dữ liệu phân tích. Nếu quyền truy cập qua Google được chia sẻ với các kết nối khác hoặc không thể xác định một cách an toàn, yêu cầu xóa sẽ bị từ chối. Bạn có thể thu hồi quyền truy cập của tất cả các kết nối dùng tài khoản Google đó tại [cài đặt các ứng dụng đã kết nối của Google](https://security.google.com/settings/security/permissions). Chúng tôi kiểm tra định kỳ xem quyền truy cập đã được thu hồi qua Google chưa và xóa token cùng dữ liệu API YouTube đã lưu khi phát hiện việc thu hồi. Nếu xảy ra lỗi tạm thời, việc xóa dữ liệu có thể mất nhiều thời gian hơn. Bạn có thể yêu cầu xóa dữ liệu Google và YouTube đã lưu, kể cả khi không xóa tài khoản Content Factory, qua thông tin liên hệ hỗ trợ ở mục 1. Xóa dữ liệu trong Content Factory không xóa video, bình luận hay dữ liệu khác trên YouTube. Hãy dùng chính YouTube để làm việc đó.
 
 ## 9. Độ tuổi
 
