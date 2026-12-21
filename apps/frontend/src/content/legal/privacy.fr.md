@@ -1,6 +1,6 @@
 ---
 title: Avis de confidentialité
-updated: 2026-08-27
+updated: 2026-12-21
 language: fr
 ---
 
@@ -155,6 +155,18 @@ de polices.
 Il n'y a pas de profilage. Il n'y a pas de décision automatisée vous concernant
 fondée sur vos données. Vos données ne sont pas vendues.
 
+### 2.7 Google et YouTube
+
+Lorsque vous vous connectez avec Google ou associez ce mode de connexion, nous demandons votre profil Google et votre adresse e-mail. Nous utilisons et conservons l'identifiant de votre compte Google et votre adresse e-mail pour identifier votre compte Content Factory.
+
+Content Factory utilise les services de l'API YouTube. Lors de la connexion à YouTube, nous accédons à votre profil Google et aux chaînes disponibles. Nous conservons l'identifiant, le nom, l'image et le nom d'utilisateur de la chaîne sélectionnée, ainsi que les jetons d'accès et d'actualisation OAuth. Le service peut ainsi agir en votre nom en arrière-plan, même lorsque le navigateur est fermé.
+
+Pour les fonctions de résultats et d'analyse, nous récupérons des informations sur les vidéos ainsi que les statistiques de la chaîne et des vidéos, notamment le nombre d'abonnés, les vues, les mentions J'aime, les commentaires et la durée de visionnage. Lorsque la collecte de commentaires est activée, nous récupérons et conservons les discussions et les réponses, avec les textes, dates, liens, identifiants, noms des auteurs et URL des images de profil, ainsi que les compteurs disponibles et le statut de modération. Les membres de l'espace de travail accèdent aux données des chaînes connectées selon leurs droits. Le service conserve une partie de ces statistiques sous forme de mesures historiques.
+
+Lors de la publication, le service transmet à YouTube la vidéo, la miniature si elle est fournie, le titre, la description, les tags, la catégorie et les paramètres de visibilité et d'audience. Pour publier des commentaires ou des réponses, il transmet le texte et l'identifiant de la vidéo ou du commentaire concerné. La collecte de commentaires est activée par défaut pour les chaînes YouTube connectées. Le mode de réponse par défaut de l'espace de travail est manuel.
+
+Lors de l'utilisation des fonctions d'IA pour les commentaires, le fournisseur du modèle configuré peut recevoir le nom de l'auteur et le texte du commentaire, l'historique de la discussion, des détails de la publication et le contexte de l'espace de travail afin de classer les commentaires ou de proposer des réponses. Si les notifications Telegram sont configurées, les destinataires désignés peuvent recevoir des informations sur la chaîne et la publication, l'auteur et le texte du commentaire, des brouillons de réponse et des données de classification. Consultez les [Règles de confidentialité de Google](https://policies.google.com/privacy) pour le traitement des données par Google.
+
 ## 3. Pourquoi ces données sont utilisées
 
 - Adresse et mot de passe — pour que vous puissiez vous connecter et que nous
@@ -163,8 +175,7 @@ fondée sur vos données. Vos données ne sont pas vendues.
   d'inscription et les tentatives de deviner les mots de passe.
 - Contenu de l'espace de travail — pour que le service fasse ce pour quoi vous
   l'utilisez.
-- Jetons des canaux connectés — pour publier les publications là où vous l'avez
-  demandé.
+- Jetons des canaux connectés — pour les fonctions de publication, de statistiques et de commentaires des canaux connectés.
 - Compteurs des pages publiques — pour savoir si le produit fonctionne, sans
   surveiller les gens.
 - Rapports d'erreur — pour réparer ce qui casse.
@@ -189,6 +200,7 @@ un document distinct, « Destinataires des données ». En bref :
 - notre propre collecteur d'erreurs, sur notre propre hôte, reçoit ce que décrit
   la section 2.5 ;
 - Telegram intervient si vous vous connectez par Telegram ;
+- Google reçoit les demandes de connexion et les requêtes relatives aux fonctions YouTube décrites à la section 2.7;
 - OpenAI, OpenRouter et Tavily reçoivent des prompts, du texte de publication et
   des requêtes de recherche — mais seulement si un espace de travail configure
   lui-même l'IA. Les clés d'une organisation ne servent jamais pour une autre ;
@@ -209,8 +221,7 @@ newsletter et le collecteur d'erreurs tournent tous dessus.
 Une partie du courrier de service part par Resend, une entreprise des
 États-Unis, qui envoie le courrier de ce produit depuis la région `eu-west-1`.
 Cela veut dire que votre adresse e-mail et le texte d'un message de service
-quittent les Pays-Bas. Rien d'autre ne les quitte, sauf si vous connectez
-vous-même l'IA, un canal de réseau social ou un webhook.
+quittent les Pays-Bas. Les services de connexion externes, les plateformes connectées, l'IA, les notifications et les webhooks peuvent également impliquer des transferts de données à leurs fournisseurs, comme décrit ci-dessus.
 
 ## 6. Combien de temps les données sont conservées
 
@@ -264,6 +275,8 @@ Ce que vous pouvez faire vous-même, sans nous le demander :
   webhooks ;
 - supprimer les clés de fournisseurs d'IA que vous avez saisies ;
 - vous désabonner de la newsletter avec le lien contenu dans l'e-mail lui-même.
+
+Pour arrêter la collecte de nouveaux commentaires YouTube, désactivez la collecte de la chaîne dans les paramètres de la boîte de réception des commentaires (Commentaires → Boîte de réception → Paramètres et plateformes → Canaux → Recevoir les commentaires). L'historique est conservé et la publication de vidéos reste possible. Vous pouvez révoquer l'accès à votre compte Google dans les [paramètres des applications connectées de Google](https://security.google.com/settings/security/permissions). Les jetons de chaîne et les données de l'API peuvent rester stockés après la déconnexion ou la révocation. Vous pouvez demander la suppression des données Google et YouTube conservées, y compris sans supprimer votre compte Content Factory, auprès des contacts d'assistance de la section 1. La suppression des données chez Content Factory ne supprime pas les vidéos, commentaires ni autres données sur YouTube. Pour cela, utilisez YouTube directement.
 
 ## 9. Âge
 

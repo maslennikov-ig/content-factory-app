@@ -1,6 +1,6 @@
 ---
 title: Nutzungsbedingungen
-updated: 2026-08-22
+updated: 2026-12-21
 language: de
 ---
 
@@ -74,6 +74,8 @@ hinausgehen.
 Wenn Sie einen Kanal eines sozialen Netzwerks verbinden, gehen Ihr Beitrag und
 seine Dateien an die API dieses Netzwerks. Was dort geschieht, richtet sich nach
 dessen Regeln, nicht nach unseren.
+
+Content Factory nutzt YouTube-API-Dienste. Indem Sie Content Factory nutzen, stimmen Sie auch den [Nutzungsbedingungen von YouTube](https://www.youtube.com/t/terms) zu. Verbinden Sie nur Kanäle, zu deren Verwaltung Sie berechtigt sind, und prüfen Sie vor dem Veröffentlichen den ausgewählten Kanal, Videoinhalt sowie Zielgruppen- und Sichtbarkeitseinstellungen.
 
 Wenn ein Arbeitsbereich KI einrichtet, gehen Prompts, Beitragstexte und
 Suchanfragen an den Anbieter, den er gewählt hat: OpenAI, OpenRouter oder

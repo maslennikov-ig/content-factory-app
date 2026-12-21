@@ -1,6 +1,6 @@
 ---
 title: Datenschutzhinweis
-updated: 2026-08-27
+updated: 2026-12-21
 language: de
 ---
 
@@ -155,6 +155,18 @@ einem Schrift-CDN.
 Es gibt kein Profiling. Es gibt keine automatisierte Entscheidungsfindung über
 Sie auf Basis Ihrer Daten. Ihre Daten werden nicht verkauft.
 
+### 2.7 Google und YouTube
+
+Wenn Sie sich über Google anmelden oder diese Anmeldemethode verknüpfen, fragen wir Ihr Google-Profil und Ihre E-Mail-Adresse ab. Wir verwenden und speichern Ihre Google-Konto-ID und E-Mail-Adresse, um Ihr Content-Factory-Konto zu identifizieren.
+
+Content Factory nutzt YouTube-API-Dienste. Beim Verbinden von YouTube greifen wir auf Ihr Google-Profil und die verfügbaren Kanäle zu. Wir speichern die ID, den Namen, das Bild und den Nutzernamen des ausgewählten Kanals sowie OAuth-Zugriffs- und Aktualisierungstoken. Damit kann der Dienst in Ihrem Namen auch bei geschlossenem Browser im Hintergrund arbeiten.
+
+Für die Ergebnis- und Analysefunktionen rufen wir Informationen zu Videos, Kanalstatistiken und Videokennzahlen ab, darunter Abonnentenzahl, Aufrufe, Likes, Kommentare und Wiedergabezeit. Wenn die Kommentarerfassung aktiviert ist, rufen wir Diskussionen und Antworten ab und speichern sie, einschließlich Texten, Daten, Links, Kennungen, Autorennamen und Profilbild-URLs sowie verfügbarer Zählwerte und Moderationsstatus. Die Daten verbundener Kanäle stehen den Mitgliedern des Arbeitsbereichs entsprechend ihren Zugriffsrechten zur Verfügung. Einige dieser Statistiken speichert der Dienst als historische Messwerte.
+
+Beim Veröffentlichen übermittelt der Dienst das Video, ein gegebenenfalls bereitgestelltes Vorschaubild, Titel, Beschreibung, Tags, Kategorie sowie Sichtbarkeits- und Zielgruppeneinstellungen an YouTube. Für Kommentare oder Antworten übermittelt er den Text und die jeweilige Video- oder Kommentar-ID. Bei verbundenen YouTube-Kanälen ist die Kommentarerfassung standardmäßig aktiviert. Der Standardmodus für Antworten im Arbeitsbereich ist manuell.
+
+Bei der Nutzung von KI-Kommentarfunktionen kann der konfigurierte Modellanbieter Autorennamen, Kommentartexte, Diskussionsverlauf, Angaben zur Veröffentlichung und den Kontext des Arbeitsbereichs erhalten, um Kommentare zu klassifizieren oder Antwortentwürfe zu erstellen. Wenn Telegram-Benachrichtigungen eingerichtet sind, können die vorgesehenen Empfänger Kanal- und Veröffentlichungsdetails, Autor und Text des Kommentars, Antwortentwürfe und Klassifizierungsdaten erhalten. Informationen zur Datenverarbeitung durch Google finden Sie in der [Datenschutzerklärung von Google](https://policies.google.com/privacy).
+
 ## 3. Wozu diese Daten verwendet werden
 
 - Adresse und Passwort — damit Sie sich anmelden können und wir Ihr Konto von
@@ -162,8 +174,7 @@ Sie auf Basis Ihrer Daten. Ihre Daten werden nicht verkauft.
 - IP-Adresse und User-Agent bei der Registrierung — um mit Missbrauch der
   Registrierung und dem Erraten von Passwörtern umzugehen.
 - Inhalte des Arbeitsbereichs — damit der Dienst das tut, wofür Sie ihn nutzen.
-- Token verbundener Kanäle — um Beiträge dorthin zu veröffentlichen, wohin Sie
-  es angewiesen haben.
+- Token verbundener Kanäle — für Veröffentlichungen, Statistiken und Kommentarfunktionen der verbundenen Kanäle.
 - Zähler der öffentlichen Seiten — um zu wissen, ob das Produkt funktioniert,
   ohne Menschen zu beobachten.
 - Fehlerberichte — um zu reparieren, was kaputtgeht.
@@ -186,6 +197,7 @@ einem eigenen Dokument, „Datenempfänger“. Kurz gefasst:
 - unser eigener Fehlersammler, auf unserem eigenen Host, erhält das, was
   Abschnitt 2.5 beschreibt;
 - Telegram ist beteiligt, wenn Sie sich über Telegram anmelden;
+- Google erhält die Anmeldeanfragen und Anfragen für die in Abschnitt 2.7 beschriebenen YouTube-Funktionen;
 - OpenAI, OpenRouter und Tavily erhalten Prompts, Beitragstexte und
   Suchanfragen — aber nur, wenn ein Arbeitsbereich KI selbst einrichtet. Die
   Schlüssel einer Organisation werden nie für eine andere verwendet;
@@ -206,8 +218,7 @@ Newsletter-System und der Fehlersammler laufen alle darauf.
 Ein Teil der Service-E-Mails geht über Resend hinaus, ein Unternehmen in den
 Vereinigten Staaten, das die Post dieses Produkts aus der Region `eu-west-1`
 versendet. Das heißt, Ihre E-Mail-Adresse und der Text einer Service-Nachricht
-verlassen die Niederlande. Sonst nichts, es sei denn, Sie verbinden selbst KI,
-einen Kanal eines sozialen Netzwerks oder einen Webhook.
+verlassen die Niederlande. Auch externe Anmeldedienste, verbundene Plattformen, KI, Benachrichtigungen und Webhooks können wie oben beschrieben Daten an ihre Anbieter übertragen.
 
 ## 6. Wie lange Daten aufbewahrt werden
 
@@ -258,6 +269,8 @@ Was Sie selbst tun können, ohne uns zu fragen:
 - Beiträge, Dateien, Signaturen, Sets und Webhooks löschen;
 - alle von Ihnen eingegebenen Schlüssel von KI-Anbietern löschen;
 - den Newsletter über den Link in der E-Mail selbst abbestellen.
+
+Um keine neuen YouTube-Kommentare mehr abzurufen, deaktivieren Sie die Kommentarerfassung für den betreffenden Kanal in den Einstellungen des Kommentar-Posteingangs (Kommentare → Posteingang → Einstellungen und Plattformen → Kanäle → Kommentare empfangen). Der bisherige Verlauf bleibt erhalten und Videos können weiterhin veröffentlicht werden. Den Zugriff auf Ihr Google-Konto können Sie in den [Google-Einstellungen für verbundene Anwendungen](https://security.google.com/settings/security/permissions) widerrufen. Kanaltoken und API-Daten können nach der Trennung oder dem Widerruf in unserem Speicher verbleiben. Über die Supportkontakte in Abschnitt 1 können Sie die Löschung gespeicherter Google- und YouTube-Daten auch ohne Löschung Ihres Content-Factory-Kontos beantragen. Die Löschung bei Content Factory löscht keine Videos, Kommentare oder sonstigen Daten auf YouTube. Verwenden Sie dafür YouTube selbst.
 
 ## 9. Alter
 

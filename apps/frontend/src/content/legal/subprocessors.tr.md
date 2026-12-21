@@ -1,6 +1,6 @@
 ---
 title: Veri Alıcıları
-updated: 2026-08-20
+updated: 2026-12-21
 language: tr
 ---
 
@@ -123,6 +123,12 @@ verdiğiniz adrese. Ürüne, içerik çekeceği bir bağlantı verirseniz, sunuc
 kendi adına gider.
 
 **Ne zaman.** Yalnızca sizin doğrudan eyleminizle. Adresi siz seçersiniz.
+
+### 4.5 Google ve YouTube
+
+Google, harici giriş hizmetini ve YouTube API Hizmetlerini sağlar. Google, verileri kendi politikalarına göre işler. Google ile giriş yapıldığında Google ile kimlik doğrulama istekleri gönderilip alınır. YouTube bağlandığında erişim ve jeton yenileme istekleri, kanal ve video bilgisi istekleri, istatistik ve yorum sorguları ile [Gizlilik Bildirimi](/privacy) belgesinin 2.7 bölümünde açıklanan video, yayın ayarları ve yorum veya yanıt verileri Google'a gönderilir. Erişimi [Google bağlı uygulama ayarları](https://security.google.com/settings/security/permissions) üzerinden iptal edebilirsiniz.
+
+Yorumlarla ilgili yapay zekâ özellikleri kullanıldığında yapılandırılan model sağlayıcısı, yorumları sınıflandırmak veya yanıt taslağı hazırlamak için yazarın adını, yorum metnini, konuşma geçmişini, yayın ayrıntılarını ve çalışma alanı bağlamını alabilir. Telegram bildirimleri yapılandırılmışsa belirlenen alıcılara kanal ve yayın ayrıntıları, yorumun yazarı ve metni, yanıt taslakları ve sınıflandırma verileri gönderilebilir. Google'ın veri işleme uygulamaları için [Google Gizlilik Politikası](https://policies.google.com/privacy) belgesine bakın.
 
 ## 5. Bu üründe olmayanlar
 

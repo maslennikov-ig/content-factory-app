@@ -1,6 +1,6 @@
 ---
 title: Kullanım Koşulları
-updated: 2026-08-22
+updated: 2026-12-21
 language: tr
 ---
 
@@ -68,6 +68,8 @@ söylediğiniz yere göndermek ve bir yayın hazırlanırken işlemek.
 
 Bir sosyal ağ kanalı bağladığınızda, gönderiniz ve dosyaları o ağın API'sine
 gider. Orada ne olacağını bizim değil, onun kuralları belirler.
+
+Content Factory, YouTube API Hizmetlerini kullanır. Content Factory'yi kullanarak [YouTube Hizmet Şartları](https://www.youtube.com/t/terms) belgesini de kabul edersiniz. Yönetme yetkiniz olan kanalları bağlayın ve yayımlamadan önce seçilen kanalı, video içeriğini, hedef kitle ve görünürlük ayarlarını kontrol edin.
 
 Bir çalışma alanı yapay zekâyı yapılandırdığında, istemler, gönderi metinleri ve
 arama sorguları seçtiği sağlayıcıya gider: OpenAI, OpenRouter ya da Tavily. Bu

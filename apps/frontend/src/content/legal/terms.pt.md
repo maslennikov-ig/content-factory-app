@@ -1,6 +1,6 @@
 ---
 title: Termos de uso
-updated: 2026-08-22
+updated: 2026-12-21
 language: pt
 ---
 
@@ -71,6 +71,8 @@ saiam.
 Quando você conecta um canal de rede social, sua publicação e os arquivos dela
 vão para a API dessa rede. O que acontece lá é regido pelas regras dela, não
 pelas nossas.
+
+O Content Factory usa os serviços da API do YouTube. Ao usar o Content Factory, você também concorda com os [Termos de Serviço do YouTube](https://www.youtube.com/t/terms). Conecte canais que você tem autorização para gerenciar e confira o canal escolhido, o conteúdo do vídeo e as configurações de público e visibilidade antes de publicar.
 
 Quando um espaço de trabalho configura a IA, os prompts, os textos das
 publicações e as consultas de busca vão para o provedor que ele escolheu:

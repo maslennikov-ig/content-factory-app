@@ -1,6 +1,6 @@
 ---
 title: 数据接收方
-updated: 2026-08-20
+updated: 2026-12-21
 language: zh
 ---
 
@@ -87,6 +87,12 @@ language: zh
 **什么会发过去。** 如果您设置了 Webhook——整个帖子对象，发往您给出的地址。如果您给产品一个用于抓取内容的链接，服务器会以自己的名义去取。
 
 **什么时候。** 只在您直接采取行动时。地址由您选择。
+
+### 4.5 Google 和 YouTube
+
+Google 提供外部登录服务及 YouTube API 服务，并根据其自身政策处理数据。通过 Google 登录时，会与 Google 交换身份验证请求。连接 YouTube 后，Google 将收到访问和令牌刷新请求、频道及视频信息请求、统计及评论查询，以及[隐私声明](/privacy)第 2.7 节所述的视频、发布设置及评论或回复数据。您可在 [Google 已连接应用设置](https://security.google.com/settings/security/permissions) 中撤销访问权限。
+
+使用 AI 评论功能时，配置的模型提供商可能会收到作者姓名和评论文字、讨论历史、发布内容详情和工作区上下文，以便分类评论或起草回复。如果配置了 Telegram 通知，指定接收人可能会收到频道及发布内容详情、评论作者及文字、回复草稿和分类数据。Google 如何处理数据，请参阅 [Google 隐私权政策](https://policies.google.com/privacy)。
 
 ## 5. 本产品没有的东西
 

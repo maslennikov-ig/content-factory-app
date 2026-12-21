@@ -1,6 +1,6 @@
 ---
 title: Terms of Use
-updated: 2026-08-22
+updated: 2026-12-21
 language: en
 ---
 
@@ -67,6 +67,8 @@ The content is your responsibility. We do not review posts before they go out.
 
 When you connect a social network channel, your post and its files go to that
 network's API. What happens there is governed by its rules, not ours.
+
+Content Factory uses YouTube API Services. By using Content Factory, you also agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms). Connect channels you are entitled to manage, and check the chosen channel, video content, audience and visibility settings before publishing.
 
 When a workspace configures AI, prompts, post text and search queries go to the
 provider it chose: OpenAI, OpenRouter or Tavily. Without that configuration

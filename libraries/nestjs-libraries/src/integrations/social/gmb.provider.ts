@@ -18,12 +18,34 @@ import { Rules } from '@contentfactory/nestjs-libraries/chat/rules.description.d
 import { GmbSettingsDto } from '@contentfactory/nestjs-libraries/dtos/posts/providers-settings/gmb.settings.dto';
 import { loadGoogleApis } from '@contentfactory/nestjs-libraries/integrations/social/google.sdk';
 
-const clientAndGmb = async () => {
+const dedicatedGmbCredentials = () => {
+  const clientId = process.env.GOOGLE_GMB_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_GMB_CLIENT_SECRET;
+  if (
+    !clientId?.trim() ||
+    !clientSecret?.trim() ||
+    clientId.trim() === process.env.YOUTUBE_CLIENT_ID?.trim()
+  ) {
+    return null;
+  }
+  return { clientId, clientSecret };
+};
+
+const clientAndGmb = async (legacyRefresh = false) => {
+  // Only existing refresh grants may use the former credential fallback.
+  const credentials = legacyRefresh
+    ? {
+        clientId: process.env.GOOGLE_GMB_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID,
+        clientSecret:
+          process.env.GOOGLE_GMB_CLIENT_SECRET || process.env.YOUTUBE_CLIENT_SECRET,
+      }
+    : dedicatedGmbCredentials();
+  if (!credentials) {
+    throw new Error('Google My Business connection is not configured');
+  }
   const { google } = await loadGoogleApis();
   const client = new google.auth.OAuth2({
-    clientId: process.env.GOOGLE_GMB_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID,
-    clientSecret:
-      process.env.GOOGLE_GMB_CLIENT_SECRET || process.env.YOUTUBE_CLIENT_SECRET,
+    ...credentials,
     redirectUri: `${process.env.FRONTEND_URL}/integrations/social/gmb`,
   });
 
@@ -51,6 +73,10 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
   ];
   editor = 'normal' as const;
   dto = GmbSettingsDto;
+
+  isConnectionConfigured() {
+    return dedicatedGmbCredentials() !== null;
+  }
 
   maxLength() {
     return 1500;
@@ -135,7 +161,7 @@ export class GmbProvider extends SocialAbstract implements SocialProvider {
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
-    const { client, oauth2 } = await clientAndGmb();
+    const { client, oauth2 } = await clientAndGmb(true);
     client.setCredentials({ refresh_token });
     const { credentials } = await client.refreshAccessToken();
     const user = oauth2(client);

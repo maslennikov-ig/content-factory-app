@@ -1,6 +1,6 @@
 ---
 title: Aviso de privacidad
-updated: 2026-08-27
+updated: 2026-12-21
 language: es
 ---
 
@@ -148,6 +148,18 @@ desde una CDN de fuentes.
 No hay elaboración de perfiles. No hay decisiones automatizadas sobre usted
 basadas en sus datos. Sus datos no se venden.
 
+### 2.7 Google y YouTube
+
+Al iniciar sesión con Google o vincular ese método de acceso, solicitamos su perfil de Google y su dirección de correo electrónico. Utilizamos y conservamos el identificador de su cuenta de Google y su correo electrónico para identificar su cuenta de Content Factory.
+
+Content Factory utiliza los servicios de la API de YouTube. Al conectar YouTube, accedemos a su perfil de Google y a los canales disponibles. Conservamos el identificador, nombre, imagen y nombre de usuario del canal seleccionado, así como los tokens de acceso y actualización de OAuth. Estos permiten al servicio actuar en su nombre en segundo plano, incluso cuando el navegador está cerrado.
+
+Para las funciones de resultados y análisis, obtenemos información sobre los vídeos, estadísticas del canal y métricas de los vídeos, incluidos el número de suscriptores, las visualizaciones, los Me gusta, los comentarios y el tiempo de visualización. Cuando se activa la recopilación de comentarios, obtenemos y guardamos conversaciones y respuestas, incluidos textos, fechas, enlaces, identificadores, nombres de autores y URL de sus imágenes de perfil, recuentos disponibles y estados de moderación. Los datos de los canales conectados están disponibles para los miembros del espacio de trabajo según sus permisos. El servicio conserva algunas de estas estadísticas como mediciones históricas.
+
+Al publicar, el servicio envía a YouTube el vídeo, la miniatura si se ha proporcionado, el título, la descripción, las etiquetas, la categoría y los ajustes de visibilidad y audiencia. Para publicar comentarios o respuestas, envía el texto y el identificador correspondiente del vídeo o comentario. La recopilación de comentarios está activada por defecto para los canales de YouTube conectados. El modo de respuesta predeterminado del espacio de trabajo es manual.
+
+Al usar las funciones de IA para comentarios, el proveedor del modelo configurado puede recibir el nombre del autor y el texto del comentario, el historial de la conversación, detalles de la publicación y contexto del espacio de trabajo para clasificar comentarios o redactar respuestas. Si se configuran notificaciones de Telegram, los destinatarios designados pueden recibir detalles del canal y de la publicación, el autor y el texto del comentario, borradores de respuesta y datos de clasificación. Consulte la [Política de Privacidad de Google](https://policies.google.com/privacy) para conocer cómo Google trata los datos.
+
 ## 3. Para qué se usan estos datos
 
 - Dirección y contraseña — para que pueda iniciar sesión y para que podamos
@@ -156,8 +168,7 @@ basadas en sus datos. Sus datos no se venden.
   registro y a los intentos de adivinar contraseñas.
 - Contenido del espacio de trabajo — para que el servicio haga aquello para lo
   que usted vino.
-- Tokens de los canales conectados — para publicar las publicaciones donde usted
-  indicó.
+- Tokens de los canales conectados — para las funciones de publicación, estadísticas y comentarios de los canales conectados.
 - Contadores de las páginas públicas — para saber si el producto funciona, sin
   vigilar a las personas.
 - Informes de error — para arreglar lo que se rompe.
@@ -181,6 +192,7 @@ aparte, «Destinatarios de los datos». En resumen:
 - nuestro propio recolector de errores, en nuestro propio host, recibe lo que
   describe la sección 2.5;
 - Telegram interviene si inicia sesión a través de Telegram;
+- Google recibe las solicitudes de inicio de sesión y las de las funciones de YouTube descritas en el apartado 2.7;
 - OpenAI, OpenRouter y Tavily reciben prompts, textos de publicaciones y
   consultas de búsqueda, pero solo si un espacio de trabajo configura la IA por
   su cuenta. Las claves de una organización nunca se usan para otra;
@@ -201,8 +213,7 @@ de boletines y el recolector de errores funcionan todos en él.
 Parte del correo de servicio sale a través de Resend, una empresa de Estados
 Unidos, que envía el correo de este producto desde la región `eu-west-1`. Eso
 significa que su dirección de correo y el texto de un mensaje de servicio salen
-de los Países Bajos. Nada más lo hace, salvo que usted mismo conecte IA, un
-canal de red social o un webhook.
+de los Países Bajos. El acceso mediante servicios externos, las plataformas conectadas, la IA, las notificaciones y los webhooks también pueden implicar transferencias de datos a sus proveedores, según se ha descrito.
 
 ## 6. Cuánto tiempo se guardan los datos
 
@@ -252,6 +263,8 @@ Lo que puede hacer usted mismo, sin pedírnoslo:
 - borrar publicaciones, archivos, firmas, conjuntos y webhooks;
 - borrar cualquier clave de proveedor de IA que haya introducido;
 - darse de baja del boletín con el enlace del propio correo.
+
+Para dejar de recopilar nuevos comentarios de YouTube, desactive la recopilación del canal en los ajustes de la bandeja de entrada de comentarios (Comentarios → Bandeja de entrada → Ajustes y plataformas → Canales → Recibir comentarios). Se conserva el historial y sigue siendo posible publicar vídeos. Puede revocar el acceso a su cuenta de Google en los [ajustes de aplicaciones conectadas de Google](https://security.google.com/settings/security/permissions). Los tokens del canal y los datos de la API pueden permanecer almacenados tras la desconexión o revocación. Puede solicitar la eliminación de los datos de Google y YouTube conservados, incluso sin borrar su cuenta de Content Factory, a través de los contactos de asistencia del apartado 1. La eliminación de datos en Content Factory no borra los vídeos, comentarios u otros datos de YouTube. Para ello, utilice el propio YouTube.
 
 ## 9. Edad
 

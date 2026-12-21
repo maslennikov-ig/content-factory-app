@@ -1,6 +1,6 @@
 ---
 title: Destinatários dos dados
-updated: 2026-08-20
+updated: 2026-12-21
 language: pt
 ---
 
@@ -123,6 +123,12 @@ publicação, para o endereço que você informou. Se você dá ao produto um li
 para puxar conteúdo, o servidor o acessa em nome próprio.
 
 **Quando.** Só por ação direta sua. Você escolhe o endereço.
+
+### 4.5 Google e YouTube
+
+O Google fornece o serviço de login externo e os serviços da API do YouTube. O Google trata os dados de acordo com suas próprias políticas. O login com o Google envolve a troca de solicitações de autenticação com o Google. Ao conectar o YouTube, o Google recebe solicitações de acesso e atualização de tokens, informações sobre canais e vídeos, consultas de estatísticas e comentários, bem como vídeos, configurações de publicação e dados de comentários ou respostas descritos na seção 2.7 do [Aviso de privacidade](/privacy). Você pode revogar o acesso nas [configurações de aplicativos conectados do Google](https://security.google.com/settings/security/permissions).
+
+Ao usar os recursos de IA para comentários, o provedor do modelo configurado pode receber o nome do autor e o texto do comentário, histórico da conversa, detalhes da publicação e contexto do espaço de trabalho para classificar comentários ou preparar respostas. Se as notificações do Telegram forem configuradas, os destinatários designados poderão receber detalhes do canal e da publicação, autor e texto do comentário, rascunhos de respostas e dados de classificação. Veja a [Política de Privacidade do Google](https://policies.google.com/privacy) para saber como o Google trata os dados.
 
 ## 5. O que este produto não tem
 

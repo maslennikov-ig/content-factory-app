@@ -1,6 +1,6 @@
 ---
 title: Điều khoản sử dụng
-updated: 2026-08-22
+updated: 2026-12-21
 language: vi
 ---
 
@@ -72,6 +72,8 @@ chúng đi ra ngoài.
 Khi bạn kết nối một kênh mạng xã hội, bài đăng của bạn và các tệp của nó đi đến
 API của mạng đó. Những gì xảy ra ở đó chịu sự điều chỉnh của quy tắc bên họ,
 không phải của chúng tôi.
+
+Content Factory sử dụng các dịch vụ API của YouTube. Khi sử dụng Content Factory, bạn cũng đồng ý với [Điều khoản dịch vụ của YouTube](https://www.youtube.com/t/terms). Hãy kết nối những kênh mà bạn có quyền quản lý và kiểm tra kênh đã chọn, nội dung video, thiết lập về đối tượng xem và chế độ hiển thị trước khi đăng.
 
 Khi một không gian làm việc cấu hình AI, prompt, nội dung bài đăng và truy vấn
 tìm kiếm đi đến nhà cung cấp mà nó đã chọn: OpenAI, OpenRouter hoặc Tavily. Không

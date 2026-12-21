@@ -145,6 +145,8 @@ export interface SocialProvider
   extends IAuthenticator,
     ISocialMediaIntegration {
   identifier: string;
+  /** Whether new connections may be offered for the current server configuration. */
+  isConnectionConfigured?(): boolean;
   /** Provider-side authenticated account capability lookup; never a client assertion. */
   readAccountType?(integration: Integration): Promise<'business' | 'creator' | 'unknown'>;
   nativeEditorialSettings?(assets: Pick<ProductionAssetV1, 'mediaId'|'kind'|'role'|'url'>[]): Record<string, JsonValueV1>;

@@ -1,6 +1,6 @@
 ---
 title: Bên nhận dữ liệu
-updated: 2026-08-20
+updated: 2026-12-21
 language: vi
 ---
 
@@ -125,6 +125,12 @@ dữ liệu sau đó chịu sự điều chỉnh của quy tắc bên nền tả
 chủ sẽ tự nó đi lấy.
 
 **Khi nào.** Chỉ khi bạn trực tiếp hành động. Bạn chọn địa chỉ.
+
+### 4.5 Google và YouTube
+
+Google cung cấp dịch vụ đăng nhập bên ngoài và các dịch vụ API của YouTube. Google xử lý dữ liệu theo chính sách của mình. Đăng nhập bằng Google bao gồm trao đổi yêu cầu xác thực với Google. Khi kết nối YouTube, Google nhận yêu cầu truy cập và làm mới token, yêu cầu thông tin kênh và video, truy vấn thống kê và bình luận, cũng như video, thiết lập đăng và dữ liệu bình luận hoặc phản hồi được mô tả trong mục 2.7 của [Thông báo quyền riêng tư](/privacy). Bạn có thể thu hồi quyền tại [cài đặt các ứng dụng đã kết nối của Google](https://security.google.com/settings/security/permissions).
+
+Khi sử dụng tính năng AI cho bình luận, nhà cung cấp mô hình đã cấu hình có thể nhận tên tác giả và nội dung bình luận, lịch sử cuộc thảo luận, chi tiết bài đăng và ngữ cảnh không gian làm việc để phân loại bình luận hoặc soạn câu trả lời. Nếu cấu hình thông báo Telegram, người nhận được chỉ định có thể nhận thông tin chi tiết về kênh và bài đăng, tác giả và nội dung bình luận, bản nháp phản hồi và dữ liệu phân loại. Xem [Chính sách quyền riêng tư của Google](https://policies.google.com/privacy) để biết cách Google xử lý dữ liệu.
 
 ## 5. Những gì sản phẩm này không có
 

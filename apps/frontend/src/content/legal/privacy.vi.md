@@ -1,6 +1,6 @@
 ---
 title: Thông báo về quyền riêng tư
-updated: 2026-08-27
+updated: 2026-12-21
 language: vi
 ---
 
@@ -143,6 +143,18 @@ của chúng tôi, không phải từ một CDN phông chữ.
 Không có việc lập hồ sơ hành vi. Không có quyết định tự động nào về bạn dựa trên
 dữ liệu của bạn. Dữ liệu của bạn không bị bán.
 
+### 2.7 Google và YouTube
+
+Khi bạn đăng nhập bằng Google hoặc liên kết phương thức đăng nhập này, chúng tôi yêu cầu hồ sơ Google và địa chỉ email của bạn. Chúng tôi sử dụng và lưu mã định danh tài khoản Google cùng địa chỉ email để xác định tài khoản Content Factory của bạn.
+
+Content Factory sử dụng các dịch vụ API của YouTube. Khi kết nối YouTube, chúng tôi truy cập hồ sơ Google và các kênh có sẵn. Chúng tôi lưu mã định danh, tên, hình ảnh và tên người dùng của kênh đã chọn, cùng với token truy cập và làm mới OAuth. Nhờ đó, dịch vụ có thể thay mặt bạn thực hiện công việc trong nền ngay cả khi trình duyệt đã đóng.
+
+Để cung cấp tính năng kết quả và phân tích, chúng tôi lấy thông tin video, số liệu thống kê của kênh và các chỉ số video, bao gồm số người đăng ký, lượt xem, lượt thích, bình luận và thời gian xem. Khi bật thu thập bình luận, chúng tôi lấy và lưu các cuộc thảo luận và phản hồi, bao gồm văn bản, ngày tháng, liên kết, mã định danh, tên tác giả và URL ảnh hồ sơ, số lượng hiện có và trạng thái kiểm duyệt. Thành viên không gian làm việc có thể truy cập dữ liệu kênh đã kết nối theo quyền của mình. Dịch vụ lưu một số số liệu thống kê này dưới dạng các số đo lịch sử.
+
+Khi đăng, dịch vụ gửi tới YouTube video, hình thu nhỏ nếu được cung cấp, tiêu đề, mô tả, thẻ, danh mục và các thiết lập về chế độ hiển thị và đối tượng xem. Để đăng bình luận hoặc phản hồi, dịch vụ gửi văn bản và mã định danh video hoặc bình luận tương ứng. Tính năng thu thập bình luận mặc định được bật đối với các kênh YouTube đã kết nối. Chế độ trả lời mặc định của không gian làm việc là thủ công.
+
+Khi sử dụng tính năng AI cho bình luận, nhà cung cấp mô hình đã cấu hình có thể nhận tên tác giả và nội dung bình luận, lịch sử cuộc thảo luận, chi tiết bài đăng và ngữ cảnh không gian làm việc để phân loại bình luận hoặc soạn câu trả lời. Nếu cấu hình thông báo Telegram, người nhận được chỉ định có thể nhận thông tin chi tiết về kênh và bài đăng, tác giả và nội dung bình luận, bản nháp phản hồi và dữ liệu phân loại. Xem [Chính sách quyền riêng tư của Google](https://policies.google.com/privacy) để biết cách Google xử lý dữ liệu.
+
 ## 3. Vì sao dữ liệu này được dùng
 
 - Địa chỉ và mật khẩu — để bạn có thể đăng nhập và để chúng tôi phân biệt được
@@ -150,7 +162,7 @@ dữ liệu của bạn. Dữ liệu của bạn không bị bán.
 - Địa chỉ IP và User-Agent lúc đăng ký — để đối phó với việc lạm dụng đăng ký và
   dò mật khẩu.
 - Nội dung không gian làm việc — để dịch vụ làm đúng việc bạn tìm đến nó.
-- Token của các kênh đã kết nối — để đăng bài ở nơi bạn đã chỉ định.
+- Token của các kênh đã kết nối — phục vụ các tính năng đăng bài, thống kê và bình luận của các kênh đã kết nối.
 - Bộ đếm của các trang công khai — để biết sản phẩm có chạy được không, mà không
   cần theo dõi con người.
 - Báo cáo lỗi — để sửa những gì hỏng.
@@ -173,6 +185,7 @@ liệu riêng, “Bên nhận dữ liệu”. Nói ngắn gọn:
 - bộ thu thập lỗi của chính chúng tôi, trên máy chủ của chính chúng tôi, nhận
   những gì mục 2.5 mô tả;
 - Telegram tham gia nếu bạn đăng nhập qua Telegram;
+- Google nhận yêu cầu đăng nhập và yêu cầu phục vụ các tính năng YouTube được mô tả ở mục 2.7;
 - OpenAI, OpenRouter và Tavily nhận prompt, nội dung bài đăng và truy vấn tìm
   kiếm — nhưng chỉ khi một không gian làm việc tự cấu hình AI. Khóa của tổ chức
   này không bao giờ được dùng cho tổ chức khác;
@@ -192,8 +205,7 @@ lỗi đều chạy trên đó.
 
 Một phần email dịch vụ đi ra ngoài qua Resend, một công ty ở Hoa Kỳ, nơi gửi thư
 của sản phẩm này từ vùng `eu-west-1`. Điều đó có nghĩa là địa chỉ email của bạn
-và nội dung một thư dịch vụ rời khỏi Hà Lan. Không có gì khác rời đi, trừ khi
-chính bạn kết nối AI, một kênh mạng xã hội hoặc một webhook.
+và nội dung một thư dịch vụ rời khỏi Hà Lan. Đăng nhập qua dịch vụ bên ngoài, nền tảng đã kết nối, AI, thông báo và webhook cũng có thể dẫn đến việc chuyển dữ liệu đến các nhà cung cấp tương ứng như đã mô tả ở trên.
 
 ## 6. Dữ liệu được giữ bao lâu
 
@@ -242,6 +254,8 @@ Những gì bạn có thể tự làm mà không cần hỏi chúng tôi:
 - xóa bài đăng, tệp, chữ ký, bộ và webhook;
 - xóa mọi khóa nhà cung cấp AI mà bạn đã nhập;
 - hủy đăng ký bản tin bằng liên kết nằm trong chính email đó.
+
+Để ngừng thu thập bình luận YouTube mới, hãy tắt thu thập của kênh trong cài đặt hộp thư đến bình luận (Bình luận → Hộp thư đến → Cài đặt và nền tảng → Kênh → Nhận bình luận). Lịch sử hiện có được giữ lại và bạn vẫn có thể đăng video. Bạn có thể thu hồi quyền truy cập tài khoản Google tại [cài đặt các ứng dụng đã kết nối của Google](https://security.google.com/settings/security/permissions). Token của kênh và dữ liệu API có thể vẫn được lưu sau khi ngắt kết nối hoặc thu hồi quyền. Bạn có thể yêu cầu xóa dữ liệu Google và YouTube đã lưu, kể cả khi không xóa tài khoản Content Factory, qua thông tin liên hệ hỗ trợ ở mục 1. Xóa dữ liệu trong Content Factory không xóa video, bình luận hay dữ liệu khác trên YouTube. Hãy dùng chính YouTube để làm việc đó.
 
 ## 9. Độ tuổi
 

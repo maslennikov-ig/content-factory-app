@@ -1,6 +1,6 @@
 ---
 title: Data Recipients
-updated: 2026-08-20
+updated: 2026-12-21
 language: en
 ---
 
@@ -120,6 +120,12 @@ you gave. If you give the product a link to pull content from, the server
 fetches it on its own behalf.
 
 **When.** Only on your direct action. You choose the address.
+
+### 4.5 Google and YouTube
+
+Google provides the external sign-in and YouTube API Services. Google processes data under its own policies. When you use Google sign-in, authentication requests are exchanged with Google. When you connect YouTube, access and refresh requests, channel and video information requests, statistics and comments queries, and the video, publication settings and comment or reply data described in section 2.7 of the [Privacy Notice](/privacy) go to Google. You can revoke Google access in the [connected-app settings](https://security.google.com/settings/security/permissions).
+
+When AI comment features are used, the configured model provider may receive the author's name and comment text, discussion history, publication details and workspace context to classify comments or draft replies. If configured, Telegram notifications may send channel and publication details, comment author and text, reply drafts and classification information to the designated recipients. For Google's handling of data, see the [Google Privacy Policy](https://policies.google.com/privacy).
 
 ## 5. What this product does not have
 

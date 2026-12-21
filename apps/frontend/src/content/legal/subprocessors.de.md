@@ -1,6 +1,6 @@
 ---
 title: Datenempfänger
-updated: 2026-08-20
+updated: 2026-12-21
 language: de
 ---
 
@@ -129,6 +129,12 @@ die Adresse, die Sie angegeben haben. Wenn Sie dem Produkt einen Link geben, von
 dem es Inhalte holen soll, ruft der Server ihn im eigenen Namen ab.
 
 **Wann.** Nur auf Ihre direkte Handlung hin. Sie wählen die Adresse.
+
+### 4.5 Google und YouTube
+
+Google bietet die externe Anmeldung und die YouTube-API-Dienste an. Google verarbeitet Daten nach seinen eigenen Richtlinien. Bei der Google-Anmeldung werden Authentifizierungsanfragen mit Google ausgetauscht. Beim Verbinden von YouTube erhält Google Zugriffs- und Tokenaktualisierungsanfragen, Anfragen zu Kanälen, Videos, Statistiken und Kommentaren sowie die in Abschnitt 2.7 des [Datenschutzhinweises](/privacy) beschriebenen Videos, Veröffentlichungseinstellungen und Kommentar- oder Antwortdaten. Den Zugriff können Sie in den [Einstellungen für verbundene Google-Anwendungen](https://security.google.com/settings/security/permissions) widerrufen.
+
+Bei der Nutzung von KI-Kommentarfunktionen kann der konfigurierte Modellanbieter Autorennamen, Kommentartexte, Diskussionsverlauf, Angaben zur Veröffentlichung und den Kontext des Arbeitsbereichs erhalten, um Kommentare zu klassifizieren oder Antwortentwürfe zu erstellen. Wenn Telegram-Benachrichtigungen eingerichtet sind, können die vorgesehenen Empfänger Kanal- und Veröffentlichungsdetails, Autor und Text des Kommentars, Antwortentwürfe und Klassifizierungsdaten erhalten. Informationen zur Datenverarbeitung durch Google finden Sie in der [Datenschutzerklärung von Google](https://policies.google.com/privacy).
 
 ## 5. Was dieses Produkt nicht hat
 

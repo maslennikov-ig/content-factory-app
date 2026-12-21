@@ -128,10 +128,10 @@ describe('Google OAuth callback routing through /integrations/social/youtube', (
     expect(new URL(result.url).searchParams.get('provider')).toBe('GOOGLE');
   });
 
-  test('lets authenticated and public YouTube channel connection callbacks pass straight to ContinueIntegration', async () => {
-    const youtubeScope =
-      'https://www.googleapis.com/auth/userinfo.profile+https://www.googleapis.com/auth/youtube+https://www.googleapis.com/auth/youtube.upload';
-
+  test.each([
+    'https://www.googleapis.com/auth/userinfo.profile+https://www.googleapis.com/auth/youtube.force-ssl+https://www.googleapis.com/auth/youtube.readonly+https://www.googleapis.com/auth/yt-analytics.readonly',
+    'https://www.googleapis.com/auth/userinfo.profile+https://www.googleapis.com/auth/youtube+https://www.googleapis.com/auth/youtube.upload',
+  ])('lets authenticated and public YouTube channel connection callbacks pass straight to ContinueIntegration (%s)', async (youtubeScope) => {
     const authenticated = await proxy(
       requestFor(
         `/integrations/social/youtube?state=yt-channel-state&code=yt-code&scope=${youtubeScope}`,

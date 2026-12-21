@@ -9,8 +9,12 @@ const GOOGLE_SDK_REQUEST =
   '@contentfactory/nestjs-libraries/integrations/social/google.sdk';
 const GOOGLE_SDK_SOURCE =
   'libraries/nestjs-libraries/src/integrations/social/google.sdk.ts';
+const INTEGRATION_MANAGER_SOURCE =
+  'libraries/nestjs-libraries/src/integrations/integration.manager.ts';
+const GMB_PROVIDER_REQUEST =
+  '@contentfactory/nestjs-libraries/integrations/social/gmb.provider';
 
-function createGoogleApisHarness() {
+function createGoogleApisHarness({ grantedScopes = [], userInfo } = {}) {
   const calls = {
     loads: 0,
     clients: [],
@@ -45,7 +49,7 @@ function createGoogleApisHarness() {
     }
 
     async getTokenInfo() {
-      return { scopes: [] };
+      return { scopes: grantedScopes };
     }
 
     async refreshAccessToken() {
@@ -65,7 +69,7 @@ function createGoogleApisHarness() {
       oauth2: () => ({
         userinfo: {
           get: async () => ({
-            data: {
+            data: userInfo ?? {
               id: 'google-user-id',
               email: 'person@example.test',
               name: 'Google User',
@@ -141,6 +145,27 @@ const socialProviderMocks = {
   axios: jest.fn(),
   'gaxios/build/src/common': {},
 };
+
+function loadGmbRegistry(harness) {
+  const source = fs.readFileSync(
+    path.join(repositoryRoot, INTEGRATION_MANAGER_SOURCE),
+    'utf8'
+  );
+  const mocks = { ...socialProviderMocks };
+  for (const match of source.matchAll(
+    /import \{ (\w+) \} from '([^']+\/social\/[^']+)';/g
+  )) {
+    if (match[2] !== GMB_PROVIDER_REQUEST) {
+      mocks[match[2]] = {
+        [match[1]]: class { identifier = match[1]; },
+      };
+    }
+  }
+  const { IntegrationManager } = loadProvider(
+    INTEGRATION_MANAGER_SOURCE, harness, mocks
+  );
+  return new IntegrationManager();
+}
 
 beforeEach(() => {
   process.env.FRONTEND_URL = 'https://app.example.test';
@@ -250,12 +275,90 @@ test('GMB provider loads googleapis on first use and memoizes it without changin
   expect(harness.calls.loads).toBe(1);
 });
 
-test('YouTube provider loads googleapis on first use and memoizes it without changing OAuth behavior', async () => {
+test.each([
+  ['neither credential', undefined, undefined],
+  ['missing secret', 'gmb-client', undefined],
+  ['missing ID', undefined, 'gmb-secret'],
+  ['blank secret', 'gmb-client', '   '],
+  ['shared YouTube client', 'youtube-client', 'youtube-secret'],
+])('GMB with %s cannot initiate or exchange OAuth and is absent from both connection listings', async (_label, id, secret) => {
+  if (id === undefined) delete process.env.GOOGLE_GMB_CLIENT_ID;
+  else process.env.GOOGLE_GMB_CLIENT_ID = id;
+  if (secret === undefined) delete process.env.GOOGLE_GMB_CLIENT_SECRET;
+  else process.env.GOOGLE_GMB_CLIENT_SECRET = secret;
+
   const harness = createGoogleApisHarness();
+  const manager = loadGmbRegistry(harness);
+  const gmb = manager.getSocialIntegration('gmb');
+  expect(gmb.identifier).toBe('gmb');
+  expect(manager.getAllowedSocialsIntegrations()).not.toContain('gmb');
+  expect((await manager.getAllIntegrations()).social.map(({ identifier }) => identifier)).not.toContain('gmb');
+  expect(manager.getAllowedSocialsIntegrations()).toContain('YoutubeProvider');
+  await expect(gmb.generateAuthUrl()).rejects.toThrow(/not configured/i);
+  await expect(gmb.authenticate({ code: 'code', codeVerifier: 'verifier' })).rejects.toThrow(/not configured/i);
+  expect(harness.calls.loads).toBe(0);
+});
+
+test('a configured GMB client is available for connection with its own credentials', async () => {
+  const harness = createGoogleApisHarness();
+  const manager = loadGmbRegistry(harness);
+  expect(manager.getAllowedSocialsIntegrations()).toContain('gmb');
+  expect(
+    (await manager.getAllIntegrations()).social.map(({ identifier }) => identifier)
+  ).toContain('gmb');
+  const gmb = manager.getSocialIntegration('gmb');
+  await gmb.generateAuthUrl();
+  await expect(gmb.refreshToken('configured-refresh')).resolves.toMatchObject({
+    accessToken: 'refreshed-access-token',
+    refreshToken: 'refreshed-refresh-token',
+  });
+  for (const client of harness.calls.clients) {
+    expect(client).toMatchObject({
+      clientId: 'gmb-client',
+      clientSecret: 'gmb-secret',
+    });
+  }
+});
+
+test('legacy GMB refresh can still use the former YouTube client when no dedicated client was set', async () => {
+  delete process.env.GOOGLE_GMB_CLIENT_ID;
+  delete process.env.GOOGLE_GMB_CLIENT_SECRET;
+  const harness = createGoogleApisHarness();
+  const manager = loadGmbRegistry(harness);
+  const gmb = manager.getSocialIntegration('gmb');
+  await expect(gmb.refreshToken('legacy-refresh')).resolves.toMatchObject({
+    accessToken: 'refreshed-access-token', refreshToken: 'refreshed-refresh-token',
+  });
+  expect(harness.calls.clients[0]).toMatchObject({ clientId: 'youtube-client', clientSecret: 'youtube-secret' });
+  expect(harness.calls.authUrls).toHaveLength(0);
+});
+
+test('YouTube provider loads googleapis on first use and memoizes it without changing OAuth behavior', async () => {
+  const requiredScopes = [
+    'https://www.googleapis.com/auth/userinfo.profile',
+    'https://www.googleapis.com/auth/youtube.force-ssl',
+    'https://www.googleapis.com/auth/youtube.readonly',
+    'https://www.googleapis.com/auth/yt-analytics.readonly',
+  ];
+  const grantedScopes = [...requiredScopes];
+  const harness = createGoogleApisHarness({
+    grantedScopes,
+    userInfo: {
+      id: 'google-user-id',
+      name: 'Google User',
+      picture: 'https://images.example.test/person.png',
+    },
+  });
+  const socialAbstract = loadTypeScriptModule(
+    'libraries/nestjs-libraries/src/integrations/social.abstract.ts'
+  );
   const { YoutubeProvider } = loadProvider(
     'libraries/nestjs-libraries/src/integrations/social/youtube.provider.ts',
     harness,
-    socialProviderMocks
+    {
+      ...socialProviderMocks,
+      '@contentfactory/nestjs-libraries/integrations/social.abstract': socialAbstract,
+    }
   );
   const provider = new YoutubeProvider();
 
@@ -277,7 +380,7 @@ test('YouTube provider loads googleapis on first use and memoizes it without cha
     prompt: 'consent',
     state: 's'.repeat(7),
     redirect_uri: 'https://app.example.test/integrations/social/youtube',
-    scope: provider.scopes,
+    scope: requiredScopes,
   });
 
   await provider.generateAuthUrl();
@@ -293,6 +396,19 @@ test('YouTube provider loads googleapis on first use and memoizes it without cha
       username: '',
     })
   );
+  await expect(provider.refreshToken('refresh-token')).resolves.toEqual(
+    expect.objectContaining({
+      accessToken: 'refreshed-access-token',
+      refreshToken: 'refreshed-refresh-token',
+      id: 'google-user-id',
+      name: 'Google User',
+      picture: 'https://images.example.test/person.png',
+    })
+  );
+  grantedScopes.splice(1, 1);
+  await expect(
+    provider.authenticate({ code: 'youtube-code', codeVerifier: 'verifier' })
+  ).rejects.toBeInstanceOf(socialAbstract.NotEnoughScopes);
   expect(harness.calls.loads).toBe(1);
 });
 

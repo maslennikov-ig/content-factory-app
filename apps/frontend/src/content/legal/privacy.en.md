@@ -1,6 +1,6 @@
 ---
 title: Privacy Notice
-updated: 2026-08-27
+updated: 2026-12-21
 language: en
 ---
 
@@ -140,6 +140,18 @@ from our own server, not from a font CDN.
 There is no profiling. There is no automated decision-making about you based on
 your data. Your data is not sold.
 
+### 2.7 Google and YouTube
+
+When you sign in with Google or link that sign-in method, we request your Google profile and email address. We use and store your Google account identifier and email address to identify your Content Factory account.
+
+Content Factory uses YouTube API Services. Connecting YouTube involves accessing your Google account profile and available channels. We store the selected channel's identifier, name, image and handle, and OAuth access and refresh tokens. These tokens let the service act on your behalf in the background, including when your browser is closed.
+
+We retrieve information about videos, channel statistics and video performance (including subscriber counts, views, likes, comments and watch time) for the results and analytics features. When comment collection is enabled, we retrieve and store discussions and replies, including text, dates, links, identifiers, author names and profile image URLs, and available counts and moderation status. Connected-channel data is available to members of the workspace according to their access rights. Some of these statistics are stored by the service as historical measurements.
+
+When publishing, the service sends YouTube the video, thumbnail if supplied, title, description, tags, category, visibility and audience settings. To publish comments or replies, it sends the text and the relevant video or comment identifier. Comment collection is enabled by default for connected YouTube channels. The workspace's default reply mode is manual.
+
+When AI comment features are used, the configured model provider may receive the author's name and comment text, discussion history, publication details and workspace context to classify comments or draft replies. If configured, Telegram notifications may send channel and publication details, comment author and text, reply drafts and classification information to the designated recipients. For Google's handling of data, see the [Google Privacy Policy](https://policies.google.com/privacy).
+
 ## 3. Why this data is used
 
 - Address and password — so you can sign in and we can tell your account from
@@ -147,7 +159,7 @@ your data. Your data is not sold.
 - IP address and User-Agent at registration — to deal with registration abuse
   and password guessing.
 - Workspace content — so the service does the thing you came for.
-- Connected channel tokens — to publish posts where you told it to.
+- Connected channel tokens — to perform publication, reporting and comment functions for the channels you connect.
 - Public page counters — to know whether the product works, without watching
   people.
 - Error reports — to fix what breaks.
@@ -170,6 +182,7 @@ document, "Data recipients". In short:
 - our own error collector, on our own host, receives what section 2.5
   describes;
 - Telegram is involved if you sign in through Telegram;
+- Google receives the sign-in requests and the requests for YouTube features described in section 2.7;
 - OpenAI, OpenRouter and Tavily receive prompts, post text and search queries —
   but only if a workspace configures AI itself. One organisation's keys are
   never used for another;
@@ -189,8 +202,7 @@ system and the error collector all run on it.
 
 Some service email leaves through Resend, a company in the United States, which
 sends this product's mail from the `eu-west-1` region. That means your email
-address and the text of a service message leave the Netherlands. Nothing else
-does, unless you connect AI, a social network channel or a webhook yourself.
+address and the text of a service message leave the Netherlands. External sign-in, connected platforms, AI, notifications and webhooks may also involve transferring data to their providers as described above.
 
 ## 6. How long data is kept
 
@@ -237,6 +249,8 @@ What you can do yourself, without asking us:
 - delete posts, files, signatures, sets and webhooks;
 - delete any AI provider keys you entered;
 - unsubscribe from the newsletter using the link in the email itself.
+
+To stop collecting new YouTube comments, turn off comment collection for the channel in the Comments inbox settings (Comments → Inbox → Settings and platforms → Channels → Receive comments). Existing history is retained and video publishing remains available. To revoke access to your Google account, use [Google's connected-app settings](https://security.google.com/settings/security/permissions). Channel credentials and API data can remain in our storage after disconnecting or revoking access. You can request deletion of stored Google and YouTube data, including without deleting your Content Factory account, through the support contacts in section 1. Deleting data stored by Content Factory does not delete videos, comments or other data on YouTube. Use YouTube itself to delete those.
 
 ## 9. Age
 

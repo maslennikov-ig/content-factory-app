@@ -1,6 +1,6 @@
 ---
 title: Condizioni d'uso
-updated: 2026-08-22
+updated: 2026-12-21
 language: it
 ---
 
@@ -71,6 +71,8 @@ escano.
 Quando collega un canale di un social network, il Suo post e i suoi file vanno
 all'API di quella rete. Quel che vi accade è regolato dalle sue regole, non
 dalle nostre.
+
+Content Factory usa i servizi delle API di YouTube. Utilizzando Content Factory accetta anche i [Termini di servizio di YouTube](https://www.youtube.com/t/terms). Colleghi i canali che è autorizzato a gestire e verifichi il canale scelto, il contenuto del video e le impostazioni di pubblico e visibilità prima della pubblicazione.
 
 Quando uno spazio di lavoro configura l'IA, i prompt, i testi dei post e le
 query di ricerca vanno al fornitore che ha scelto: OpenAI, OpenRouter o Tavily.

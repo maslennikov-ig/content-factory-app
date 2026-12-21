@@ -1,6 +1,6 @@
 ---
 title: Conditions d'utilisation
-updated: 2026-08-22
+updated: 2026-12-21
 language: fr
 ---
 
@@ -74,6 +74,8 @@ qu'elles ne partent.
 Quand vous connectez un canal de réseau social, votre publication et ses
 fichiers vont à l'API de ce réseau. Ce qui s'y passe est régi par ses règles,
 pas par les nôtres.
+
+Content Factory utilise les services de l'API YouTube. En utilisant Content Factory, vous acceptez également les [Conditions d'utilisation de YouTube](https://www.youtube.com/t/terms). Connectez des chaînes que vous êtes autorisé à gérer et vérifiez la chaîne choisie, le contenu de la vidéo et ses paramètres d'audience et de visibilité avant publication.
 
 Quand un espace de travail configure l'IA, les prompts, le texte des
 publications et les requêtes de recherche vont au fournisseur qu'il a choisi :

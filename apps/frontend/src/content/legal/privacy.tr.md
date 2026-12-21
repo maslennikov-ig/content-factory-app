@@ -1,6 +1,6 @@
 ---
 title: Gizlilik Bildirimi
-updated: 2026-08-27
+updated: 2026-12-21
 language: tr
 ---
 
@@ -141,6 +141,18 @@ bir yazı tipi CDN'inden değil, kendi sunucumuzdan sunulur.
 Profil çıkarma yoktur. Verilerinize dayanarak sizin hakkınızda otomatik karar
 verme yoktur. Verileriniz satılmaz.
 
+### 2.7 Google ve YouTube
+
+Google ile giriş yaptığınızda veya bu giriş yöntemini bağladığınızda Google profilinizi ve e-posta adresinizi isteriz. Content Factory hesabınızı tanımlamak için Google hesap kimliğinizi ve e-posta adresinizi kullanır ve saklarız.
+
+Content Factory, YouTube API Hizmetlerini kullanır. YouTube'u bağladığınızda Google profilinize ve erişilebilir kanallara erişiriz. Seçilen kanalın kimliğini, adını, görselini ve kullanıcı adını, ayrıca OAuth erişim ve yenileme jetonlarını saklarız. Bunlar, tarayıcınız kapalıyken de hizmetin arka planda sizin adınıza işlem yapmasını sağlar.
+
+Sonuç ve analiz özellikleri için video bilgilerini, kanal istatistiklerini ve abone sayısı, görüntülemeler, beğeniler, yorumlar ve izlenme süresi dahil video ölçümlerini alırız. Yorum toplama etkin olduğunda metinleri, tarihleri, bağlantıları, kimlikleri, yazar adlarını ve profil resmi URL'lerini, mevcut sayımları ve moderasyon durumunu içeren konuşmaları ve yanıtları alıp saklarız. Bağlı kanal verileri, çalışma alanı üyelerinin erişim yetkilerine göre kullanılabilir. Hizmet bu istatistiklerin bir bölümünü geçmiş ölçümler olarak saklar.
+
+Yayımlama sırasında hizmet YouTube'a videoyu, varsa küçük resmi, başlığı, açıklamayı, etiketleri, kategoriyi, görünürlük ve hedef kitle ayarlarını gönderir. Yorum veya yanıt yayımlamak için metni ve ilgili video veya yorum kimliğini gönderir. Bağlı YouTube kanallarında yorum toplama varsayılan olarak açıktır. Çalışma alanının varsayılan yanıt modu manueldir.
+
+Yorumlarla ilgili yapay zekâ özellikleri kullanıldığında yapılandırılan model sağlayıcısı, yorumları sınıflandırmak veya yanıt taslağı hazırlamak için yazarın adını, yorum metnini, konuşma geçmişini, yayın ayrıntılarını ve çalışma alanı bağlamını alabilir. Telegram bildirimleri yapılandırılmışsa belirlenen alıcılara kanal ve yayın ayrıntıları, yorumun yazarı ve metni, yanıt taslakları ve sınıflandırma verileri gönderilebilir. Google'ın veri işleme uygulamaları için [Google Gizlilik Politikası](https://policies.google.com/privacy) belgesine bakın.
+
 ## 3. Bu veriler neden kullanılıyor
 
 - Adres ve parola — giriş yapabilesiniz ve biz hesabınızı başkasınınkinden
@@ -148,7 +160,7 @@ verme yoktur. Verileriniz satılmaz.
 - Kayıttaki IP adresi ve User-Agent — kayıt suistimaliyle ve parola
   denemeleriyle başa çıkmak için.
 - Çalışma alanı içeriği — hizmet, geldiğiniz işi yapsın diye.
-- Bağlı kanal jetonları — gönderileri söylediğiniz yere yayımlamak için.
+- Bağlı kanal jetonları — bağlı kanalların yayımlama, istatistik ve yorum işlevleri için.
 - Herkese açık sayfa sayaçları — insanları izlemeden, ürünün çalışıp
   çalışmadığını bilmek için.
 - Hata raporları — bozulanı düzeltmek için.
@@ -171,6 +183,7 @@ Alıcıları” belgesindedir. Kısaca:
 - kendi sunucumuzdaki kendi hata toplayıcımız, 2.5 numaralı bölümde anlatılanı
   alır;
 - Telegram üzerinden giriş yaparsanız Telegram işin içine girer;
+- Google, giriş isteklerini ve 2.7 bölümünde açıklanan YouTube işlevleri için istekleri alır;
 - OpenAI, OpenRouter ve Tavily istemleri, gönderi metinlerini ve arama
   sorgularını alır — ama yalnızca bir çalışma alanı yapay zekâyı kendisi
   yapılandırırsa. Bir kuruluşun anahtarları hiçbir zaman bir başkası için
@@ -192,8 +205,7 @@ hepsi onun üzerinde çalışır.
 Hizmet e-postalarının bir kısmı, Amerika Birleşik Devletleri'nde bir şirket olan
 Resend üzerinden çıkar; bu şirket ürünümüzün postasını `eu-west-1` bölgesinden
 gönderir. Bu, e-posta adresinizin ve bir hizmet mesajının metninin Hollanda'dan
-çıktığı anlamına gelir. Siz kendiniz yapay zekâ, bir sosyal ağ kanalı ya da bir
-webhook bağlamadıkça başka hiçbir şey çıkmaz.
+çıktığı anlamına gelir. Harici giriş hizmetleri, bağlı platformlar, yapay zekâ, bildirimler ve webhook'lar da yukarıda açıklandığı şekilde sağlayıcılarına veri aktarımına yol açabilir.
 
 ## 6. Veriler ne kadar süre saklanıyor
 
@@ -240,6 +252,8 @@ Bize sormadan kendiniz yapabilecekleriniz:
 - gönderileri, dosyaları, imzaları, kümeleri ve webhook'ları silmek;
 - girdiğiniz yapay zekâ sağlayıcı anahtarlarını silmek;
 - e-postanın kendisindeki bağlantıyla bültenden çıkmak.
+
+Yeni YouTube yorumlarının toplanmasını durdurmak için yorum gelen kutusu ayarlarında ilgili kanalın yorum toplama özelliğini kapatın (Yorumlar → Gelen kutusu → Ayarlar ve platformlar → Kanallar → Yorumları al). Mevcut geçmiş saklanır ve video yayımlama kullanılabilir kalır. Google hesabınıza erişimi [Google bağlı uygulama ayarları](https://security.google.com/settings/security/permissions) üzerinden iptal edebilirsiniz. Kanal jetonları ve API verileri bağlantı kesildikten veya erişim iptal edildikten sonra depolamamızda kalabilir. 1. bölümdeki destek iletişim bilgilerini kullanarak Content Factory hesabınızı silmeden de saklanan Google ve YouTube verilerinin silinmesini isteyebilirsiniz. Content Factory'deki verileri silmek YouTube'daki videoları, yorumları veya diğer verileri silmez. Bunun için YouTube'u kullanın.
 
 ## 9. Yaş
 

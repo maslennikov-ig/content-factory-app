@@ -1,6 +1,6 @@
 ---
 title: 使用条款
-updated: 2026-08-22
+updated: 2026-12-21
 language: zh
 ---
 
@@ -50,6 +50,8 @@ language: zh
 ## 6. 已连接的平台、AI 与 Webhook
 
 当您连接一个社交网络频道时，您的帖子及其文件会进入该网络的 API。此后在那里发生什么，由它的规则决定，而不是我们的。
+
+Content Factory 使用 YouTube API 服务。使用 Content Factory 即表示您也同意 [YouTube 服务条款](https://www.youtube.com/t/terms)。请连接您有权管理的频道，并在发布之前检查所选频道、视频内容、受众及可见性设置。
 
 当一个工作区配置了 AI 时，提示词、帖子正文和搜索查询会进入它所选择的提供商：OpenAI、OpenRouter 或 Tavily。没有这项配置，任何内容都不会到达它们。模型的回答可能是错的，也可能是编造的——发布之前请核对。您对自己发布的文字负责，而不是模型负责。
 
