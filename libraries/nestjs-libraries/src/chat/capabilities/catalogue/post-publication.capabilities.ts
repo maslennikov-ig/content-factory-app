@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { assertAgentChannel } from '../youtube-tool-egress';
 import { z } from 'zod';
 import { PostsController } from '@contentfactory/backend/api/routes/posts.controller';
 import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
@@ -1095,6 +1096,7 @@ export const postPublicationStatus = defineCapability({
   untrusted: [],
   run: async (ctx, input) => {
     const post = await findPost(ctx, rootPostIdFor(ctx, input.requestId));
+    if (post) await assertAgentChannel(ctx, post.integrationId);
     return post ? mapStatusReceipt(post) : { state: 'NOT_FOUND' as const };
   },
   summarize: (output) => output,

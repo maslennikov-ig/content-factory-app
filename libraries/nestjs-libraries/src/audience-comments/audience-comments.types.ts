@@ -217,6 +217,11 @@ export interface CommentEffectivePolicy {
   integrationId?: string;
   trackedPostId?: string;
   mode: CommentOperatingMode;
+  dataRestricted?: boolean;
+  aiAllowed?: boolean;
+  telegramAllowed?: boolean;
+  agentsAllowed?: boolean;
+  aiGrantedAt?: Date | null;
   policyRevision: number;
   paused: boolean;
   globalPaused: boolean;
@@ -259,6 +264,11 @@ export interface CommentCapabilityMatrixEntry {
 export interface ResolvedChannelCommentCapabilities {
   integrationId: string;
   provider: string;
+  dataRestricted?: boolean;
+  aiAllowed?: boolean;
+  telegramAllowed?: boolean;
+  agentsAllowed?: boolean;
+  aiGrantedAt?: Date | null;
   displayName: string;
   channelName: string;
   connected: boolean;

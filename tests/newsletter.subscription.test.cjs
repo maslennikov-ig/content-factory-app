@@ -887,9 +887,10 @@ describe('Listmonk double opt-in provider', () => {
   test.each([
     'http://cf-listmonk:9000',
     'http://newsletter-internal:9000',
+    'https://newsletter-internal:9443',
     'http://10.1.2.3:9000',
     'http://cf-listmonk:9000/',
-  ])('accepts any internal plain-HTTP base URL (%s)', async (domain) => {
+  ])('accepts internal HTTP and service-name HTTPS base URLs (%s)', async (domain) => {
     process.env.LISTMONK_DOMAIN = domain;
     global.fetch = jest.fn(async () => ({ ok: true, status: 201 }));
     const { ListmonkProvider } = loadTypeScriptModule(

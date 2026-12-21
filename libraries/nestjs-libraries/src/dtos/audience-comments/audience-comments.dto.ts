@@ -1,6 +1,8 @@
 import {
   IsArray,
   IsBoolean,
+  IsIn,
+  Matches,
   IsEnum,
   IsInt,
   IsObject,
@@ -211,4 +213,16 @@ export class ResumeCommentAutomationDto {
   @IsOptional()
   @IsString()
   integrationId?: string;
+}
+
+export class YouTubeConsentDecisionDto {
+  @IsIn(['ai', 'telegram', 'agents'])
+  purpose!: 'ai' | 'telegram' | 'agents';
+
+  @IsBoolean()
+  granted!: boolean;
+
+  @IsString()
+  @Matches(/^[0-9a-f]{64}$/)
+  revision!: string;
 }

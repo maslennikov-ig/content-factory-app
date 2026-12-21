@@ -340,6 +340,82 @@ function buildServices(prisma, adapterMap, refresh = jest.fn()) {
 }
 
 describe('audience comments end-to-end acceptance scenarios', () => {
+  test('restricted YouTube comments are collected and answered locally but cannot generate or reuse AI replies', async () => {
+    const previous = process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+    try {
+      delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+      const env = createMemoryEnv();
+      const replyToComment = jest.fn(async () => ({ externalReplyId: 'owner-reply' }));
+      const svc = buildServices(env.prisma, { youtube: { replyToComment } });
+      jest.spyOn(svc.repo, 'getYouTubeConsent').mockResolvedValue({ ai: false, telegram: false, agents: false });
+      const post = { externalPostId: 'video' };
+      const thread = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', post, {
+        externalCommentId: 'viewer-comment', externalThreadId: 'viewer-comment',
+        bodyText: 'Synthetic viewer question?', authorName: 'Synthetic viewer',
+        isChannelOwner: false, remoteState: 'VISIBLE', publishedAt: new Date(),
+      }, { isHistoricalBackfill: false });
+      await svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'WORKSPACE_DEFAULT', mode: 'AUTOMATIC' });
+      const oldDraft = await svc.sync.generateDraftForThread('org-a', thread.threadId, {
+        source: 'AI_ON_DEMAND', forceDraft: true,
+        modelRunner: { generate: async () => ({ text: 'Old model reply', provider: 'mock', modelId: 'mock', costUsd: 0 }) },
+      });
+      const approved = await svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', oldDraft.draft.id);
+      process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
+
+      const effective = await svc.policy.resolveEffectivePolicy('org-a', { integrationId: 'ch-yt' });
+      expect(effective).toMatchObject({ mode: 'MANUAL', dataRestricted: true, enabledForAutoReply: false, rules: {
+        telegramNotifications: { mode: 'OFF' }, learning: { captureOwnerEdits: false },
+      } });
+      expect((await svc.policy.listSettingsOverview('org-a')).channels.find(c => c.integrationId === 'ch-yt'))
+        .toMatchObject({ mode: 'MANUAL', dataRestricted: true, capabilities: { dataRestricted: true, availableModes: {
+          MANUAL: { available: true }, AUTOMATIC: { available: false }, SEMI_AUTOMATIC: { available: false },
+        } } });
+      await expect(svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'CHANNEL', integrationId: 'ch-yt', mode: 'SEMI_AUTOMATIC' }))
+        .rejects.toMatchObject({ status: 400 });
+
+      const generate = jest.fn();
+      await expect(svc.sync.processIncomingThreadPolicy('org-a', thread.threadId, { modelRunner: { generate } }))
+        .resolves.toMatchObject({ draftCreated: false, skippedReason: 'DATA_RESTRICTED' });
+      await expect(svc.sync.generateDraftForThread('org-a', thread.threadId, { source: 'AI_ON_DEMAND', modelRunner: { generate } }))
+        .resolves.toMatchObject({ draftCreated: false, skippedReason: 'DATA_RESTRICTED' });
+      expect(generate).not.toHaveBeenCalled();
+      await expect(svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', oldDraft.draft.id)).rejects.toMatchObject({ status: 409 });
+      await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: oldDraft.draft.id, expectedDigest: approved.approvedDigest })).rejects.toMatchObject({ status: 409 });
+      env.drafts.get(oldDraft.draft.id).createdAt = new Date(Date.now() - 10_000);
+      const currentConsent = { ai: true, telegram: false, agents: true, aiGrantedAt: new Date(), aiRecipient: 'OpenAI' };
+      svc.repo.getYouTubeConsent.mockResolvedValue(currentConsent);
+      await expect(svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'CHANNEL', integrationId: 'ch-yt', mode: 'SEMI_AUTOMATIC' })).resolves.toMatchObject({ mode: 'SEMI_AUTOMATIC' });
+      await expect(svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'CHANNEL', integrationId: 'ch-yt', mode: 'AUTOMATIC' })).rejects.toMatchObject({ status: 400 });
+      await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: oldDraft.draft.id })).rejects.toMatchObject({ status: 409 });
+      const consentedGenerate = jest.fn(async () => ({ text: 'Consented suggested reply', provider: 'mock', modelId: 'mock', costUsd: 0 }));
+      const consentedDraft = await svc.sync.generateDraftForThread('org-a', thread.threadId, { source: 'AI_ON_DEMAND', modelRunner: { generate: consentedGenerate } });
+      expect(consentedGenerate).toHaveBeenCalledTimes(1);
+      expect(consentedDraft).toMatchObject({ draftCreated: true, autoScheduled: false });
+      expect(consentedDraft.draft.triageCategory).toBeNull();
+      expect(await svc.repo.findThreadById('org-a', thread.threadId)).toMatchObject({ category: null, isPotentialLead: false, leadScore: null });
+      const consentedApproval = await svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', consentedDraft.draft.id);
+      svc.repo.getYouTubeConsent.mockResolvedValue({ ai: false, telegram: false, agents: false });
+      await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: consentedDraft.draft.id, expectedDigest: consentedApproval.approvedDigest })).rejects.toMatchObject({ status: 409 });
+      svc.repo.getYouTubeConsent.mockResolvedValue({ ...currentConsent, aiGrantedAt: new Date(Date.now() + 10_000) });
+      await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: consentedDraft.draft.id })).rejects.toMatchObject({ status: 409 });
+      await expect(svc.delivery.sendManualReply('org-a', 'owner', 'MCP', { threadId: thread.threadId, text: 'Agent reply' })).rejects.toMatchObject({ status: 409 });
+      await expect(svc.insights.convertThreadsToIdea('org-a', 'owner', { threadIds: [thread.threadId], title: 'Synthetic title' })).rejects.toMatchObject({ status: 409 });
+      expect(env.leads).toHaveLength(0);
+      await expect(svc.learning.applyLearningRule('org-a', 'owner', { integrationId: 'ch-yt', kind: 'STYLE', instruction: 'Synthetic rule' })).rejects.toMatchObject({ status: 409 });
+      const feedbackCount = env.feedback.length;
+      await svc.delivery.dismissDraft('org-a', 'owner', 'WEB_UI', oldDraft.draft.id);
+      expect(env.feedback).toHaveLength(feedbackCount);
+      expect((await svc.repo.findThreadById('org-a', thread.threadId)).latestCommentText).toBe('Synthetic viewer question?');
+      expect(replyToComment).not.toHaveBeenCalled();
+      await expect(svc.delivery.sendManualReply('org-a', 'owner', 'WEB_UI', { threadId: thread.threadId, text: 'Owner-written reply' })).resolves.toMatchObject({ delivery: { status: 'SENT' } });
+      expect(replyToComment).toHaveBeenCalledTimes(1);
+      expect(replyToComment).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ text: 'Owner-written reply' }));
+    } finally {
+      if (previous === undefined) delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+      else process.env.CF_YOUTUBE_RESTRICT_API_DATA = previous;
+    }
+  });
+
   test('intake is tenant and channel scoped, independent of publishing and automation settings', async () => {
     const env = createMemoryEnv();
     const listChannelComments = jest.fn(async () => ({ comments: [], hasMore: false }));

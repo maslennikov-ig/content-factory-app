@@ -1,10 +1,14 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { ConflictException, Injectable, Optional } from '@nestjs/common';
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
+import { youtubeDraftModel } from '../integrations/youtube-draft-provider';
+import { YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
 import { AiUsageService } from '@contentfactory/nestjs-libraries/openai/ai.usage.service';
 import { getChatModel } from '@contentfactory/nestjs-libraries/openai/ai.clients';
 import { modelFor } from '@contentfactory/nestjs-libraries/openai/ai.roles';
 import { requireActiveAiConfig } from '@contentfactory/nestjs-libraries/openai/ai.provider.config';
 import {
   currentUsageLedger,
+  readUsage,
   runWithUsageLedger,
   TextUsageLedger,
 } from '@contentfactory/nestjs-libraries/openai/ai.text-chain';
@@ -342,6 +346,7 @@ export class AudienceCommentsAiService {
 
   async triageAndDraft(params: {
     organizationId: string;
+    platform?: string;
     context: CommentThreadContextSnapshot;
     rules: CommentPolicyRules;
     targetCommentText: string;
@@ -350,13 +355,21 @@ export class AudienceCommentsAiService {
     forceDraft?: boolean;
     modelRunner?: CommentModelRunnerPort;
     beforeGeneration?: () => Promise<{ allowed: boolean; reason?: string }>;
+    beforeRestrictedGeneration?: (config?: Awaited<ReturnType<typeof requireActiveAiConfig>>) => Promise<void>;
     onNativeUsage?: (usage: CommentNativeAiUsage) => Promise<void>;
   }): Promise<CommentGenerationResult & { budgetBlocked?: boolean }> {
+    const restricted = isYouTubeDataRestricted(params.platform);
+    if (restricted && !params.beforeRestrictedGeneration) throw new ConflictException(YOUTUBE_COMMENT_RESTRICTION_REASON);
     const language = detectCommentLanguage(params.targetCommentText);
-    const triage = classifyCommentDeterministic(
-      params.targetCommentText,
-      params.rules
-    );
+    const injection = restricted && detectPromptInjection(params.targetCommentText);
+    const risks = restricted ? detectRiskFlags(params.targetCommentText, params.rules.escalationKeywords) : [];
+    const triage: CommentTriageResult = restricted ? {
+      category: 'AMBIGUOUS', secondaryCategories: [], priority: 'NORMAL', sentiment: 'NEUTRAL',
+      isPotentialLead: false, leadScore: 0, confidence: 0,
+      shouldReply: !injection && !risks.length, shouldSkip: false,
+      shouldEscalate: injection || !!risks.length, detectedInjection: injection, detectedRiskFlags: risks,
+      escalationReason: injection || risks.length ? 'Требуется ручная проверка комментария.' : undefined,
+    } : classifyCommentDeterministic(params.targetCommentText, params.rules);
     const warnings: string[] = [];
 
     if (triage.detectedInjection) {
@@ -424,6 +437,7 @@ export class AudienceCommentsAiService {
     let estimatedCostUsd: number | null = null;
 
     if (params.modelRunner) {
+      if (restricted) await params.beforeRestrictedGeneration!();
       const output = await params.modelRunner.generate({
         organizationId: params.organizationId,
         role: 'draft',
@@ -442,18 +456,34 @@ export class AudienceCommentsAiService {
         'text_generation',
         async () => {
           const config = await requireActiveAiConfig(params.organizationId);
-          const model = await getChatModel(params.organizationId, 0.5, undefined, 'draft');
+          if (restricted) await params.beforeRestrictedGeneration!(config);
+          const model = restricted ? youtubeDraftModel(config) : await getChatModel(params.organizationId, 0.5, undefined, 'draft');
           const enclosingLedger = currentUsageLedger();
           const commentLedger = new TextUsageLedger();
           let response: Awaited<ReturnType<typeof model.invoke>>;
           let answered = false;
+          let dispatched = false;
           try {
+            if (restricted) await params.beforeRestrictedGeneration!(config);
+            dispatched = true;
             response = await runWithUsageLedger(commentLedger, () => model.invoke([
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
             ]));
             answered = true;
+            if (restricted && !commentLedger.calls.length) {
+              const metadata = (response.response_metadata ?? {}) as Record<string, unknown>;
+              const usage = response.usage_metadata as { input_tokens?: number; output_tokens?: number } | undefined;
+              const rawUsage = typeof metadata.usage === 'object' && metadata.usage ? metadata.usage as Record<string, unknown> : {};
+              commentLedger.record(readUsage({
+                ...metadata,
+                usage: { ...rawUsage, prompt_tokens: rawUsage.prompt_tokens ?? usage?.input_tokens, completion_tokens: rawUsage.completion_tokens ?? usage?.output_tokens },
+              }, { number: 1, model: modelFor('draft', config), flex: false, timeoutMs: 60_000 }));
+            }
           } finally {
+            if (restricted && dispatched && !answered && !commentLedger.calls.length) {
+              commentLedger.record({ attempt: 1, model: modelFor('draft', config), failed: true, possiblyBilled: true });
+            }
             // A comment can be drafted inside an already admitted agent turn.
             // Keep its cost distinct without opening another billing operation.
             // The child ledger has already notified the native execution observer.
@@ -543,7 +573,7 @@ export class AudienceCommentsAiService {
 
     const rationale =
       triage.escalationReason ??
-      (language === 'ru'
+      (restricted ? 'Черновик подготовлен для ручной проверки владельцем.' : language === 'ru'
         ? `Категория: ${triage.category}. Ответ опирается на контекст публикации (${params.context.sourcesUsed.join(', ') || 'без доп. источников'}).`
         : `Category: ${triage.category}. Draft grounded in publication context.`);
 

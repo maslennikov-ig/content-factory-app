@@ -35,6 +35,8 @@ const empty = {};
 const { PostsService } = loadTypeScriptModule(
   'libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts',
   {
+    '@contentfactory/nestjs-libraries/integrations/youtube-data-policy':
+      loadTypeScriptModule('libraries/nestjs-libraries/src/integrations/youtube-data-policy.ts'),
     '@nestjs/common': {
       BadRequestException: class extends Error {},
       Injectable: () => (target) => target,

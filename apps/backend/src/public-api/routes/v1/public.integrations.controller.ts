@@ -64,6 +64,8 @@ import { RefreshToken } from '@contentfactory/nestjs-libraries/integrations/soci
 import { PostValidationException } from '@contentfactory/backend/api/routes/posts.validation.exception';
 import { timer } from '@contentfactory/helpers/utils/timer';
 import { ioRedis } from '@contentfactory/nestjs-libraries/redis/redis.service';
+import { isYouTubeDataRestricted } from '@contentfactory/nestjs-libraries/integrations/youtube-data-policy';
+import { CreatePostDto } from '@contentfactory/nestjs-libraries/dtos/posts/create.post.dto';
 
 /**
  * A Content Factory variant refused by the one-queue rule of its piece
@@ -93,6 +95,44 @@ export class PublicIntegrationsController {
     private _integrationManager: IntegrationManager,
     private _refreshIntegrationService: RefreshIntegrationService
   ) {}
+
+  private async assertPublicIntegration(orgId: string, id?: string) {
+    if (!isYouTubeDataRestricted('youtube') || !id) return;
+    const integration = await this._integrationService.getIntegrationById(orgId, id);
+    if (isYouTubeDataRestricted(integration?.providerIdentifier)) {
+      throw new HttpException({ msg: 'Integration not found' }, 404);
+    }
+  }
+
+  private async assertPublicPost(orgId: string, id: string) {
+    if (!isYouTubeDataRestricted('youtube')) return;
+    const post = await this._postsService.getPostById(id, orgId);
+    if (isYouTubeDataRestricted(post?.integration.providerIdentifier)) {
+      throw new HttpException({ msg: 'Post not found' }, 404);
+    }
+    return post;
+  }
+
+  private async assertPublicGroup(orgId: string, group: string) {
+    if (!isYouTubeDataRestricted('youtube')) return;
+    const providers = await this._postsService.getPostGroupProviderIdentifiers(orgId, group);
+    if (providers.some(isYouTubeDataRestricted)) {
+      throw new HttpException({ msg: 'Post group not found' }, 404);
+    }
+  }
+
+  private async assertPublicPostCreation(orgId: string, body: CreatePostDto) {
+    if (!isYouTubeDataRestricted('youtube')) return;
+    // Validate the entire batch before any post or workflow can be written.
+    for (const post of body.posts) {
+      await this.assertPublicIntegration(orgId, post.integration.id);
+      if (post.group) await this.assertPublicGroup(orgId, post.group);
+      if (post.duplicateOfPostId) await this.assertPublicPost(orgId, post.duplicateOfPostId);
+      for (const item of post.value) {
+        if (item.id) await this.assertPublicPost(orgId, item.id);
+      }
+    }
+  }
 
   @Post('/upload')
   @CheckPolicies([AuthorizationActions.Create, Sections.EDITOR])
@@ -183,6 +223,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id?: string
   ) {
+    await this.assertPublicIntegration(org.id, id);
     return { date: await this._postsService.findFreeDateTime(org.id, id) };
   }
 
@@ -193,7 +234,9 @@ export class PublicIntegrationsController {
   ) {
     const posts = await this._postsService.getPosts(org.id, query);
     return {
-      posts,
+      posts: posts.filter((post: { integration: { providerIdentifier: string } }) =>
+        !isYouTubeDataRestricted(post.integration.providerIdentifier)
+      ),
       // comments,
     };
   }
@@ -211,12 +254,22 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Body() rawBody: any
   ) {
+    // Refuse the provider before its settings DTO runs, so validation cannot
+    // reveal information about a hidden channel.
+    if (isYouTubeDataRestricted('youtube') && Array.isArray(rawBody?.posts)) {
+      for (const post of rawBody.posts) {
+        if (typeof post?.integration?.id === 'string') {
+          await this.assertPublicIntegration(org.id, post.integration.id);
+        }
+      }
+    }
     const body = await this._postsService.mapTypeToPost(
       rawBody,
       org.id,
       rawBody?.type === 'draft' || true
     );
     body.type = rawBody.type;
+    await this.assertPublicPostCreation(org.id, body);
 
     if (
       process.env.RESTRICT_UPLOAD_DOMAINS &&
@@ -282,7 +335,7 @@ export class PublicIntegrationsController {
       : 'API';
 
     return this._postsService
-      .createPost(org.id, body, creationMethod)
+      .createPost(org.id, body, creationMethod, { publicApi: true })
       .catch((error) => cfQueueRefusal(error));
   }
 
@@ -292,17 +345,26 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
+    if (isYouTubeDataRestricted('youtube')) {
+      const post = await this.assertPublicPost(org.id, id);
+      if (!post || post.deletedAt) {
+        throw new HttpException({ msg: 'Post not found' }, 404);
+      }
+      await this.assertPublicGroup(org.id, post.group);
+      return this._postsService.deletePost(org.id, post.group, true);
+    }
     const getPostById = await this._postsService.getPost(org.id, id);
     return this._postsService.deletePost(org.id, getPostById.group);
   }
 
   @Delete('/posts/group/:group')
   @CheckPolicies([AuthorizationActions.Delete, Sections.EDITOR])
-  deletePostByGroup(
+  async deletePostByGroup(
     @GetOrgFromRequest() org: Organization,
     @Param('group') group: string
   ) {
-    return this._postsService.deletePost(org.id, group);
+    await this.assertPublicGroup(org.id, group);
+    return this._postsService.deletePost(org.id, group, true);
   }
 
   @Get('/is-connected')
@@ -328,6 +390,7 @@ export class PublicIntegrationsController {
     return (
       await this._integrationService.getIntegrationsForChannelList(org.id)
     )
+      .filter((integration) => !isYouTubeDataRestricted(integration.providerIdentifier))
       .filter((integration) => !group || integration.customer?.id === group)
       .map((integration) => ({
         id: integration.id,
@@ -356,6 +419,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization
   ) {
     if (
+      isYouTubeDataRestricted(integration) ||
       !this._integrationManager
         .getAllowedSocialsIntegrations()
         .includes(integration)
@@ -399,7 +463,8 @@ export class PublicIntegrationsController {
   ) {
     return this._notificationService.getNotificationsPaginated(
       org.id,
-      query.page ?? 0
+      query.page ?? 0,
+      isYouTubeDataRestricted('youtube')
     );
   }
 
@@ -428,6 +493,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
+    await this.assertPublicIntegration(org.id, id);
     // The step the screen and the chat share (`content-factory-next-kcxz.41`):
     // the channel is looked up first, and only its own posts go — a post
     // group spans every channel it was written for, so deleting by group
@@ -453,7 +519,7 @@ export class PublicIntegrationsController {
       id
     );
 
-    if (!loadIntegration) {
+    if (!loadIntegration || isYouTubeDataRestricted(loadIntegration.providerIdentifier)) {
       throw new HttpException({ msg: 'Integration not found' }, 404);
     }
 
@@ -494,7 +560,8 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    return this._postsService.getMissingContent(org.id, id);
+    await this.assertPublicPost(org.id, id);
+    return this._postsService.getMissingContent(org.id, id, false, true);
   }
 
   @Put('/posts/:id/status')
@@ -508,8 +575,9 @@ export class PublicIntegrationsController {
     @Param('id') id: string,
     @Body() body: ChangePostStatusDto
   ) {
+    await this.assertPublicPost(org.id, id);
     return this._postsService
-      .changePostStatus(org.id, id, body.status)
+      .changePostStatus(org.id, id, body.status, true)
       .catch((error) => cfQueueRefusal(error));
   }
 
@@ -520,7 +588,8 @@ export class PublicIntegrationsController {
     @Param('id') id: string,
     @Body() { releaseId }: ReleaseIdBodyDto
   ) {
-    return this._postsService.updateReleaseId(org.id, id, releaseId);
+    await this.assertPublicPost(org.id, id);
+    return this._postsService.updateReleaseId(org.id, id, releaseId, true);
   }
 
   @Get('/analytics/:integration')
@@ -529,6 +598,7 @@ export class PublicIntegrationsController {
     @Param('integration') integration: string,
     @Query('date') date: string
   ) {
+    await this.assertPublicIntegration(org.id, integration);
     return this._integrationService.checkAnalytics(org, integration, date);
   }
 
@@ -538,7 +608,8 @@ export class PublicIntegrationsController {
     @Param('postId') postId: string,
     @Query('date') date: string
   ) {
-    return this._postsService.checkPostAnalytics(org.id, postId, +date);
+    await this.assertPublicPost(org.id, postId);
+    return this._postsService.checkPostAnalytics(org.id, postId, +date, false, true);
   }
 
   @Post('/integration-trigger/:id')
@@ -553,7 +624,7 @@ export class PublicIntegrationsController {
       id
     );
 
-    if (!getIntegration) {
+    if (!getIntegration || isYouTubeDataRestricted(getIntegration.providerIdentifier)) {
       throw new HttpException({ msg: 'Integration not found' }, 404);
     }
 

@@ -1,5 +1,6 @@
 import { startNativeAdaptationSeries, resumeNativeAdaptationSeries } from '../../conductor/native-adaptation-series';
 import { z } from 'zod';
+import { assertAgentChannel } from '../youtube-tool-egress';
 import { McpMediaUploadServiceV1 } from '@contentfactory/nestjs-libraries/chat/media/mcp-media-upload.service.v1';
 import { writingSettingsWithinLimit, writingLengthOptionsSchema } from '@contentfactory/helpers/utils/writing-settings';
 import { questionCardView } from '../question-card';
@@ -446,6 +447,7 @@ export const pieceAdapt = defineCapability({
     const savedWriting = storedQuestion?.success ? writingCheckpoint.safeParse(storedQuestion.data.continuation?.writingSelection) : null;
     const targetChannel = (savedWriting?.success ? savedWriting.data.channelId : undefined) || input.channelId || selected?.selection.channelId;
     if (!targetChannel) throw unspentFailure('CAPABILITY_INPUT_INVALID', 'A channel selection is required. Read channels.list, then ask the person to select the destination through ask_user before continuing this adaptation. Nothing was generated.');
+    await assertAgentChannel(ctx, targetChannel);
     const avatarId = savedWriting?.success ? savedWriting.data.avatarId : input.avatarId || selected?.selection.avatarId;
     const range = input.lengthRange;
     if ((input.lengthPolicy === 'range') !== Boolean(range) ||

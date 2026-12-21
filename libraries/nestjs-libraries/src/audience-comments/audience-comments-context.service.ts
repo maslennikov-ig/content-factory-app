@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { sha256Hex } from './audience-comments-security';
 import type {
@@ -96,7 +97,7 @@ export class AudienceCommentsContextService {
         take: 15,
         select: { id: true, statement: true },
       }),
-      this.prisma.audienceCommentFeedbackEvent.findMany({
+      isYouTubeDataRestricted(thread.platform) ? Promise.resolve([]) : this.prisma.audienceCommentFeedbackEvent.findMany({
         where: {
           organizationId,
           integrationId: thread.integrationId,
@@ -237,7 +238,7 @@ export class AudienceCommentsContextService {
           (channelEditorialRecord?.payload as Record<string, unknown> | null) ?? null,
         // The channel's explicitly approved corrections take precedence over
         // general avatar examples in the reply model's bounded rule list.
-        learnedRules: [...new Set([...appliedCommentRules, ...learnedRulesFromAvatar])],
+        learnedRules: isYouTubeDataRestricted(thread.platform) ? [] : [...new Set([...appliedCommentRules, ...learnedRulesFromAvatar])],
       },
       verifiedFacts: facts.map((f) => ({ id: f.id, statement: f.statement })),
       threadHistory,

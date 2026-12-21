@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { COMMENT_PROVIDER_MATRIX, getCommentCapabilityMatrixEntry } from './comment-provider.matrix';
+import { COMMENT_PROVIDER_MATRIX, getCommentCapabilityMatrixEntry, YOUTUBE_COMMENT_RESTRICTION_REASON } from './comment-provider.matrix';
+import { isYouTubeDataRestricted } from '../../integrations/youtube-data-policy';
 import type {
   CommentCapabilityBlockerCode,
   CommentCapabilityMatrixEntry,
@@ -89,7 +90,7 @@ export class CommentProviderRegistry {
   }
 
   getMatrix(): CommentCapabilityMatrixEntry[] {
-    return Object.values(COMMENT_PROVIDER_MATRIX);
+    return Object.keys(COMMENT_PROVIDER_MATRIX).map(getCommentCapabilityMatrixEntry);
   }
 
   resolveChannelCapabilities(integration: {
@@ -100,8 +101,13 @@ export class CommentProviderRegistry {
     refreshNeeded?: boolean | null;
     token?: string | null;
     additionalSettings?: unknown;
-  }): ResolvedChannelCommentCapabilities {
-    const matrix = getCommentCapabilityMatrixEntry(integration.providerIdentifier);
+  }, consent?: { ai: boolean; telegram: boolean; agents: boolean; aiGrantedAt?: Date | null }): ResolvedChannelCommentCapabilities {
+    const dataRestricted = isYouTubeDataRestricted(integration.providerIdentifier);
+    const aiAllowed = !dataRestricted || !!consent?.ai;
+    const baseMatrix = getCommentCapabilityMatrixEntry(integration.providerIdentifier);
+    const matrix = dataRestricted && aiAllowed
+      ? { ...baseMatrix, supportsSemiAutoMode: true, statusLabelRu: 'Черновики с ручным согласованием (API)' }
+      : baseMatrix;
     const missingPermissions: string[] = [];
     let readiness: CommentCapabilityBlockerCode = matrix.defaultBlocker;
     let readinessReasonRu = matrix.statusLabelRu;
@@ -128,6 +134,11 @@ export class CommentProviderRegistry {
     return {
       integrationId: integration.id,
       provider: integration.providerIdentifier,
+      dataRestricted,
+      aiAllowed,
+      telegramAllowed: !dataRestricted || !!consent?.telegram,
+      agentsAllowed: !dataRestricted || !!consent?.agents,
+      aiGrantedAt: consent?.aiGrantedAt ?? null,
       displayName: matrix.displayName,
       channelName: integration.name,
       connected,
@@ -149,7 +160,7 @@ export class CommentProviderRegistry {
           reasonRu: !matrix.applicable
             ? 'Неприменимо к данному типу канала.'
             : !matrix.supportsSemiAutoMode
-            ? matrix.autoModePolicyNote ?? 'Платформа не позволяет автоматически читать и/или отправлять ответы.'
+            ? dataRestricted ? YOUTUBE_COMMENT_RESTRICTION_REASON : matrix.autoModePolicyNote ?? 'Платформа не позволяет автоматически читать и/или отправлять ответы.'
             : !connected
             ? readinessReasonRu
             : undefined,

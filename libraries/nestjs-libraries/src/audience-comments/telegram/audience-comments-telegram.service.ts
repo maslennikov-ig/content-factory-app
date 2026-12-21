@@ -2,10 +2,12 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { TelegramUpdatesService } from '@contentfactory/nestjs-libraries/integrations/telegram.updates.service';
+import { isYouTubeDataRestricted } from '../../integrations/youtube-data-policy';
 import { AudienceCommentsRepository } from '../audience-comments.repository';
 import { AudienceCommentsPolicyService } from '../audience-comments-policy.service';
 import { AudienceCommentsDeliveryService } from '../audience-comments-delivery.service';
 import { AudienceCommentsSyncService } from '../audience-comments-sync.service';
+import { commentDraftAllowed, isCurrentGrant } from '../audience-comments-consent';
 import {
   COMMENT_CATEGORY_LABELS_RU,
   type CommentCategory,
@@ -357,6 +359,12 @@ export class AudienceCommentsTelegramService {
     }
     const thread = await this.repo.findThreadById(organizationId, draft.threadId);
     if (!thread) return { sent: false, reason: 'THREAD_NOT_FOUND' };
+    const restricted = isYouTubeDataRestricted(thread.platform);
+    const consent = restricted ? await this.repo.getYouTubeConsent(organizationId, draft.integrationId) : null;
+    if (restricted && (!consent?.telegram || !consent.telegramChatId ||
+        !isCurrentGrant(draft.createdAt, consent.telegramGrantedAt) || !commentDraftAllowed(draft, consent))) {
+      return { sent: false, reason: 'DATA_RESTRICTED' };
+    }
     if (automatic && (!thread.unanswered || thread.isHistoricalBackfill || thread.deletedRemoteAt)) {
       return { sent: false, reason: 'THREAD_NOT_PENDING' };
     }
@@ -378,9 +386,8 @@ export class AudienceCommentsTelegramService {
     }
     if (
       tgCfg.mode === 'PRIORITY_ONLY' &&
-      !thread.isPotentialLead &&
-      thread.status !== 'ESCALATED' &&
-      !['HIGH', 'URGENT'].includes(thread.priority)
+      (restricted ? !(Array.isArray(draft.warningsJson) && draft.warningsJson.length) :
+        !thread.isPotentialLead && thread.status !== 'ESCALATED' && !['HIGH', 'URGENT'].includes(thread.priority))
     ) {
       return { sent: false, reason: 'BELOW_PRIORITY_THRESHOLD' };
     }
@@ -388,9 +395,14 @@ export class AudienceCommentsTelegramService {
       return { sent: false, reason: 'QUIET_HOURS' };
     }
 
-    const destination = await this.resolveNotificationDestination(organizationId, tgCfg);
+    const destination = restricted && consent?.telegramChatId
+      ? await this.resolveConsentedDestination(organizationId, tgCfg, consent.telegramChatId)
+      : await this.resolveNotificationDestination(organizationId, tgCfg);
     if ('reason' in destination) return { sent: false, reason: destination.reason };
     const { chatId } = destination;
+    if (restricted && chatId !== consent?.telegramChatId) {
+      return { sent: false, reason: 'DATA_RESTRICTED' };
+    }
 
     const integration = await this.prisma.integration.findFirst({
       where: { id: thread.integrationId, organizationId },
@@ -406,14 +418,19 @@ export class AudienceCommentsTelegramService {
         thread.externalAuthorName || thread.externalAuthorHandle || 'Зритель',
       commentText: thread.latestCommentText ?? '',
       draftText: draft.currentText,
-      category: thread.category,
-      isPotentialLead: thread.isPotentialLead,
-      escalationReason: thread.escalationReason,
+      category: restricted ? null : thread.category,
+      isPotentialLead: !restricted && thread.isPotentialLead,
+      escalationReason: restricted ? null : thread.escalationReason,
       draftId: draft.id,
       revision: draft.revision,
       threadId: thread.id,
     });
 
+    if (restricted) {
+      const current = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
+      if (!current.telegram || current.telegramChatId !== chatId || !isCurrentGrant(draft.createdAt, current.telegramGrantedAt) ||
+          !commentDraftAllowed(draft, current)) return { sent: false, reason: 'DATA_RESTRICTED' };
+    }
     const sent = await bot.sendMessage(chatId, card.text, {
       reply_markup: card.replyMarkup,
       disable_web_page_preview: true,
@@ -431,14 +448,16 @@ export class AudienceCommentsTelegramService {
     organizationId: string,
     telegramUserId: string,
     integrationId: string,
-    trackedPostId?: string | null
+    trackedPostId?: string | null,
+    requireAllowlist = false
   ): Promise<{ authorized: boolean; userId: string | null }> {
     const effective = await this.policy.resolveEffectivePolicy(organizationId, {
       integrationId,
       trackedPostId,
     });
     const allowlist = effective.rules.telegramNotifications.allowedTelegramUserIds;
-    return this.authorizeBoundActor(organizationId, telegramUserId, allowlist);
+    if (requireAllowlist && allowlist.length && !allowlist.includes(String(telegramUserId))) return { authorized: false, userId: null };
+    return this.authorizeBoundActor(organizationId, telegramUserId, requireAllowlist ? [String(telegramUserId)] : allowlist);
   }
 
   private async authorizeBoundActor(
@@ -498,6 +517,19 @@ export class AudienceCommentsTelegramService {
     return recipient.authorized ? { chatId } : { reason: 'UNAUTHORIZED_DESTINATION' };
   }
 
+  private async resolveConsentedDestination(
+    organizationId: string,
+    config: CommentPolicyRules['telegramNotifications'],
+    chatId: string
+  ): Promise<{ chatId: string } | { reason: 'DATA_RESTRICTED' | 'UNAUTHORIZED_DESTINATION' }> {
+    if ((config.chatId?.trim() && config.chatId.trim() !== chatId) ||
+        (config.allowedTelegramUserIds.length && !config.allowedTelegramUserIds.includes(chatId))) {
+      return { reason: 'DATA_RESTRICTED' };
+    }
+    const recipient = await this.authorizeBoundActor(organizationId, chatId, [chatId]);
+    return recipient.authorized ? { chatId } : { reason: 'UNAUTHORIZED_DESTINATION' };
+  }
+
   async handleCallback(
     bot: TelegramBotSenderPort,
     params: {
@@ -525,11 +557,23 @@ export class AudienceCommentsTelegramService {
     }
 
     const thread = await this.repo.findThreadById(params.organizationId, draft.threadId);
+    const restricted = isYouTubeDataRestricted(thread?.platform);
+    const consent = restricted ? await this.repo.getYouTubeConsent(params.organizationId, draft.integrationId) : null;
+    if (restricted && (!consent?.telegram || consent.telegramChatId !== params.chatId ||
+        consent.telegramChatId !== params.fromTelegramUserId || !isCurrentGrant(draft.createdAt, consent.telegramGrantedAt) ||
+        !commentDraftAllowed(draft, consent))) {
+      await bot.answerCallbackQuery(params.callbackQueryId, {
+        text: 'Эта карточка больше недоступна. Откройте комментарии в Контент-заводе.',
+        show_alert: true,
+      });
+      return { handled: true, ok: false, reason: 'DATA_RESTRICTED' };
+    }
     const auth = await this.isAuthorizedActor(
       params.organizationId,
       params.fromTelegramUserId,
       draft.integrationId,
-      thread?.trackedPostId
+      thread?.trackedPostId,
+      restricted
     );
     if (!auth.authorized) {
       await bot.answerCallbackQuery(params.callbackQueryId, {
@@ -558,6 +602,12 @@ export class AudienceCommentsTelegramService {
         show_alert: true,
       });
       return { handled: true, ok: false, reason: 'STALE_CARD' };
+    }
+
+    if (restricted) {
+      const current = await this.repo.getYouTubeConsent(params.organizationId, draft.integrationId);
+      if (!current.telegram || current.telegramChatId !== params.chatId || !isCurrentGrant(draft.createdAt, current.telegramGrantedAt) ||
+          !commentDraftAllowed(draft, current)) return { handled: true, ok: false, reason: 'DATA_RESTRICTED' };
     }
 
     if (parsed.action === 'send') {
@@ -649,7 +699,7 @@ export class AudienceCommentsTelegramService {
           ? 'Новый вариант подготовлен.'
           : 'Не удалось сформировать новый вариант.',
       });
-      if (next?.draft?.id) {
+      if (next && 'draft' in next && next.draft?.id) {
         await this.sendApprovalCard(params.organizationId, next.draft.id, bot);
       }
       return { handled: true, ok: true, action: 'regen', next };
@@ -682,11 +732,19 @@ export class AudienceCommentsTelegramService {
     if (!draft) return true;
 
     const thread = await this.repo.findThreadById(pending.organizationId, draft.threadId);
+    const restricted = isYouTubeDataRestricted(thread?.platform);
+    const consent = restricted ? await this.repo.getYouTubeConsent(pending.organizationId, draft.integrationId) : null;
+    if (restricted && (!consent?.telegram || consent.telegramChatId !== params.chatId || consent.telegramChatId !== params.fromTelegramUserId ||
+        !isCurrentGrant(draft.createdAt, consent.telegramGrantedAt) || !commentDraftAllowed(draft, consent))) {
+      await bot.sendMessage(params.chatId, 'Эта карточка больше недоступна. Откройте комментарии в Контент-заводе.');
+      return true;
+    }
     const auth = await this.isAuthorizedActor(
       pending.organizationId,
       params.fromTelegramUserId,
       draft.integrationId,
-      thread?.trackedPostId
+      thread?.trackedPostId,
+      restricted
     );
     if (!auth.authorized) {
       await bot.sendMessage(params.chatId, 'Недостаточно прав для изменения черновика.');
@@ -699,6 +757,11 @@ export class AudienceCommentsTelegramService {
       return true;
     }
 
+    if (restricted) {
+      const current = await this.repo.getYouTubeConsent(pending.organizationId, draft.integrationId);
+      if (!current.telegram || current.telegramChatId !== params.chatId || !isCurrentGrant(draft.createdAt, current.telegramGrantedAt) ||
+          !commentDraftAllowed(draft, current)) return true;
+    }
     const updated = await this.delivery.editDraft(
       pending.organizationId,
       auth.userId,
@@ -712,7 +775,7 @@ export class AudienceCommentsTelegramService {
   }
 
   async buildDigestText(organizationId: string): Promise<string | null> {
-    const summary = await this.repo.getInboxSummary(organizationId);
+    const summary = await this.repo.getInboxSummary(organizationId, { excludeRestricted: true });
     if (
       summary.unread === 0 &&
       summary.waitingApproval === 0 &&

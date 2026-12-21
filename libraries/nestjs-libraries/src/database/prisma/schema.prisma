@@ -1407,6 +1407,8 @@ model YouTubeAuthorization {
   authorizedBy   String?
   lastVerifiedAt DateTime?
   invalidSince   DateTime?
+  /// Explicit channel-owner decisions. Replaced on every fresh grant.
+  dataConsent    Json?
 
   @@index([authorizedBy])
 }

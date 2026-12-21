@@ -12,6 +12,7 @@ import type { CapabilityServices } from './mastra.adapter';
 import { personPreferencesSchema } from '../conductor/conductor.memory';
 import { nativeSubagentInputSchema, type NativeSubagentInput } from '../conductor/native-subagent.input';
 import { withoutSecretShapes } from '../conductor/secret-shapes';
+import { assertYoutubeToolInput, containsRestrictedYoutubeData } from './youtube-tool-egress';
 
 /**
  * The approval card's «what and where» (correctness review W1 F1, spec §5.1
@@ -105,13 +106,14 @@ export const describeApprovalCall = async (
       : `${capability.label.en}: “${object}”. This operation only reads saved data.` : null;
   }
   try {
+    await assertYoutubeToolInput({ ...identity, service: services }, capability.id, parsed.data);
+    const line = await capability.describeApproval(
+      { ...identity, service: services },
+      parsed.data
+    );
+    if (containsRestrictedYoutubeData(line)) return null;
     return (
-      cleanApprovalSummary(
-        await capability.describeApproval(
-          { ...identity, service: services },
-          parsed.data
-        )
-      )
+      cleanApprovalSummary(line)
     );
   } catch {
     return null;
@@ -141,7 +143,9 @@ export const approvalContentDigest = async (
   let content: unknown = null;
   if (!parsed.error) {
     try {
+      await assertYoutubeToolInput({ ...identity, service: services }, capability.id, parsed.data);
       content = (await capability.approvalContent({ ...identity, service: services }, parsed.data)) ?? null;
+      if (containsRestrictedYoutubeData(content)) return null;
     } catch {
       content = null;
     }

@@ -22,6 +22,7 @@ function buildAi(invoke) {
     '@contentfactory/nestjs-libraries/openai/ai.provider.config': { requireActiveAiConfig: async () => ({ provider: 'openrouter' }) },
     '@contentfactory/nestjs-libraries/openai/ai.roles': { modelFor: () => 'configured' },
     '@contentfactory/nestjs-libraries/openai/ai.text-chain': nativeUsage,
+    '../integrations/youtube-draft-provider': { youtubeDraftModel: () => ({ invoke }) },
   });
   const executeAiOperation = jest.fn(async (_org, _operation, callback) => callback());
   return { ai: new AudienceCommentsAiService({ executeAiOperation }), executeAiOperation };
@@ -36,6 +37,30 @@ function generate(ai, params = {}) {
 }
 
 describe('audience comment AI accounting and budget', () => {
+  test('consented YouTube uses reported usage without recording an existing pinned ledger entry twice', async () => {
+    const previous = process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+    try {
+      process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
+      const onNativeUsage = jest.fn();
+      const verify = jest.fn(async () => undefined);
+      const response = { content: 'Owner-reviewed reply.', usage_metadata: { input_tokens: 40, output_tokens: 4 }, response_metadata: { model: 'served', usage: { cost: 0.02 } } };
+      const { ai } = buildAi(async () => response);
+      await generate(ai, { platform: 'youtube', beforeRestrictedGeneration: verify, onNativeUsage });
+      expect(verify).toHaveBeenCalled();
+      expect(onNativeUsage).toHaveBeenLastCalledWith({ costUsd: 0.02, promptTokens: 40, completionTokens: 4, unknownCost: false });
+
+      const { ai: accounted } = buildAi(async () => {
+        nativeUsage.currentUsageLedger().record({ attempt: 1, model: 'served', costUsd: 0.02, promptTokens: 40, completionTokens: 4 });
+        return response;
+      });
+      await generate(accounted, { platform: 'youtube', beforeRestrictedGeneration: verify, onNativeUsage });
+      expect(onNativeUsage).toHaveBeenLastCalledWith({ costUsd: 0.02, promptTokens: 40, completionTokens: 4, unknownCost: false });
+    } finally {
+      if (previous === undefined) delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+      else process.env.CF_YOUTUBE_RESTRICT_API_DATA = previous;
+    }
+  });
+
   test('native paid silence is accounted once in its parent operation and in comment spend, excluding unrelated calls', async () => {
     const ledger = new nativeUsage.TextUsageLedger();
     ledger.record({ attempt: 1, costUsd: 9, model: 'agent' });

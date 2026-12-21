@@ -6,11 +6,14 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { AudienceCommentsAccess } from './audience-comments-access';
 import { AudienceCommentsPolicyService } from './audience-comments-policy.service';
 import { AudienceCommentsLearningService } from './audience-comments-learning.service';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
+import { YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
+import { commentApprovalAllowed, commentDraftAllowed, commentViaAllowed } from './audience-comments-consent';
 import {
   CommentProviderError,
   type CommentAdapterAuthContext,
@@ -94,6 +97,13 @@ export class AudienceCommentsDeliveryService {
   ) {
     const draft = await this.repo.findDraftById(organizationId, draftId);
     if (!draft) throw new NotFoundException('Черновик не найден.');
+    if (isYouTubeDataRestricted('youtube') && draft.source !== 'MANUAL_OWNER') {
+      const thread = await this.repo.findThreadById(organizationId, draft.threadId);
+      if (isYouTubeDataRestricted(thread?.platform)) {
+        const consent = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
+        if (!commentDraftAllowed(draft, consent)) throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+      }
+    }
     if (expectedRevision !== undefined && expectedRevision !== draft.revision) {
       throw new ConflictException('Черновик уже изменён. Обновите данные.');
     }
@@ -186,6 +196,12 @@ export class AudienceCommentsDeliveryService {
       draft.threadId
     );
     if (!thread) throw new NotFoundException('Ветка комментария не найдена.');
+    if (isYouTubeDataRestricted(thread.platform)) {
+      const consent = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
+      if (!commentViaAllowed(via, consent) || !commentDraftAllowed(draft, consent)) {
+        throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+      }
+    }
     if (thread.deletedRemoteAt) {
       await this.repo.updateDraft(organizationId, draftId, {
         status: 'INVALIDATED_STALE',
@@ -305,6 +321,13 @@ export class AudienceCommentsDeliveryService {
   ) {
     const draft = await this.repo.findDraftById(organizationId, draftId);
     if (!draft) throw new NotFoundException('Черновик не найден.');
+    if (isYouTubeDataRestricted('youtube') && via !== 'WEB_UI') {
+      const thread = await this.repo.findThreadById(organizationId, draft.threadId);
+      if (isYouTubeDataRestricted(thread?.platform)) {
+        const consent = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
+        if (!commentViaAllowed(via, consent)) throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+      }
+    }
     if (draft.status === 'SENT' || draft.status === 'SENDING') {
       throw new ConflictException(
         'Нельзя отклонить уже отправляемый или отправленный ответ.'
@@ -377,6 +400,10 @@ export class AudienceCommentsDeliveryService {
       params.threadId
     );
     if (!thread) throw new NotFoundException('Ветка не найдена.');
+    if (isYouTubeDataRestricted(thread.platform) && via !== 'WEB_UI') {
+      const consent = await this.repo.getYouTubeConsent(organizationId, thread.integrationId);
+      if (!commentViaAllowed(via, consent)) throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+    }
 
     const cleaned = normalizeCommentText(params.text);
     if (!cleaned)
@@ -490,6 +517,20 @@ export class AudienceCommentsDeliveryService {
     const draft = await this.repo.findDraftById(organizationId, params.draftId);
     if (!draft) throw new NotFoundException('Черновик не найден.');
 
+    const policyThread = isYouTubeDataRestricted('youtube')
+      ? await this.repo.findThreadById(organizationId, draft.threadId)
+      : null;
+    const restricted = isYouTubeDataRestricted(policyThread?.platform);
+    const verifyConsent = async () => {
+      if (!restricted) return;
+      if (via === 'WEB_UI' && draft.source === 'MANUAL_OWNER' && draft.approvedVia === 'WEB_UI') return;
+      const consent = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
+      if (!commentViaAllowed(via, consent) || !commentDraftAllowed(draft, consent) || !commentApprovalAllowed(draft, consent)) {
+        throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+      }
+    };
+    await verifyConsent();
+
     // Check existing delivery claim first so duplicate concurrent approvals return receipt idempotently.
     const existingDelivery = await this.repo.findDeliveryByDraftAction(
       organizationId,
@@ -510,7 +551,7 @@ export class AudienceCommentsDeliveryService {
       );
     }
 
-    const thread = await this.repo.findThreadById(
+    const thread = policyThread ?? await this.repo.findThreadById(
       organizationId,
       draft.threadId
     );
@@ -662,6 +703,7 @@ export class AudienceCommentsDeliveryService {
     const idempotencyKey =
       params.idempotencyKey ?? `draft:${draft.id}:r${draft.revision}`;
 
+    await verifyConsent();
     // Reserve the conversation target and exact approved draft in one database transaction.
     const claim = await this.repo.claimDelivery({
         organizationId,
@@ -688,7 +730,10 @@ export class AudienceCommentsDeliveryService {
     if (claim.outcome !== 'claimed') throw deliveryConflict('COMMENT_DRAFT_CHANGED', 'Черновик изменился перед отправкой.');
     const { delivery } = claim;
 
+    let dispatchStarted = false;
     try {
+      await verifyConsent();
+      dispatchStarted = true;
       const result = await adapter.replyToComment(auth, {
         externalPostId: thread.externalPostId,
         externalThreadId: thread.externalThreadId,
@@ -781,10 +826,10 @@ export class AudienceCommentsDeliveryService {
     } catch (err) {
       const providerErr = err instanceof CommentProviderError ? err : null;
       // Unknown transport and persistence failures may follow a successful remote write.
-      const isUncertain =
+      const isUncertain = dispatchStarted && (
         !providerErr ||
         Boolean(providerErr.options?.uncertain) ||
-        (providerErr.options?.httpStatus ?? 0) >= 500;
+        (providerErr.options?.httpStatus ?? 0) >= 500);
 
       await this.repo.updateDelivery(organizationId, delivery.id, {
         status: isUncertain ? 'UNCERTAIN' : 'FAILED',

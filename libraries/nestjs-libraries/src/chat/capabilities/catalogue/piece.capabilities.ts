@@ -1,6 +1,7 @@
 import { readNativeAdaptationSeries } from '../../conductor/native-adaptation-series';
 import { readResolvedWritingSelection } from '../../conductor/work-context';
 import { z } from 'zod';
+import { isRestrictedAgentPiece, restrictedYoutubeEgress } from '../youtube-tool-egress';
 import { domainQuestionSchema, domainQuestionAnswer, isDomainQuestionCard } from '../domain-questions';
 import { withPieceQuestions, askPieceQuestions, resumePieceQuestions, applyPieceQuestionAnswers, type PieceAnswered } from './piece-domain-questions';
 import {
@@ -775,7 +776,10 @@ export const pieceList = defineCapability({
       },
       ctx.language
     );
-    const rows = listed.pieces ?? [];
+    const pieces = listed.pieces ?? [];
+    const rows = restrictedYoutubeEgress()
+      ? (await Promise.all(pieces.map(async row => await isRestrictedAgentPiece(ctx, row.id) ? null : row))).filter((row): row is typeof pieces[number] => row !== null)
+      : pieces;
     return {
       total: rows.length,
       pieces: rows.slice(-PIECE_LIST_MAX).map((row) => ({

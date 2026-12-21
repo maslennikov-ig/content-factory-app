@@ -1,3 +1,4 @@
+import { isYouTubeDataRestricted } from '../../../integrations/youtube-data-policy';
 import { integrationIdsFilter } from '@contentfactory/nestjs-libraries/dtos/posts/integration-ids';
 import {
   PrismaRepository,
@@ -544,11 +545,27 @@ export class PostsRepository {
     };
   }
 
-  async deletePost(orgId: string, group: string) {
+  async getPostGroupProviderIdentifiers(orgId: string, group: string, client = this._post.model) {
+    const rows = await client.post.findMany({
+      where: { organizationId: orgId, group },
+      select: { integration: { select: { providerIdentifier: true } } },
+    });
+    return rows.map((row) => row.integration.providerIdentifier);
+  }
+
+  async deletePost(orgId: string, group: string, publicApi = false) {
+    const restricted = publicApi && isYouTubeDataRestricted('youtube');
+    if (restricted && (await this.getPostGroupProviderIdentifiers(orgId, group)).some(isYouTubeDataRestricted)) {
+      repositoryError('POST_NOT_FOUND', 404, 'Post group was not found');
+    }
+    const allowedIntegration = restricted
+      ? { integration: { providerIdentifier: { not: 'youtube', mode: 'insensitive' as const } } }
+      : {};
     await this._post.model.post.updateMany({
       where: {
         organizationId: orgId,
         group,
+        ...allowedIntegration,
       },
       data: {
         deletedAt: new Date(),
@@ -560,6 +577,7 @@ export class PostsRepository {
         organizationId: orgId,
         group,
         parentPostId: null,
+        ...allowedIntegration,
       },
       select: {
         id: true,
@@ -765,12 +783,15 @@ export class PostsRepository {
     });
   }
 
-  updateReleaseId(id: string, orgId: string, releaseId: string) {
+  updateReleaseId(id: string, orgId: string, releaseId: string, publicApi = false) {
     return this._post.model.post.update({
       where: {
         id,
         organizationId: orgId,
         releaseId: 'missing',
+        ...(publicApi && isYouTubeDataRestricted('youtube')
+          ? { integration: { providerIdentifier: { not: 'youtube', mode: 'insensitive' as const } } }
+          : {}),
       },
       data: {
         releaseId: String(releaseId),
@@ -807,12 +828,16 @@ export class PostsRepository {
     state: State,
     err?: any,
     body?: any,
-    client?: any
+    client?: any,
+    publicApi = false
   ) {
     const safeError = err ? safeErrorLedgerPayload(err) : undefined;
     const update = await (client || this._post.model).post.update({
       where: {
         id,
+        ...(publicApi && isYouTubeDataRestricted('youtube')
+          ? { integration: { providerIdentifier: { not: 'youtube', mode: 'insensitive' } } }
+          : {}),
       },
       data: {
         state,
@@ -950,7 +975,7 @@ export class PostsRepository {
     creationMethod: CreationMethod,
     inter?: number,
     client?: any,
-    options?: { createOnly: true }
+    options?: { createOnly?: true; publicApi?: true }
   ) {
     const hasPerItemCitations = body.value.some(
       (item) => item.usedCitationIds !== undefined
@@ -980,7 +1005,8 @@ export class PostsRepository {
       body.contentContextSnapshotId ||
         body.duplicateOfPostId ||
         body.group ||
-        body.value.some((item) => item.id)
+        body.value.some((item) => item.id) ||
+        (options?.publicApi && isYouTubeDataRestricted('youtube'))
     );
     if (requiresTenantTransaction) {
       const scoped = async (tx: any) => {
@@ -1246,10 +1272,23 @@ export class PostsRepository {
     creationMethod: CreationMethod,
     inter?: number,
     contextBindings?: ContentContextDraftBindingV1[],
-    options?: { createOnly: true }
+    options?: { createOnly?: true; publicApi?: true }
   ) {
     const posts: Post[] = [];
     const uuid = uuidv4();
+    const restricted = options?.publicApi && isYouTubeDataRestricted('youtube');
+    if (restricted) {
+      const integration = await client.integration.findFirst({
+        where: { id: body.integration.id, organizationId: orgId },
+        select: { providerIdentifier: true },
+      });
+      if (!integration || isYouTubeDataRestricted(integration.providerIdentifier)) {
+        repositoryError('POST_NOT_FOUND', 404, 'Integration not found');
+      }
+      if (body.group && (await this.getPostGroupProviderIdentifiers(orgId, body.group, client)).some(isYouTubeDataRestricted)) {
+        repositoryError('POST_NOT_FOUND', 404, 'Post group was not found');
+      }
+    }
     // Which of the requested ids already existed under this organization:
     // read once by the ownership check below, and used again after the
     // `upsert` to know whether a row is being updated or was just created.
@@ -1282,11 +1321,13 @@ export class PostsRepository {
           organizationId: true,
           deletedAt: true,
           contentContextSnapshotId: true,
+          ...(restricted ? { integration: { select: { providerIdentifier: true } } } : {}),
         },
       });
       if (
         existingPosts.some(
-          (post: any) => post.organizationId !== orgId || post.deletedAt
+          (post: any) => post.organizationId !== orgId || post.deletedAt ||
+            (restricted && isYouTubeDataRestricted(post.integration.providerIdentifier))
         )
       ) {
         repositoryError('POST_NOT_FOUND', 404, 'Post was not found');
@@ -1324,10 +1365,13 @@ export class PostsRepository {
     const duplicateSource = body.duplicateOfPostId
       ? await client.post.findFirst({
           where: { id: body.duplicateOfPostId, organizationId: orgId, deletedAt: null },
-          select: { id: true, integrationId: true, state: true },
+          select: {
+            id: true, integrationId: true, state: true,
+            ...(restricted ? { integration: { select: { providerIdentifier: true } } } : {}),
+          },
         })
       : null;
-    if (body.duplicateOfPostId && !duplicateSource) {
+    if (body.duplicateOfPostId && (!duplicateSource || (restricted && isYouTubeDataRestricted(duplicateSource.integration.providerIdentifier)))) {
       repositoryError('POST_NOT_FOUND', 404, 'Post was not found');
     }
 
@@ -1417,6 +1461,7 @@ export class PostsRepository {
         : await client.post.upsert({
           where: {
             organizationId_id: { organizationId: orgId, id: postId },
+            ...(restricted ? { integration: { providerIdentifier: { not: 'youtube', mode: 'insensitive' } } } : {}),
           },
           create,
           update: {
@@ -1551,6 +1596,7 @@ export class PostsRepository {
           organizationId: orgId,
           group: body.group,
           deletedAt: null,
+          ...(restricted ? { integration: { providerIdentifier: { not: 'youtube', mode: 'insensitive' } } } : {}),
         },
         data: {
           parentPostId: null,
@@ -1974,11 +2020,15 @@ export class PostsRepository {
     orgId: string,
     from: Date,
     to: Date,
-    integrationId?: string
+    integrationId?: string,
+    excludeRestricted = false
   ) {
     return this._post.model.post.findMany({
       where: {
         organizationId: orgId,
+        ...(excludeRestricted && isYouTubeDataRestricted('youtube')
+          ? { integration: { organizationId: orgId, providerIdentifier: { not: 'youtube' } } }
+          : {}),
         deletedAt: null,
         parentPostId: null,
         publishDate: { gte: from, lte: to },

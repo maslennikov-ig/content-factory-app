@@ -28,6 +28,10 @@ export type Channel = {
   integrationId: string;
   name: string;
   provider: string;
+  dataRestricted?: boolean;
+  aiAllowed?: boolean;
+  aiGrantedAt?: string | Date;
+  telegramAllowed?: boolean;
   intakeEnabled: boolean;
   capabilities: ResolvedChannelCommentCapabilities;
   syncHealth: {
@@ -46,6 +50,42 @@ export type Channel = {
     }[];
   };
 };
+
+export function dataRestricted(channel?: Channel) {
+  return (
+    channel?.provider === 'youtube' &&
+    (channel.dataRestricted === true ||
+      channel.capabilities.dataRestricted === true)
+  );
+}
+
+export function aiAllowed(channel?: Channel) {
+  return (
+    !dataRestricted(channel) ||
+    (channel?.aiAllowed ?? channel?.capabilities.aiAllowed) === true
+  );
+}
+
+export function telegramAllowed(channel?: Channel) {
+  return (
+    !dataRestricted(channel) ||
+    (channel?.telegramAllowed ?? channel?.capabilities.telegramAllowed) === true
+  );
+}
+
+export function restrictedScope(channels: Channel[], integrationId?: string) {
+  const scoped = integrationId
+    ? channels.filter((channel) => channel.integrationId === integrationId)
+    : channels;
+  return scoped.length > 0 && scoped.every(dataRestricted);
+}
+
+export function scopeAllowsAI(channels: Channel[], integrationId?: string) {
+  const scoped = integrationId
+    ? channels.filter((channel) => channel.integrationId === integrationId)
+    : channels;
+  return scoped.length === 0 || scoped.some(aiAllowed);
+}
 
 export function sourceEnabled(channel: Channel) {
   return (
@@ -138,6 +178,16 @@ export const queues = [
 ] as const;
 export type Queue = (typeof queues)[number];
 export type Section = Queue | 'insights' | 'calibration' | 'settings';
+
+export function queueAvailable(
+  channels: Channel[],
+  integrationId: string | undefined,
+  queue: Queue
+) {
+  if (queue === 'review') return scopeAllowsAI(channels, integrationId);
+  if (queue === 'leads') return !restrictedScope(channels, integrationId);
+  return true;
+}
 
 export function viewPreference(
   org: string,
@@ -236,8 +286,21 @@ export function originalUrl(value?: string | null) {
   }
 }
 
-export function currentDraft(thread: Thread) {
+function eligibleDraft(thread: Thread, channel?: Channel) {
   const draft = thread.drafts[0];
+  if (!dataRestricted(channel)) return draft;
+  const grant = channel?.aiGrantedAt ?? channel?.capabilities.aiGrantedAt;
+  if (
+    aiAllowed(channel) &&
+    grant &&
+    draft?.createdAt &&
+    new Date(draft.createdAt).getTime() >= new Date(grant).getTime()
+  )
+    return draft;
+}
+
+export function currentDraft(thread: Thread, channel?: Channel) {
+  const draft = eligibleDraft(thread, channel);
   return draft && ['PROPOSED', 'EDITED', 'APPROVED'].includes(draft.status)
     ? draft
     : undefined;
@@ -248,7 +311,8 @@ export function replyState(thread: Thread, channel?: Channel) {
   if (thread.status === 'EXTERNALLY_ANSWERED') return 'external';
   if (thread.status === 'ANSWERED') return 'answered';
   const delivery = thread.deliveries[0];
-  const draft = thread.drafts[0];
+  const restricted = dataRestricted(channel);
+  const draft = eligibleDraft(thread, channel);
   if (delivery?.status === 'UNCERTAIN' || draft?.status === 'UNCERTAIN')
     return 'uncertain';
   if (delivery?.status === 'CLAIMED' || draft?.status === 'SENDING')
@@ -263,9 +327,10 @@ export function replyState(thread: Thread, channel?: Channel) {
   if (!['supported', 'policy_restricted_auto_reply'].includes(cap.readiness))
     return 'unavailable';
   if (
-    thread.status === 'ESCALATED' ||
-    thread.escalationReason ||
-    thread.isPotentialLead ||
+    (!restricted &&
+      (thread.status === 'ESCALATED' ||
+        thread.escalationReason ||
+        thread.isPotentialLead)) ||
     (Array.isArray(draft?.warningsJson) && draft.warningsJson.length)
   )
     return 'check';
@@ -281,11 +346,12 @@ export async function submitReply(
   thread: Thread,
   value: string,
   intent: 'approve' | 'send',
-  token: string
+  token: string,
+  channel?: Channel
 ) {
   const text = value.trim();
   if (!text) throw new Error('changed');
-  let draft = currentDraft(thread);
+  let draft = currentDraft(thread, channel);
   let result: Receipt;
   if (!draft) {
     if (intent !== 'send') throw new Error('changed');

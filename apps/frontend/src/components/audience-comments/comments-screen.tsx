@@ -1,7 +1,7 @@
 'use client';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
 import { Button } from '@contentfactory/react/form/button';
 import { Input } from '@contentfactory/react/form/input';
@@ -39,6 +39,12 @@ import {
   pageSize,
   submitReply,
   currentDraft,
+  dataRestricted,
+  aiAllowed,
+  telegramAllowed,
+  restrictedScope,
+  queueAvailable,
+  scopeAllowsAI,
   type View,
   type Channel,
   type Thread,
@@ -97,6 +103,7 @@ function CommentsWorkspace({
   const t = useT();
   const c = (key: string) => t('audience_comments_' + key);
   const request = useFetch();
+  const { mutate: mutateCache } = useSWRConfig();
   const pref = viewPreference(org, actor);
   const [view, setView] = useState<View>(() => pref.get());
   const [filters, setFilters] = useState<Filters>({
@@ -105,7 +112,7 @@ function CommentsWorkspace({
   });
   const [pending, setPending] = useState(filters);
   const [offset, setOffset] = useState(0);
-  const [section, setSection] = useState<Section>('inbox');
+  const [selectedSection, setSection] = useState<Section>('inbox');
   const [panel, setPanel] = useState<Panel>(null);
   const [selected, setSelected] = useState('');
   const [linked, setLinked] = useState(startThread);
@@ -115,18 +122,43 @@ function CommentsWorkspace({
   const lock = useRef(false);
   const [notice, setNotice] = useState<{ key: string; error?: boolean }>();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
-  const attempts = useRef(new Map<string, { text: string; token: string }>());
+  const attempts = useRef(
+    new Map<string, { text: string; token: string; draftId?: string }>()
+  );
   const scroll = useRef<HTMLDivElement>(null);
   const position = useRef(0);
   const restore = useRef(false);
   const scope = filters.scope;
+  const config = useSWR<{ channels: Channel[]; globalPaused: boolean }>(
+    [org, actor, base, 'settings'],
+    () => get('/settings'),
+    { ...options, refreshInterval: 60000 }
+  );
+  const channels = config.data?.channels ?? [];
+  const restricted = restrictedScope(channels, scope.integrationId);
+  const section =
+    (selectedSection === 'review' || selectedSection === 'leads') &&
+    !queueAvailable(channels, scope.integrationId, selectedSection)
+      ? 'inbox'
+      : selectedSection;
+  const automationAvailable = Boolean(config.data) && !restricted;
+  const reviewAvailable =
+    Boolean(config.data) && scopeAllowsAI(channels, scope.integrationId);
+  const restrictionKey = JSON.stringify(
+    channels
+      .filter(dataRestricted)
+      .map((channel) => channel.integrationId)
+      .sort()
+  );
   const inbox =
     section !== 'settings' &&
     section !== 'insights' &&
     section !== 'calibration';
   const query = listQuery(
     scope,
-    filters.queue,
+    queueAvailable(channels, scope.integrationId, filters.queue)
+      ? filters.queue
+      : 'inbox',
     filters.search,
     offset,
     filters.oldest
@@ -154,14 +186,8 @@ function CommentsWorkspace({
         busy || Object.keys(edits).length || view === 'focus' ? 0 : 60000,
     }
   );
-  const config = useSWR<{ channels: Channel[]; globalPaused: boolean }>(
-    [org, actor, base, 'settings'],
-    () => get('/settings'),
-    { ...options, refreshInterval: 60000 }
-  );
   const items = threads.data?.items ?? [];
   const total = threads.data?.total ?? 0;
-  const channels = config.data?.channels ?? [];
   const active =
     items.find((item) => item.id === selected) ??
     (selected === ':last' ? items.at(-1) : items[0]);
@@ -193,6 +219,17 @@ function CommentsWorkspace({
   const refresh = async () => {
     await Promise.all([threads.mutate(), config.mutate(), detail.mutate()]);
   };
+  const refreshConsent = async () => {
+    await mutateCache(
+      (key) =>
+        Array.isArray(key) &&
+        key[0] === org &&
+        key[1] === actor &&
+        (key[2] === base || key[2] === base + '/settings/publication'),
+      undefined,
+      { revalidate: true }
+    );
+  };
   function change(id: string, value?: Edit) {
     setEdits((prev) => {
       const next = { ...prev };
@@ -216,12 +253,19 @@ function CommentsWorkspace({
     const current = new URL(window.location.href);
     const path = inboxLocation(current, next);
     if (path === current.pathname + current.search + current.hash) return;
-    lastLocation.current = JSON.stringify([readScope(new URLSearchParams(next)), '']);
+    lastLocation.current = JSON.stringify([
+      readScope(new URLSearchParams(next)),
+      '',
+    ]);
     window.history.replaceState(null, '', path);
   }
   function apply(next: Filters) {
     replaceScope(next.scope);
-    resetList(next);
+    resetList(
+      !queueAvailable(channels, next.scope.integrationId, next.queue)
+        ? { ...next, queue: 'inbox' }
+        : next
+    );
   }
   function resetList(next: Filters) {
     setFilters(next);
@@ -331,15 +375,36 @@ function CommentsWorkspace({
   }
   function runAction(thread: Thread, action: ThreadAction, text: string) {
     const { id } = thread;
+    const channel = channels.find(
+      (ch) => ch.integrationId === thread.integrationId
+    );
+    if (action === 'idea' && dataRestricted(channel)) return;
+    if (
+      ['generate', 'approve', 'dismiss'].includes(action) &&
+      !aiAllowed(channel)
+    )
+      return;
+    if (action === 'escalate' && !telegramAllowed(channel)) return;
     const path = '/threads/' + encodeURIComponent(id);
     return run(id, async () => {
       let result = 'saved';
       if (action === 'send' || action === 'approve') {
         const last = attempts.current.get(id);
-        const token = last?.text === text ? last.token : crypto.randomUUID();
-        attempts.current.set(id, { text, token });
+        const draftId = currentDraft(thread, channel)?.id;
+        const token =
+          last?.text === text && last.draftId === draftId
+            ? last.token
+            : crypto.randomUUID();
+        attempts.current.set(id, { text, token, draftId });
         try {
-          result = await submitReply(command, thread, text, action, token);
+          result = await submitReply(
+            command,
+            thread,
+            text,
+            action,
+            token,
+            channel
+          );
         } catch (error) {
           if (action === 'send' && error instanceof TypeError)
             throw new Error('not_sent');
@@ -353,7 +418,7 @@ function CommentsWorkspace({
       } else if (action === 'dismiss') {
         await command(
           '/drafts/' +
-            encodeURIComponent(currentDraft(thread)!.id) +
+            encodeURIComponent(currentDraft(thread, channel)!.id) +
             '/dismiss',
           {}
         );
@@ -441,12 +506,14 @@ function CommentsWorkspace({
           <ChevronDownIcon aria-hidden />
         </Button>
         <div className="flex items-center flex-wrap gap-1">
-          {config.data?.globalPaused && section !== 'settings' && (
-            <Button variant="quiet" onClick={() => navigate('settings')}>
-              <WarningTriangleIcon aria-hidden />
-              {c('paused')}
-            </Button>
-          )}
+          {automationAvailable &&
+            config.data?.globalPaused &&
+            section !== 'settings' && (
+              <Button variant="quiet" onClick={() => navigate('settings')}>
+                <WarningTriangleIcon aria-hidden />
+                {c('paused')}
+              </Button>
+            )}
           {inbox && !linked ? (
             <>
               {total > 0 && (
@@ -559,19 +626,31 @@ function CommentsWorkspace({
             trackedPostId={publication?.trackedPostId ?? scope.trackedPostId}
             canAdmin={canAdmin}
             canEdit={canEdit}
-            onChange={() => void refresh()}
+            onChange={refresh}
+            onConsentChange={refreshConsent}
           />
         ) : section === 'insights' || section === 'calibration' ? (
-          <CommentsInsights
-            section={section}
-            integrationId={scope.integrationId}
-            canEdit={canEdit}
-            onThread={(id) => {
-              returnTo.current = 'insights';
-              setLinked(id);
-              setSection(filters.queue);
-            }}
-          />
+          config.error ? (
+            <ErrorState title={c('error')} action={retry} />
+          ) : !config.data ? (
+            <SkeletonRows rows={3} label={t('loading')} />
+          ) : restricted ? (
+            <p className="cf-body-sm text-cf-ink-muted">
+              {t('audience_comments_settings_data_restricted')}
+            </p>
+          ) : (
+            <CommentsInsights
+              section={section}
+              integrationId={scope.integrationId}
+              restrictionKey={restrictionKey}
+              canEdit={canEdit}
+              onThread={(id) => {
+                returnTo.current = 'insights';
+                setLinked(id);
+                setSection(filters.queue);
+              }}
+            />
+          )
         ) : showError ? (
           <ErrorState title={c('error')} action={retry} />
         ) : !config.data || (linked ? !detail.data : !threads.data) ? (
@@ -679,17 +758,24 @@ function CommentsWorkspace({
               'calibration',
               'settings',
             ] as const
-          ).map((key) => (
-            <Button
-              key={key}
-              variant="quiet"
-              className="justify-start"
-              onClick={() => navigate(key)}
-            >
-              {c(key)}
-            </Button>
-          ))}
-          {canAdmin && !config.data?.globalPaused && (
+          )
+            .filter((key) =>
+              key === 'review'
+                ? reviewAvailable
+                : automationAvailable ||
+                  !['insights', 'calibration'].includes(key)
+            )
+            .map((key) => (
+              <Button
+                key={key}
+                variant="quiet"
+                className="justify-start"
+                onClick={() => navigate(key)}
+              >
+                {c(key)}
+              </Button>
+            ))}
+          {canAdmin && automationAvailable && !config.data?.globalPaused && (
             <Button
               variant="secondary"
               disabled={!!busy}
@@ -730,16 +816,28 @@ function CommentsWorkspace({
           <Select
             standalone
             aria-label={t('status')}
-            value={pending.queue}
+            value={
+              queueAvailable(
+                channels,
+                pending.scope.integrationId,
+                pending.queue
+              )
+                ? pending.queue
+                : 'inbox'
+            }
             onChange={(event) =>
               setPending({ ...pending, queue: event.target.value as Queue })
             }
           >
-            {queues.map((key) => (
-              <option key={key} value={key}>
-                {c(key)}
-              </option>
-            ))}
+            {queues
+              .filter((key) =>
+                queueAvailable(channels, pending.scope.integrationId, key)
+              )
+              .map((key) => (
+                <option key={key} value={key}>
+                  {c(key)}
+                </option>
+              ))}
           </Select>
           <Select
             standalone

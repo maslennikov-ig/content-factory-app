@@ -9,6 +9,9 @@ import { Disclosure } from '../ui/disclosure';
 import { ErrorState, SkeletonRows } from '../ui/surface';
 import {
   currentDraft,
+  dataRestricted,
+  aiAllowed,
+  telegramAllowed,
   originalUrl,
   replyState,
   type Channel,
@@ -40,7 +43,7 @@ export function ThreadRow({
   canEdit,
   canAdmin,
   busy,
-  edit,
+  edit: savedEdit,
   change,
   open,
   onAction,
@@ -64,7 +67,12 @@ export function ThreadRow({
   const c = (key: string) => t('audience_comments_' + key);
   const [confirm, setConfirm] = useState(false);
   const [more, setMore] = useState(false);
-  const draft = currentDraft(thread);
+  const restricted = dataRestricted(channel);
+  const draft = currentDraft(thread, channel);
+  const edit =
+    restricted && savedEdit?.draftId && savedEdit.draftId !== draft?.id
+      ? undefined
+      : savedEdit;
   const text = edit?.text ?? draft?.currentText ?? '';
   const stale =
     !!edit &&
@@ -263,9 +271,9 @@ export function ThreadRow({
             )}
         </div>
       )}
-      {focused && review && (
+      {focused && review && (!restricted || draft) && (
         <div className="cf-body-sm text-cf-ink-muted">
-          {thread.escalationReason || thread.leadReason}
+          {!restricted && (thread.escalationReason || thread.leadReason)}
           {Array.isArray(draft?.warningsJson) &&
             draft.warningsJson.map((warning, i) =>
               typeof warning === 'string' ? <p key={i}>{warning}</p> : null
@@ -327,7 +335,7 @@ export function ThreadRow({
         ))}
       {focused && canEdit && (
         <div className="flex gap-1 flex-wrap items-center">
-          {canReply && !edit && !draft && (
+          {aiAllowed(channel) && canReply && !edit && !draft && (
             <Button
               variant="quiet"
               disabled={busy}
@@ -362,7 +370,9 @@ export function ThreadRow({
               {c('dismiss')}
             </Button>
           )}
-          {(!thread.deletedRemoteAt ||
+          {((!restricted && !thread.deletedRemoteAt) ||
+            (telegramAllowed(channel) && canReply && !review) ||
+            state === 'manual' ||
             thread.unread ||
             (canAdmin && thread.trackedPostId)) && (
             <Button
@@ -379,7 +389,7 @@ export function ThreadRow({
       {more && canEdit && (
         <Dialog open onClose={() => setMore(false)} title={t('more_actions')}>
           <div className="flex flex-col gap-1 items-start">
-            {canReply && !review && (
+            {telegramAllowed(channel) && canReply && !review && (
               <Button
                 variant="quiet"
                 disabled={busy}
@@ -406,7 +416,7 @@ export function ThreadRow({
                 {c('skip')}
               </Button>
             )}
-            {!thread.deletedRemoteAt && (
+            {!restricted && !thread.deletedRemoteAt && (
               <Button
                 variant="quiet"
                 disabled={busy}
@@ -423,7 +433,7 @@ export function ThreadRow({
           </div>
         </Dialog>
       )}
-      {confirm && (
+      {confirm && review && (
         <Dialog
           open
           onClose={() => setConfirm(false)}

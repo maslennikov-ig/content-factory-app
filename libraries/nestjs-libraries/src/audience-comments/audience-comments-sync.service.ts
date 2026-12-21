@@ -1,5 +1,7 @@
-import { HttpException, Injectable, Optional } from '@nestjs/common';
+import { ConflictException, HttpException, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
+import { youtubeAiRecipient } from '../integrations/youtube-draft-provider';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { AudienceCommentsAccess } from './audience-comments-access';
 import { skippedPost, syncDetails, type SkippedPost } from './audience-comments-sync-details';
@@ -14,7 +16,7 @@ import {
   type CommentModelRunnerPort,
 } from './audience-comments-ai.service';
 import { AudienceCommentsDeliveryService } from './audience-comments-delivery.service';
-import { getCommentCapabilityMatrixEntry } from './providers/comment-provider.matrix';
+import { getCommentCapabilityMatrixEntry, YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
 import {
   CommentProviderError,
@@ -893,6 +895,10 @@ export class AudienceCommentsSyncService {
       trackedPostId: thread.trackedPostId,
       platform: thread.platform,
     });
+    const restricted = isYouTubeDataRestricted(thread.platform);
+    if (restricted && !effective.aiAllowed) {
+      return { mode: 'MANUAL', draftCreated: false, skippedReason: 'DATA_RESTRICTED' };
+    }
 
     // Manual mode: collect only, NO unsolicited AI generation or auto-publishing.
     if (effective.mode === 'MANUAL') {
@@ -922,7 +928,7 @@ export class AudienceCommentsSyncService {
     // Workspace defaults may be inherited by a newly connected restricted channel.
     const matrix = getCommentCapabilityMatrixEntry(thread.platform);
     if (
-      !matrix.supportsSemiAutoMode ||
+      (!matrix.supportsSemiAutoMode && !(restricted && effective.aiAllowed)) ||
       (effective.mode === 'AUTOMATIC' && !matrix.supportsAutoMode)
     ) {
       return {
@@ -965,6 +971,7 @@ export class AudienceCommentsSyncService {
     )
       return null;
 
+    const restricted = isYouTubeDataRestricted(thread.platform);
     const targetMessage = [...thread.messages]
       .reverse()
       .find(
@@ -977,7 +984,19 @@ export class AudienceCommentsSyncService {
       trackedPostId: thread.trackedPostId,
       platform: thread.platform,
     });
+    if (restricted && (!effective.aiAllowed || options.source === 'AI_AUTO')) {
+      return { mode: 'MANUAL', draftCreated: false, skippedReason: 'DATA_RESTRICTED', rationale: YOUTUBE_COMMENT_RESTRICTION_REASON };
+    }
     if (options.source !== 'AI_ON_DEMAND' && effective.paused) return null;
+
+    const verifyConsent = async (config?: Parameters<typeof youtubeAiRecipient>[0]) => {
+      const current = await this.repo.getYouTubeConsent(organizationId, thread.integrationId);
+      const recipient = config ? youtubeAiRecipient(config) : undefined;
+      if (!current.ai || !current.aiRecipient || !current.aiGrantedAt || current.aiGrantedAt.getTime() !== effective.aiGrantedAt?.getTime() ||
+          (config && (!recipient || recipient !== current.aiRecipient))) {
+        throw new ConflictException(YOUTUBE_COMMENT_RESTRICTION_REASON);
+      }
+    };
 
     const { snapshot } = await this.context.buildThreadContext(
       organizationId,
@@ -986,6 +1005,7 @@ export class AudienceCommentsSyncService {
 
     const generation = await this.ai.triageAndDraft({
       organizationId,
+      platform: thread.platform,
       context: snapshot,
       rules: effective.rules,
       targetCommentText: targetMessage.bodyText,
@@ -994,6 +1014,7 @@ export class AudienceCommentsSyncService {
       extraInstruction: options.extraInstruction,
       forceDraft: options.forceDraft ?? options.source === 'AI_ON_DEMAND',
       modelRunner: options.modelRunner,
+      beforeRestrictedGeneration: restricted ? verifyConsent : undefined,
       beforeGeneration: () =>
         this.policy.checkAiBudget(organizationId, effective.rules),
       onNativeUsage: async (usage) => {
@@ -1007,6 +1028,8 @@ export class AudienceCommentsSyncService {
         });
       },
     });
+
+    if (restricted) await verifyConsent();
 
     if (generation.budgetBlocked) {
       await this.repo.writeAuditLog({
@@ -1036,31 +1059,36 @@ export class AudienceCommentsSyncService {
         : thread.status;
 
     await this.repo.updateThread(organizationId, threadId, {
-      category: triage.category,
-      secondaryCategories: triage.secondaryCategories,
-      priority: triage.priority,
-      sentiment: triage.sentiment,
-      isPotentialLead: triage.isPotentialLead,
-      leadScore: triage.leadScore,
-      leadReason: triage.leadReason ?? null,
+      ...(restricted ? {
+        category: null, secondaryCategories: [], sentiment: null,
+        isPotentialLead: false, leadScore: null, leadReason: null, lastTriagedAt: null,
+      } : {
+        category: triage.category,
+        secondaryCategories: triage.secondaryCategories,
+        priority: triage.priority,
+        sentiment: triage.sentiment,
+        isPotentialLead: triage.isPotentialLead,
+        leadScore: triage.leadScore,
+        leadReason: triage.leadReason ?? null,
+        lastTriagedAt: new Date(),
+      }),
       escalationReason:
         triage.escalationReason ??
         (thread.status === 'ESCALATED' ? thread.escalationReason : null),
       status: nextStatus,
-      lastTriagedAt: new Date(),
     });
 
     if (!generation.suggestedText) {
       return {
         draftCreated: false,
-        triage,
+        ...(restricted ? {} : { triage }),
         intentionalSilence: generation.intentionalSilence,
         rationale: generation.rationale,
       };
     }
 
     const isAutoEligible =
-      options.source === 'AI_AUTO' &&
+      !restricted && options.source === 'AI_AUTO' &&
       effective.mode === 'AUTOMATIC' &&
       effective.enabledForAutoReply &&
       !effective.paused &&
@@ -1081,8 +1109,7 @@ export class AudienceCommentsSyncService {
       suggestedText: generation.suggestedText,
       currentText: generation.suggestedText,
       language: generation.language,
-      triageCategory: triage.category,
-      confidence: triage.confidence,
+      ...(restricted ? {} : { triageCategory: triage.category, confidence: triage.confidence }),
       rationale: generation.rationale,
       sourcesUsedJson: generation.sourcesUsed,
       warningsJson: generation.warnings,
@@ -1121,7 +1148,7 @@ export class AudienceCommentsSyncService {
     return {
       draftCreated: true,
       draft: await this.repo.findDraftById(organizationId, draft.id),
-      triage,
+      ...(restricted ? {} : { triage }),
       autoScheduled: isAutoEligible,
     };
   }
@@ -1163,6 +1190,11 @@ export class AudienceCommentsSyncService {
       let dispatchAttempted = false;
 
       try {
+        if (isYouTubeDataRestricted(draft.thread?.platform)) {
+          await review();
+          results.push({ draftId: draft.id, skipped: true, reason: 'DATA_RESTRICTED' });
+          continue;
+        }
         const effective = await this.policy.resolveEffectivePolicy(
           organizationId,
           {

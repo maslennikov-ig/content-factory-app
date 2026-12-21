@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { isYouTubeDataRestricted } from '../../../integrations/youtube-data-policy';
+import { youtubeEgressFailure } from '../youtube-tool-egress';
 import { IntegrationsController } from '@contentfactory/backend/api/routes/integrations.controller';
 import { IntegrationService } from '@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service';
 import { IntegrationManager } from '@contentfactory/nestjs-libraries/integrations/integration.manager';
@@ -78,6 +80,7 @@ export const channelRow = async (ctx: ServiceContext, id: string): Promise<ListR
     .getIntegrationsForChannelList(ctx.organizationId)) as unknown as ListRow[];
   const row = rows.find((one) => one.id === id);
   if (!row) throw codedFailure('CHANNEL_NOT_FOUND', CHANNEL_MISSING);
+  if (isYouTubeDataRestricted(row.providerIdentifier)) throw youtubeEgressFailure();
   return row;
 };
 

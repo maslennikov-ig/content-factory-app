@@ -10,6 +10,7 @@ import {
 } from '../capability.types';
 import { localTime } from '../person-time';
 import { codedFailure, markUnspent } from './selection';
+import { containsRestrictedYoutubeData, isRestrictedAgentLead, restrictedYoutubeEgress } from '../youtube-tool-egress';
 
 /**
  * Ideas from the chat (spec §5.2 «Идеи», §5.7, `content-factory-next-kcxz.23`).
@@ -126,8 +127,7 @@ const subscriptionOf = (
   state: String(row.state || '').toLowerCase(),
   lastChecked: row.lastCheckedAt ? localTime(row.lastCheckedAt, ctx.timeZone, ctx.language) : null,
   lastProblem: row.lastErrorCode ?? null,
-  leadsThisMonth: row.leadsThisMonth ?? 0,
-  takenThisMonth: row.acceptedThisMonth ?? 0,
+  ...(restrictedYoutubeEgress() ? {} : {leadsThisMonth: row.leadsThisMonth ?? 0, takenThisMonth: row.acceptedThisMonth ?? 0}),
   checking: checkingOn(row.kind, capabilities),
 });
 
@@ -148,7 +148,7 @@ export const ideasList = defineCapability({
   run: async (ctx) => {
     const list = await readSubscriptions(ctx);
     return {
-      subscriptions: list.subscriptions.map((row) => subscriptionOf(row, list.capabilities, ctx)),
+      subscriptions: list.subscriptions.filter(row => !containsRestrictedYoutubeData(row)).map((row) => subscriptionOf(row, list.capabilities, ctx)),
       feedCheck: list.capabilities.feedCheck,
       topicCheck: list.capabilities.topicCheck,
     };
@@ -211,11 +211,14 @@ export const ideasQueue = defineCapability({
       status: SHOWN[shown],
       ...(input.subscriptionId ? { subscriptionId: input.subscriptionId } : {}),
     })) as unknown as { leads: LeadRow[] };
+    const safeLeads = restrictedYoutubeEgress()
+      ? (await Promise.all(leads.map(async lead => await isRestrictedAgentLead(ctx, lead.id) ? null : lead))).filter((lead): lead is LeadRow => lead !== null)
+      : leads;
     const ru = ctx.language === 'ru';
     return {
       shown,
-      total: leads.length,
-      leads: leads.slice(0, input.limit ?? 10).map((lead) => ({
+      total: safeLeads.length,
+      leads: safeLeads.slice(0, input.limit ?? 10).map((lead) => ({
         id: lead.id,
         subscription: lead.subscriptionName,
         title: cut(lead.title, 200),

@@ -7,6 +7,7 @@ import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { currentConductorExecution } from '../conductor/conductor.execution';
 import { approvalFingerprint } from './approval-fingerprint';
 import { approvalContentDigest, approvalContentFingerprint } from './approval-summary';
+import { assertYoutubeToolInput, restrictedYoutubeEgress } from './youtube-tool-egress';
 import {
   consumeApproval,
   CAPABILITY_CONTEXT_KEYS,
@@ -169,6 +170,17 @@ export const admitCapabilityCall = async (
       `Expected field structure: ${JSON.stringify(inputStructure(fields)).slice(0, 5_000)}. ` +
       'Keep nested fields in their declared object; omit unused optional fields.'
     );
+  }
+
+  if (restrictedYoutubeEgress() && options.services) {
+    try {
+      await assertYoutubeToolInput({ ...identity, service: options.services }, capability.id, validation.data, options.webChat ? 'chat' : 'mcp');
+    } catch (error) {
+      if ((error as {code?: unknown})?.code === 'YOUTUBE_DATA_RESTRICTED') {
+        return refusal('YOUTUBE_DATA_RESTRICTED', (error as Error).message);
+      }
+      throw error;
+    }
   }
 
   const answering = capability.personQuestions?.answers?.(input as never);

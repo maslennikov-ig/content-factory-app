@@ -6,6 +6,7 @@ import { slopCheck } from '@contentfactory/nestjs-libraries/content-intelligence
 import { defineCapability, door } from '../capability.types';
 import { localTime } from '../person-time';
 import { channelRow } from './channel.capabilities';
+import { containsRestrictedYoutubeData } from '../youtube-tool-egress';
 
 /**
  * Two free reads of the «Контент» row (spec §5.2, §5.8, `kcxz.24`): «Свои
@@ -62,7 +63,7 @@ export const textsRelated = defineCapability({
     });
     return {
       topic: input.topic,
-      related: related.map((post) => ({
+      related: related.filter(post => !containsRestrictedYoutubeData(post)).map((post) => ({
         title: cut(post.title, 200),
         excerpt: cut(post.excerpt, 280),
         url: post.url,

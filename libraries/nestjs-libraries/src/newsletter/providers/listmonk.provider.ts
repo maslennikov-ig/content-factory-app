@@ -24,7 +24,8 @@ const SUBSCRIPTION_BUDGET_MS = 2_500;
  * setting into decoration — no other host, name or port could ever be used, and
  * anyone copying the shipped example got a thrown error on every registration
  * with the box ticked. What actually matters is that the credentials go to an
- * internal service and nowhere else: plain HTTP, no user information in the URL,
+ * internal service and nowhere else: HTTPS for private service names (or legacy
+ * HTTP for a private deployment), no user information in the URL,
  * and no path, query or fragment that could redirect the API calls appended to
  * it.
  */
@@ -40,7 +41,8 @@ function internalBaseUrl(value: string | undefined) {
     return null;
   }
 
-  if (url.protocol !== 'http:') return null;
+  const internalTls = url.protocol === 'https:' && /^[a-z][a-z0-9-]*$/i.test(url.hostname);
+  if (!internalTls && url.protocol !== 'http:') return null;
   if (url.username || url.password) return null;
   if (url.search || url.hash) return null;
   if (url.pathname !== '/') return null;

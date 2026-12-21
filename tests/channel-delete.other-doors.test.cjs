@@ -40,6 +40,7 @@ const load = (file, mocks = {}) =>
     resolve: (request) =>
       request === '@nestjs/common' ||
       request === '@nestjs/swagger' ||
+      request.endsWith('/youtube-data-policy') ||
       request.endsWith('/delete-channel') ||
       Object.prototype.hasOwnProperty.call(mocks, request)
         ? undefined

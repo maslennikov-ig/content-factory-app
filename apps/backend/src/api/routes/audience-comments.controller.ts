@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -47,6 +48,7 @@ import {
   SyncCommentsDto,
   UpdateCommentSettingsDto,
   UpdateCommentSourceDto,
+  YouTubeConsentDecisionDto,
 } from '@contentfactory/nestjs-libraries/dtos/audience-comments/audience-comments.dto';
 
 @ApiTags('Audience Comments')
@@ -62,6 +64,27 @@ export class AudienceCommentsController {
     private readonly insights: AudienceCommentsInsightsService,
     private readonly registry: CommentProviderRegistry
   ) {}
+
+  @Get('/channels/:integrationId/data-consent')
+  @CheckPolicies([AuthorizationActions.Update, Sections.ADMIN])
+  youtubeConsent(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('integrationId') integrationId: string
+  ) {
+    return this.repo.youtubeConsentView(org.id, integrationId, user.id);
+  }
+
+  @Put('/channels/:integrationId/data-consent')
+  @CheckPolicies([AuthorizationActions.Update, Sections.ADMIN])
+  decideYoutubeConsent(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('integrationId') integrationId: string,
+    @Body() input: YouTubeConsentDecisionDto
+  ) {
+    return this.repo.updateYouTubeConsent(org.id, integrationId, user.id, input);
+  }
 
   @Get('/threads')
   async listThreads(

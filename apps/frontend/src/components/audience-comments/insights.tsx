@@ -22,11 +22,16 @@ const API = '/audience-comments';
 type Props = {
   section: 'insights' | 'calibration';
   integrationId?: string;
+  restrictionKey: string;
   canEdit: boolean;
   onThread: (id: string) => void;
 };
 
-function useReport<T>(endpoint: string, integrationId?: string) {
+function useReport<T>(
+  endpoint: string,
+  integrationId?: string,
+  restrictionKey?: string
+) {
   const request = useFetch();
   const user = useUser();
   const path =
@@ -36,7 +41,7 @@ function useReport<T>(endpoint: string, integrationId?: string) {
       ? '?integrationId=' + encodeURIComponent(integrationId)
       : '');
   return useSWR<T>(
-    user?.orgId ? [path, user.orgId, user.id] : null,
+    user?.orgId ? [path, user.orgId, user.id, restrictionKey] : null,
     async () => {
       const response = await request(path);
       if (!response.ok) throw new Error('Comments report unavailable');
@@ -210,11 +215,16 @@ function IdeaRow({
 
 function AudienceReport({
   integrationId,
+  restrictionKey,
   canEdit,
   onThread,
 }: Omit<Props, 'section'>) {
   const t = useT();
-  const report = useReport<AudienceInsightsReport>('/insights', integrationId);
+  const report = useReport<AudienceInsightsReport>(
+    '/insights',
+    integrationId,
+    restrictionKey
+  );
   if (!report.data || report.error)
     return (
       <ReportPending
@@ -575,12 +585,14 @@ function AppliedRule({
 
 function Calibration({
   integrationId,
+  restrictionKey,
   canEdit,
-}: Pick<Props, 'integrationId' | 'canEdit'>) {
+}: Pick<Props, 'integrationId' | 'restrictionKey' | 'canEdit'>) {
   const t = useT();
   const report = useReport<CommentCalibrationReport>(
     '/calibration',
-    integrationId
+    integrationId,
+    restrictionKey
   );
   const capabilities = useReport<{
     channels: { integrationId: string; name: string }[];
@@ -807,19 +819,31 @@ function Calibration({
 export function CommentsInsights({
   section,
   integrationId,
+  restrictionKey,
   canEdit,
   onThread,
 }: Props) {
   const user = useUser();
-  const scope = [user?.orgId, user?.id, integrationId].join(':');
+  const scope = JSON.stringify([
+    user?.orgId,
+    user?.id,
+    integrationId,
+    restrictionKey,
+  ]);
   return section === 'insights' ? (
     <AudienceReport
       key={scope}
       integrationId={integrationId}
+      restrictionKey={restrictionKey}
       canEdit={canEdit}
       onThread={onThread}
     />
   ) : (
-    <Calibration key={scope} integrationId={integrationId} canEdit={canEdit} />
+    <Calibration
+      key={scope}
+      integrationId={integrationId}
+      restrictionKey={restrictionKey}
+      canEdit={canEdit}
+    />
   );
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Integration, Prisma } from '@prisma/client';
 import { ConflictException } from '@nestjs/common';
 import { youtubeAvatarReference } from '../../../upload/youtube-avatar-reference';
@@ -8,7 +9,9 @@ export type GoogleConnection = { subject: string; startedAt: Date; actor?: strin
 type Row = Pick<Integration, 'id' | 'organizationId'>;
 
 export async function recordAuthorization(tx: Prisma.TransactionClient, row: Row, actor?: string) {
-  const values: Pick<Prisma.YouTubeAuthorizationUncheckedCreateInput, 'authorizedBy'|'lastVerifiedAt'|'invalidSince'> = { authorizedBy: actor ?? null, lastVerifiedAt: new Date(), invalidSince: null };
+  const values: Pick<Prisma.YouTubeAuthorizationUncheckedCreateInput, 'authorizedBy'|'lastVerifiedAt'|'invalidSince'|'dataConsent'> =
+    { authorizedBy: actor ?? null, lastVerifiedAt: new Date(), invalidSince: null,
+      dataConsent: { issuance: randomUUID() } };
   await tx.youTubeAuthorization.upsert({
     where: { integrationId: row.id, organizationId: row.organizationId },
     create: { integrationId: row.id, organizationId: row.organizationId, ...values },

@@ -1,5 +1,7 @@
 import { PrismaRepository } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { isYouTubeDataRestricted } from '@contentfactory/nestjs-libraries/integrations/youtube-data-policy';
 
 @Injectable()
 export class NotificationsRepository {
@@ -56,13 +58,32 @@ export class NotificationsRepository {
     });
   }
 
-  async getNotificationsPaginated(organizationId: string, page: number) {
+  async getNotificationsPaginated(organizationId: string, page: number, excludeRestricted = false) {
     const limit = 100;
     const skip = page * limit;
 
-    const where = {
+    const where: Prisma.NotificationsWhereInput = {
       organizationId,
       deletedAt: null as Date | null,
+      // These legacy notifications contain free-form provider content with no
+      // stored source ID. A workspace with any YouTube channel (including a
+      // disconnected/deleted one) cannot safely export an unclassified row.
+      ...(excludeRestricted && isYouTubeDataRestricted('youtube') ? {
+        organization: {
+          Integration: { none: { providerIdentifier: { equals: 'youtube', mode: 'insensitive' as const } } },
+        },
+        NOT: [
+          { content: { contains: 'youtube', mode: 'insensitive' as const } },
+          { content: { contains: 'youtu.be', mode: 'insensitive' as const } },
+        ],
+        OR: [
+          { link: null },
+          { AND: [
+            { link: { not: { contains: 'youtube' }, mode: 'insensitive' as const } },
+            { link: { not: { contains: 'youtu.be' }, mode: 'insensitive' as const } },
+          ] },
+        ],
+      } : {}),
     };
 
     const [notifications, total] = await Promise.all([

@@ -1,3 +1,4 @@
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
 import { Injectable, NotFoundException, Optional, BadRequestException } from '@nestjs/common';
 import { materialCode } from '@contentfactory/nestjs-libraries/content-intelligence/materials/material-presentation';
 import { slopCheck as runSlopCheck } from '@contentfactory/nestjs-libraries/content-intelligence/text-quality/slop-check';
@@ -44,6 +45,8 @@ import {
 } from './results.types';
 
 export interface ResultsWindowQuery {
+  /** Internal consumers may narrow results before aggregation. */
+  excludeRestricted?: boolean;
   days?: number;
   from?: string;
   to?: string;
@@ -250,7 +253,8 @@ export class ResultsDashboardService {
    */
   private async loadWorkspaceEvaluationDataset(
     organizationId: string,
-    now = new Date()
+    now = new Date(),
+    excludeRestricted = false
   ): Promise<{
     channels: any[];
     evaluatedPosts: EvaluatedResultsPost[];
@@ -258,7 +262,11 @@ export class ResultsDashboardService {
     releaseGroups: ReleaseGroupMetaInput[];
     trackedLinks: any[];
   }> {
-    const channels = await this.repo.listOrganizationIntegrations(organizationId);
+    const restrict = excludeRestricted && isYouTubeDataRestricted('youtube');
+    const allChannels = await this.repo.listOrganizationIntegrations(organizationId);
+    const channels = restrict
+      ? allChannels.filter(ch => ch.providerIdentifier && !isYouTubeDataRestricted(ch.providerIdentifier))
+      : allChannels;
 
     const activeChannelById = new Map<string, any>();
     for (const ch of channels) {
@@ -269,7 +277,7 @@ export class ResultsDashboardService {
       .filter((ch: any) => !ch.disabled && !ch.inBetweenSteps)
       .map((ch: any) => ch.id);
 
-    if (healthyChannelIds.length > 0) {
+    if (!restrict && healthyChannelIds.length > 0) {
       const nativePublished =
         await this.repo.listNativePublishedPostsForChannels(
           organizationId,
@@ -355,26 +363,44 @@ export class ResultsDashboardService {
       }
     }
 
-    await this.trackedLinks
-      ?.refreshWorkspaceKuttLinks(organizationId, { now })
-      .catch(() => 0);
+    if (!restrict) {
+      await this.trackedLinks
+        ?.refreshWorkspaceKuttLinks(organizationId, { now })
+        .catch(() => 0);
+    }
 
     const visibleChannelIds = channels
       .filter((ch: any) => !ch.disabled && !ch.inBetweenSteps)
       .map((ch: any) => ch.id);
 
-    const { rawTrackedPosts, releaseGroupRows, trackedLinks } =
+    const { rawTrackedPosts, releaseGroupRows, trackedLinks: allLinks } =
       await this.repo.loadActiveEvaluationRecords(
         organizationId,
-        visibleChannelIds
+        visibleChannelIds,
+        restrict
       );
 
     // Filter out EXTERNAL imported posts from channels currently flagged `refreshNeeded` (revoked OAuth token fence)
+    // Group metadata and links may refer to a sibling outside the visible page.
+    const groupIds = new Set(releaseGroupRows.map(g => g.id));
     const fencedTrackedPosts = rawTrackedPosts.filter((row: any) => {
+      if (restrict && (!row.platform || isYouTubeDataRestricted(row.platform))) return false;
       const ch = activeChannelById.get(row.integrationId);
       if (!ch) return false;
       if (ch.refreshNeeded && row.source === 'EXTERNAL') return false;
       return true;
+    }).map(row => restrict && !groupIds.has(row.releaseGroupId)
+      ? { ...row, releaseGroup: null, releaseGroupId: null }
+      : row);
+
+    // Every populated foreign key must agree with the same visible post.
+    const byTrackedId = new Map(fencedTrackedPosts.map(row => [row.id, row]));
+    const byPostId = new Map(fencedTrackedPosts.filter(row => row.postId).map(row => [row.postId, row]));
+    const trackedLinks = !restrict ? allLinks : allLinks.filter(link => {
+      const row = link.trackedPostId ? byTrackedId.get(link.trackedPostId) : byPostId.get(link.postId);
+      return row && (!link.integrationId || link.integrationId === row.integrationId) &&
+        (!link.postId || link.postId === row.postId) &&
+        (!link.releaseGroupId || link.releaseGroupId === row.releaseGroupId);
     });
 
     const nativePostIds = fencedTrackedPosts
@@ -570,7 +596,7 @@ export class ResultsDashboardService {
     now = new Date()
   ): Promise<ResultsHealthSummary> {
     const window = resolveDateWindow(query, now);
-    const [channels, failedPosts] = await Promise.all([
+    const [allChannels, allFailures] = await Promise.all([
       this.repo.listOrganizationIntegrationsForHealth(organizationId),
       this.repo.listFailedNativePostsInWindow(
         organizationId,
@@ -579,11 +605,19 @@ export class ResultsDashboardService {
       ),
     ]);
 
+    const restrict = query.excludeRestricted && isYouTubeDataRestricted('youtube');
+    const channels = restrict
+      ? allChannels.filter(ch => ch.providerIdentifier && !isYouTubeDataRestricted(ch.providerIdentifier))
+      : allChannels;
     const channelById = new Map<string, any>();
     for (const c of channels) {
       channelById.set(c.id, c);
     }
 
+    const failedPosts = restrict
+      ? allFailures.filter(item => channelById.has(item.integrationId) &&
+          !isYouTubeDataRestricted(item.integration?.providerIdentifier))
+      : allFailures;
     const reasonCounts = new Map<string, number>();
     const failedPostItems: ResultsFailedPostItem[] = [];
     for (const fp of failedPosts as Array<any>) {
@@ -651,7 +685,7 @@ export class ResultsDashboardService {
       dailyLinkClicks,
       latestSyncRows,
     ] = await Promise.all([
-      this.loadWorkspaceEvaluationDataset(organizationId, now),
+      this.loadWorkspaceEvaluationDataset(organizationId, now, query.excludeRestricted),
       this.getHealth(organizationId, query, now),
       this.repo.listFollowerSnapshotsInWindow(
         organizationId,
@@ -810,7 +844,10 @@ export class ResultsDashboardService {
 
     let dailyClickTotal = 0;
     const linksWithDailyRows = new Set<string>();
+    const allowedLinks = query.excludeRestricted && isYouTubeDataRestricted('youtube')
+      ? new Set(trackedLinks.map(link => link.id)) : null;
     for (const dc of dailyLinkClicks) {
+      if (allowedLinks && !allowedLinks.has(dc.linkId)) continue;
       const dayKey = new Date(dc.dayBucket).toISOString().slice(0, 10);
       const c = Number(dc.clicks) || 0;
       dailyClickTotal += c;
@@ -936,7 +973,7 @@ export class ResultsDashboardService {
   }> {
     const window = resolveDateWindow(query, now);
     const { channels, evaluatedPosts } =
-      await this.loadWorkspaceEvaluationDataset(organizationId, now);
+      await this.loadWorkspaceEvaluationDataset(organizationId, now, query.excludeRestricted);
 
     const facets = {
       platforms: [...new Set(evaluatedPosts.map((p) => p.platform))].sort(),
@@ -1004,7 +1041,7 @@ export class ResultsDashboardService {
   }> {
     const window = resolveDateWindow(query, now);
     const { evaluatedPosts, releaseGroups, trackedLinks } =
-      await this.loadWorkspaceEvaluationDataset(organizationId, now);
+      await this.loadWorkspaceEvaluationDataset(organizationId, now, query.excludeRestricted);
 
     // Include release-bound links whose originating sibling post was not indexed (e.g. failed channel in multi-post)
     const activeTrackedIds = new Set(evaluatedPosts.map((p) => p.id));
@@ -1137,7 +1174,7 @@ export class ResultsDashboardService {
   }> {
     const window = resolveDateWindow(query, now);
     const { evaluatedPosts, baselines } =
-      await this.loadWorkspaceEvaluationDataset(organizationId, now);
+      await this.loadWorkspaceEvaluationDataset(organizationId, now, query.excludeRestricted);
 
     const postsInWindow = evaluatedPosts.filter((p) => {
       const ms = Date.parse(p.publishedAt);

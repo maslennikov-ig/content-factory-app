@@ -125,9 +125,15 @@ fetches it on its own behalf.
 
 Google provides the external sign-in and YouTube API Services. Google processes data under its own policies. When you use Google sign-in, authentication requests are exchanged with Google. When you connect YouTube, access and refresh requests, channel and video information requests, statistics and comments queries, and the video, publication settings and comment or reply data described in section 2.7 of the [Privacy Notice](/privacy) go to Google. You can revoke Google access in the [connected-app settings](https://security.google.com/settings/security/permissions).
 
-When AI comment features are used, the configured model provider may receive the author's name and comment text, discussion history, publication details and workspace context to classify comments or draft replies. If configured, Telegram notifications may send channel and publication details, comment author and text, reply drafts and classification information to the designated recipients. For Google's handling of data, see the [Google Privacy Policy](https://policies.google.com/privacy).
+Optional features do not send YouTube comments to AI providers, Telegram or external agents by default. Comments can still be received and answered manually. The person who connected the channel must explicitly grant each of the following permissions separately in that channel’s comment settings.
 
-Comments can also be classified by topic, intent and potential leads, and selected discussions can be saved as ideas or leads. We store reply drafts, delivery records and changes owners make to drafts. If you connect a compatible agent through Content Factory's MCP interface, the agent may receive channel, publication, thread and comment data through the tools it is authorized to use.
+- AI reply drafting. The data sent may include comment text, author details, discussion history, related publications and workspace instructions. It is sent to the recipient shown in the settings, OpenAI directly or OpenAI through OpenRouter, to prepare drafts for human review.
+- Telegram approvals. Comment text, author details, channel and publication details and reply drafts may be sent for review only to the personal Telegram chat linked to the account that connected the channel.
+- External agents. Authenticated MCP clients authorized by the workspace can read comments, authors, threads and publication context of an explicitly selected and permitted YouTube channel or thread through their authorized tools.
+
+The person who connected the channel or a workspace administrator can withdraw each permission separately in the settings of that channel. Withdrawal stops future transfers and access through that feature. It cannot recall copies already received by providers or external clients. A change of recipient or authorization can also make a permission inactive.
+
+YouTube comments are not used to derive leads, score potential customers, extract content ideas, or learn from edits. Reply drafts and delivery records are stored to support comment handling. For Google's handling of data, see the [Google Privacy Policy](https://policies.google.com/privacy).
 
 The rules Google sets for apps handling Google user data are published in its [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
 

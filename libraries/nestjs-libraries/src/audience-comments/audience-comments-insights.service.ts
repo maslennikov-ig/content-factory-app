@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException, UnauthorizedException
 import type { AudienceCommentThread, Prisma } from '@prisma/client';
 import { assertYouTubeWriteFence } from '../database/prisma/integrations/youtube-write-fence';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
 import {
   safeLeadUrl,
   SOURCE_REF_CAP,
@@ -9,6 +10,7 @@ import {
 } from '../content-intelligence/leads/lead-source-refs';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { sha256Hex } from './audience-comments-security';
+import { YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
 import type {
   AudienceInsightsReport,
   CommentCategory,
@@ -57,8 +59,12 @@ export class AudienceCommentsInsightsService {
     const dateFrom = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
     const [summary, { items }] = await Promise.all([
-      this.repo.getInboxSummary(organizationId),
+      this.repo.getInboxSummary(organizationId, {
+        excludeRestricted: true,
+        ...(isYouTubeDataRestricted('youtube') ? { integrationId: params.integrationId } : {}),
+      }),
       this.repo.listThreads(organizationId, {
+        excludeRestricted: true,
         integrationId: params.integrationId,
         dateFrom,
         limit: 100,
@@ -210,6 +216,9 @@ export class AudienceCommentsInsightsService {
 
     if (threads.length !== threadIds.length) {
       throw new NotFoundException('Указанные комментарии не найдены.');
+    }
+    if (threads.some(t => isYouTubeDataRestricted(t.platform))) {
+      throw new ConflictException(YOUTUBE_COMMENT_RESTRICTION_REASON);
     }
 
     const youtubeIds = [...new Set(threads.filter(t => t.platform === 'youtube').map(t => t.integrationId))].sort();

@@ -23,7 +23,10 @@ import { Dialog } from '../ui/layers';
 import { EmptyState, ErrorState, SkeletonRows } from '../ui/surface';
 import { WarningTriangleIcon } from '../ui/icons';
 import {
+  aiAllowed,
+  dataRestricted,
   reconnectRequired,
+  restrictedScope,
   sourceEnabled,
   syncProblem,
   telegramBotUsername,
@@ -153,6 +156,7 @@ function ModeControl({
   disabled,
   capabilities,
   inherited,
+  assistedOnly,
   blockedModes = [],
 }: {
   mode: CommentOperatingMode;
@@ -160,6 +164,7 @@ function ModeControl({
   disabled: boolean;
   capabilities?: ResolvedChannelCommentCapabilities;
   inherited?: boolean;
+  assistedOnly?: boolean;
   blockedModes?: CommentOperatingMode[];
 }) {
   const id = useId();
@@ -184,18 +189,20 @@ function ModeControl({
           onChange(event.target.value as CommentOperatingMode)
         }
       >
-        {MODES.map((value) => (
-          <option
-            key={value}
-            value={value}
-            disabled={
-              blockedModes.includes(value) ||
-              (capabilities && !capabilities.availableModes[value].available)
-            }
-          >
-            {words.modes[value]}
-          </option>
-        ))}
+        {MODES.filter((value) => !assistedOnly || value !== 'AUTOMATIC').map(
+          (value) => (
+            <option
+              key={value}
+              value={value}
+              disabled={
+                blockedModes.includes(value) ||
+                (capabilities && !capabilities.availableModes[value].available)
+              }
+            >
+              {words.modes[value]}
+            </option>
+          )
+        )}
       </Select>
       {inherited && (
         <div className="flex flex-wrap items-center justify-between gap-[8px]">
@@ -354,6 +361,7 @@ function ChannelHealth({
   const { language } = useVariables();
   const health = channel.syncHealth;
   const capabilities = channel.capabilities;
+  const restricted = dataRestricted(channel);
   const date = (value: string) =>
     new Date(value).toLocaleString(language?.replace('_', '-'));
   const problem = syncProblem(channel);
@@ -384,7 +392,7 @@ function ChannelHealth({
         <div className="flex flex-col items-start gap-2">
           <p className="text-cf-ink">{issues[problem].action}</p>
           {reconnectRequired(problem) && <ReconnectLink channel={channel} />}
-          {problem.startsWith('telegram_') && bot && (
+          {!restricted && problem.startsWith('telegram_') && bot && (
             <a
               href={'https://t.me/' + bot}
               target="_blank"
@@ -458,13 +466,17 @@ function ChannelHealth({
             · {date(health.backoffUntil)}
           </p>
         )}
-      {MODES.filter((mode) => !capabilities.availableModes[mode].available).map(
-        (mode) => (
-          <p key={mode}>
-            {words.modes[mode]} · {capabilities.availableModes[mode].reasonRu}
-          </p>
-        )
-      )}
+      {MODES.filter(
+        (mode) =>
+          (!restricted ||
+            mode === 'MANUAL' ||
+            (mode === 'SEMI_AUTOMATIC' && aiAllowed(channel))) &&
+          !capabilities.availableModes[mode].available
+      ).map((mode) => (
+        <p key={mode}>
+          {words.modes[mode]} · {capabilities.availableModes[mode].reasonRu}
+        </p>
+      ))}
     </div>
   );
 }
@@ -510,18 +522,246 @@ function RulesDetails({ rules }: { rules: CommentPolicyRules }) {
   );
 }
 
+type ConsentPurpose = 'ai' | 'telegram' | 'agents';
+type ChannelConsent =
+  | { enabled: false }
+  | {
+      enabled: true;
+      canGrant: boolean;
+      canRevoke: boolean;
+      needsReconnect: boolean;
+      revision: string;
+      ai: boolean;
+      telegram: boolean;
+      agents: boolean;
+      aiRecipient: string;
+      telegramReady: boolean;
+      agentsReady: boolean;
+      pendingWithdrawal?: ConsentPurpose[];
+    };
+
+function ChannelDataConsent({
+  channel,
+  onChange,
+}: {
+  channel: ChannelSettings;
+  onChange: () => Promise<void>;
+}) {
+  const t = useT();
+  const fetch = useFetch();
+  const user = useUser();
+  const id = useId();
+  const path =
+    '/audience-comments/channels/' +
+    encodeURIComponent(channel.integrationId) +
+    '/data-consent';
+  const consent = useSWR<ChannelConsent>(
+    [user?.orgId, user?.id, path],
+    async () => {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error('Comments consent unavailable');
+      return response.json();
+    },
+    {
+      revalidateOnFocus: true,
+      refreshInterval: 60000,
+      shouldRetryOnError: false,
+    }
+  );
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<'saved' | 'changed' | 'failed'>();
+  const data = consent.data;
+  async function change(purpose: ConsentPurpose, granted: boolean) {
+    if (
+      !data?.enabled ||
+      lock.current ||
+      (granted ? !data.canGrant || data.needsReconnect : !data.canRevoke)
+    )
+      return;
+    lock.current = true;
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      const response = await fetch(path, {
+        method: 'PUT',
+        body: JSON.stringify({ purpose, granted, revision: data.revision }),
+      });
+      if (response.status === 409) {
+        setStatus('changed');
+        return;
+      }
+      if (!response.ok) throw new Error('Comments consent update failed');
+      const updated: ChannelConsent = await response.json();
+      await consent.mutate(updated, { revalidate: false });
+      setStatus('saved');
+    } catch {
+      setStatus('failed');
+    } finally {
+      await Promise.allSettled([consent.mutate(), onChange()]);
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  if (consent.error)
+    return (
+      <ErrorState
+        title={t('audience_comments_settings_load_error')}
+        action={
+          <Button variant="secondary" onClick={() => void consent.mutate()}>
+            {t('audience_comments_settings_retry')}
+          </Button>
+        }
+      />
+    );
+  if (!data) return <SkeletonRows rows={2} label={t('loading')} />;
+  if (!data.enabled) return null;
+  const purposes: {
+    purpose: ConsentPurpose;
+    label: string;
+    description: string;
+    ready: boolean;
+    unavailable: string;
+  }[] = [
+    {
+      purpose: 'ai',
+      label: t('audience_comments_consent_ai'),
+      description: data.aiRecipient
+        ? t('audience_comments_consent_ai_description', {
+            recipient: data.aiRecipient,
+          })
+        : '',
+      ready: Boolean(data.aiRecipient),
+      unavailable: t('audience_comments_consent_ai_setup'),
+    },
+    {
+      purpose: 'telegram',
+      label: t('audience_comments_consent_telegram'),
+      description: t('audience_comments_consent_telegram_description'),
+      ready: data.telegramReady,
+      unavailable: t('audience_comments_consent_telegram_setup'),
+    },
+    {
+      purpose: 'agents',
+      label: t('audience_comments_consent_agents'),
+      description: t('audience_comments_consent_agents_description'),
+      ready: data.agentsReady,
+      unavailable: t('audience_comments_consent_agents_setup'),
+    },
+  ];
+  return (
+    <div className="flex flex-col gap-3 border-t border-cf-border pt-3">
+      <p className="cf-label-md">{t('audience_comments_consent_title')}</p>
+      <p className="cf-body-sm text-cf-ink-muted" id={id}>
+        {t('audience_comments_consent_explanation')}{' '}
+        <a
+          href="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-4 text-cf-ink"
+        >
+          {t('privacy_policy')}
+        </a>
+      </p>
+      {data.needsReconnect ? (
+        <div className="flex flex-col gap-2 items-start cf-body-sm text-cf-ink-muted">
+          <p>{t('audience_comments_consent_reconnect')}</p>
+          <ReconnectLink channel={channel} />
+        </div>
+      ) : !data.canGrant ? (
+        <p className="cf-body-sm text-cf-ink-muted">
+          {t('audience_comments_consent_owner')}
+        </p>
+      ) : null}
+      {!data.canRevoke && (
+        <p className="cf-body-sm text-cf-ink-muted">
+          {t('audience_comments_consent_cannot_revoke')}
+        </p>
+      )}
+      {purposes.map(({ purpose, label, description, ready, unavailable }) => {
+        const inactive = data.pendingWithdrawal?.includes(purpose) === true;
+        return (
+          <div key={purpose}>
+            <p className="cf-body-sm text-cf-ink-muted" id={id + '-' + purpose}>
+              {description}
+              {!ready && <> {unavailable}</>}
+            </p>
+            <CheckboxField
+              label={label}
+              checked={!inactive && data[purpose]}
+              disabled={
+                busy ||
+                inactive ||
+                (data[purpose]
+                  ? !data.canRevoke
+                  : !data.canGrant || data.needsReconnect || !ready)
+              }
+              aria-describedby={id + ' ' + id + '-' + purpose}
+              onChange={(event) => void change(purpose, event.target.checked)}
+            />
+            {inactive && (
+              <div className="flex flex-col items-start gap-2">
+                <p className="cf-body-sm text-cf-ink-muted">
+                  {t('audience_comments_consent_inactive')}
+                </p>
+                <Button
+                  variant="secondary"
+                  disabled={busy || !data.canRevoke}
+                  aria-label={
+                    t('audience_comments_consent_withdraw_previous') +
+                    ' · ' +
+                    label
+                  }
+                  onClick={() => void change(purpose, false)}
+                >
+                  {t('audience_comments_consent_withdraw_previous')}
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {busy ? (
+        <p role="status" className="cf-body-sm text-cf-ink-muted">
+          {t('audience_comments_settings_updating')}
+        </p>
+      ) : (
+        status && (
+          <p
+            role={status === 'saved' ? 'status' : 'alert'}
+            className={
+              'cf-body-sm ' +
+              (status === 'saved' ? 'text-cf-accent' : 'text-cf-danger')
+            }
+          >
+            {t(
+              status === 'saved'
+                ? 'audience_comments_settings_saved'
+                : status === 'changed'
+                ? 'audience_comments_consent_changed'
+                : 'audience_comments_settings_save_error'
+            )}
+          </p>
+        )
+      )}
+    </div>
+  );
+}
+
 export function CommentsSettings({
   integrationId,
   trackedPostId,
   canAdmin,
   canEdit,
   onChange,
+  onConsentChange,
 }: {
   integrationId?: string;
   trackedPostId?: string;
   canAdmin: boolean;
   canEdit: boolean;
-  onChange: () => void;
+  onChange: () => void | Promise<void>;
+  onConsentChange?: () => Promise<void>;
 }) {
   const fetch = useFetch();
   const t = useT();
@@ -625,7 +865,7 @@ export function CommentsSettings({
       body: { integrationId: channel.integrationId, enabled },
       title: t('audience_comments_source_receive'),
       explanation:
-        enabled && channel.mode !== 'MANUAL'
+        enabled && aiAllowed(channel) && channel.mode !== 'MANUAL'
           ? channel.name +
             ' · ' +
             (channel.mode === 'AUTOMATIC'
@@ -747,6 +987,17 @@ export function CommentsSettings({
     (channel) =>
       channel.integrationId === scopedPublication?.thread.integrationId
   );
+  const publicationRestricted =
+    dataRestricted(publicationChannel) ||
+    (publicationChannel?.provider === 'youtube' &&
+      scopedPublication?.policy.dataRestricted === true);
+  const publicationAI =
+    !publicationRestricted ||
+    (scopedPublication?.policy.aiAllowed !== false &&
+      (dataRestricted(publicationChannel)
+        ? aiAllowed(publicationChannel)
+        : scopedPublication?.policy.aiAllowed === true));
+  const workspaceAutomationAvailable = !restrictedScope(channels);
   const prevented = busy || Boolean(pending);
   const blockedWorkspaceModes = MODES.filter(
     (mode) =>
@@ -754,6 +1005,7 @@ export function CommentsSettings({
       channels.some(
         (channel) =>
           channel.policyRevision === 0 &&
+          !dataRestricted(channel) &&
           channel.capabilities.matrix.applicable &&
           !channel.capabilities.availableModes[mode].available
       )
@@ -782,55 +1034,59 @@ export function CommentsSettings({
         </p>
       )}
 
-      <section className="flex flex-col gap-[12px] border-b border-cf-border pb-[20px]">
-        <div className="flex flex-wrap items-start justify-between gap-[12px]">
-          <div className="flex min-w-0 flex-col gap-[4px]">
-            <h2 className="cf-heading-md">
-              {t('audience_comments_settings_emergency', 'Emergency pause')}
-            </h2>
-            <p
-              className={
-                data.globalPaused
-                  ? 'cf-body-sm text-cf-warning'
-                  : 'cf-body-sm text-cf-ink-muted'
-              }
-            >
-              {data.globalPaused
-                ? t(
-                    'audience_comments_settings_paused_globally',
-                    'Automation is paused across the workspace.'
-                  )
-                : t(
-                    'audience_comments_settings_pause_hint',
-                    'Pause automated replies across all channels.'
-                  )}
-            </p>
+      {workspaceAutomationAvailable && (
+        <section className="flex flex-col gap-[12px] border-b border-cf-border pb-[20px]">
+          <div className="flex flex-wrap items-start justify-between gap-[12px]">
+            <div className="flex min-w-0 flex-col gap-[4px]">
+              <h2 className="cf-heading-md">
+                {t('audience_comments_settings_emergency', 'Emergency pause')}
+              </h2>
+              <p
+                className={
+                  data.globalPaused
+                    ? 'cf-body-sm text-cf-warning'
+                    : 'cf-body-sm text-cf-ink-muted'
+                }
+              >
+                {data.globalPaused
+                  ? t(
+                      'audience_comments_settings_paused_globally',
+                      'Automation is paused across the workspace.'
+                    )
+                  : t(
+                      'audience_comments_settings_pause_hint',
+                      'Pause automated replies across all channels.'
+                    )}
+              </p>
+            </div>
+            {canAdmin && (
+              <Button
+                variant="secondary"
+                disabled={prevented}
+                onClick={() => pauseChange(data.globalPaused)}
+              >
+                {data.globalPaused
+                  ? t('audience_comments_settings_resume', 'Resume automation')
+                  : t('audience_comments_settings_pause', 'Pause automation')}
+              </Button>
+            )}
           </div>
-          {canAdmin && (
-            <Button
-              variant="secondary"
-              disabled={prevented}
-              onClick={() => pauseChange(data.globalPaused)}
-            >
-              {data.globalPaused
-                ? t('audience_comments_settings_resume', 'Resume automation')
-                : t('audience_comments_settings_pause', 'Pause automation')}
-            </Button>
-          )}
-        </div>
-      </section>
-      <section className="flex flex-col gap-[12px] border-b border-cf-border pb-[20px]">
-        <h2 className="cf-heading-md">
-          {t('audience_comments_settings_workspace', 'Workspace defaults')}
-        </h2>
-        <ModeControl
-          mode={data.workspaceDefaults.mode}
-          blockedModes={blockedWorkspaceModes}
-          disabled={!canAdmin || prevented}
-          onChange={(mode) => modeChange(mode, 'WORKSPACE_DEFAULT')}
-        />
-        <RulesDetails rules={data.workspaceDefaults.rules} />
-      </section>
+        </section>
+      )}
+      {workspaceAutomationAvailable && (
+        <section className="flex flex-col gap-[12px] border-b border-cf-border pb-[20px]">
+          <h2 className="cf-heading-md">
+            {t('audience_comments_settings_workspace', 'Workspace defaults')}
+          </h2>
+          <ModeControl
+            mode={data.workspaceDefaults.mode}
+            blockedModes={blockedWorkspaceModes}
+            disabled={!canAdmin || prevented}
+            onChange={(mode) => modeChange(mode, 'WORKSPACE_DEFAULT')}
+          />
+          <RulesDetails rules={data.workspaceDefaults.rules} />
+        </section>
+      )}
 
       {trackedPostId && (
         <section className="flex flex-col gap-[12px] border-b border-cf-border pb-[20px]">
@@ -870,30 +1126,44 @@ export function CommentsSettings({
                   {scopedPublication.thread.postTitle}
                 </p>
               )}
-              {scopedPublication.policy.paused && (
+              {publicationAI && scopedPublication.policy.paused && (
                 <p className="cf-body-sm text-cf-warning">
                   {t('audience_comments_settings_paused', 'Automation paused')}
                 </p>
               )}
-              <ModeControl
-                mode={scopedPublication.policy.mode}
-                inherited={
-                  scopedPublication.policy.sourceScope !== 'PUBLICATION'
-                }
-                capabilities={publicationChannel.capabilities}
-                disabled={
-                  !canAdmin || prevented || !sourceEnabled(publicationChannel)
-                }
-                onChange={(mode) =>
-                  modeChange(
-                    mode,
-                    'PUBLICATION',
-                    publicationChannel.integrationId,
-                    scopedPublication.thread.trackedPostId
-                  )
-                }
-              />
-              <RulesDetails rules={scopedPublication.policy.rules} />
+              {publicationRestricted && (
+                <p className="cf-body-sm text-cf-ink-muted">
+                  {t('audience_comments_settings_data_restricted')}
+                </p>
+              )}
+              {publicationAI && (
+                <>
+                  <ModeControl
+                    mode={scopedPublication.policy.mode}
+                    inherited={
+                      scopedPublication.policy.sourceScope !== 'PUBLICATION'
+                    }
+                    capabilities={publicationChannel.capabilities}
+                    assistedOnly={publicationRestricted}
+                    disabled={
+                      !canAdmin ||
+                      prevented ||
+                      !sourceEnabled(publicationChannel)
+                    }
+                    onChange={(mode) =>
+                      modeChange(
+                        mode,
+                        'PUBLICATION',
+                        publicationChannel.integrationId,
+                        scopedPublication.thread.trackedPostId
+                      )
+                    }
+                  />
+                  {!publicationRestricted && (
+                    <RulesDetails rules={scopedPublication.policy.rules} />
+                  )}
+                </>
+              )}
             </>
           ) : (
             <p className="cf-body-sm text-cf-ink-muted">
@@ -923,13 +1193,16 @@ export function CommentsSettings({
         )}
         {channels.map((channel) => {
           const cap = channel.capabilities;
+          const restricted = dataRestricted(channel);
+          const canAI = aiAllowed(channel);
           const enabled = sourceEnabled(channel);
           const problem = syncProblem(channel);
-          const readiness = channel.paused
-            ? t('audience_comments_settings_paused', 'Automation paused')
-            : !problem && cap.readiness !== 'supported'
-            ? words.readiness[cap.readiness]
-            : undefined;
+          const readiness =
+            canAI && channel.paused
+              ? t('audience_comments_settings_paused', 'Automation paused')
+              : !problem && cap.readiness !== 'supported'
+              ? words.readiness[cap.readiness]
+              : undefined;
           const health = channel.syncHealth;
           const sync = problem
             ? issues[problem].title
@@ -952,7 +1225,11 @@ export function CommentsSettings({
             ? [t('audience_comments_source_disabled')]
             : Array.from(
                 new Set(
-                  [words.modes[channel.mode], readiness, sync].filter(Boolean)
+                  [
+                    words.modes[canAI ? channel.mode : 'MANUAL'],
+                    readiness,
+                    sync,
+                  ].filter(Boolean)
                 )
               );
           const canPause =
@@ -993,38 +1270,61 @@ export function CommentsSettings({
               >
                 <div className="flex flex-col gap-[16px] py-[12px]">
                   <p className="cf-label-md">{cap.displayName}</p>
+                  {restricted && (
+                    <>
+                      <p className="cf-body-sm text-cf-ink-muted">
+                        {t('audience_comments_settings_data_restricted')}
+                      </p>
+                      <ChannelDataConsent
+                        channel={channel}
+                        onChange={async () => {
+                          await Promise.allSettled([
+                            overview.mutate(),
+                            matrix.mutate(),
+                            publication.mutate(),
+                          ]);
+                          await (onConsentChange ?? onChange)();
+                        }}
+                      />
+                    </>
+                  )}
                   {enabled && (
                     <>
-                      <ModeControl
-                        mode={channel.mode}
-                        inherited={channel.policyRevision === 0}
-                        capabilities={cap}
-                        disabled={!canAdmin || prevented}
-                        onChange={(mode) =>
-                          modeChange(mode, 'CHANNEL', channel.integrationId)
-                        }
-                      />
+                      {canAI && (
+                        <ModeControl
+                          mode={channel.mode}
+                          inherited={channel.policyRevision === 0}
+                          capabilities={cap}
+                          assistedOnly={restricted}
+                          disabled={!canAdmin || prevented}
+                          onChange={(mode) =>
+                            modeChange(mode, 'CHANNEL', channel.integrationId)
+                          }
+                        />
+                      )}
                       <ChannelHealth channel={channel} summary={summary} />
                       <div className="flex flex-wrap gap-[8px]">
-                        {canAdmin && (channel.channelPaused || canPause) && (
-                          <Button
-                            variant="secondary"
-                            disabled={prevented}
-                            onClick={() =>
-                              pauseChange(channel.channelPaused, channel)
-                            }
-                          >
-                            {channel.channelPaused
-                              ? t(
-                                  'audience_comments_settings_resume',
-                                  'Resume automation'
-                                )
-                              : t(
-                                  'audience_comments_settings_pause',
-                                  'Pause automation'
-                                )}
-                          </Button>
-                        )}
+                        {canAI &&
+                          canAdmin &&
+                          (channel.channelPaused || canPause) && (
+                            <Button
+                              variant="secondary"
+                              disabled={prevented}
+                              onClick={() =>
+                                pauseChange(channel.channelPaused, channel)
+                              }
+                            >
+                              {channel.channelPaused
+                                ? t(
+                                    'audience_comments_settings_resume',
+                                    'Resume automation'
+                                  )
+                                : t(
+                                    'audience_comments_settings_pause',
+                                    'Pause automation'
+                                  )}
+                            </Button>
+                          )}
                         {canEdit &&
                           cap.matrix.applicable &&
                           cap.matrix.supportsRead && (
@@ -1059,7 +1359,7 @@ export function CommentsSettings({
                             </Button>
                           )}
                       </div>
-                      <RulesDetails rules={channel.rules} />
+                      {!restricted && <RulesDetails rules={channel.rules} />}
                     </>
                   )}
                 </div>

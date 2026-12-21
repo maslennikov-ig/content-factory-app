@@ -29,10 +29,11 @@ export class NotificationService {
     );
   }
 
-  getNotificationsPaginated(organizationId: string, page: number) {
+  getNotificationsPaginated(organizationId: string, page: number, excludeRestricted = false) {
     return this._notificationRepository.getNotificationsPaginated(
       organizationId,
-      page
+      page,
+      excludeRestricted
     );
   }
 

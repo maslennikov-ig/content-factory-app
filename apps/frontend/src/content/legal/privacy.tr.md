@@ -151,9 +151,15 @@ Sonuç ve analiz özellikleri için video bilgilerini, kanal istatistiklerini ve
 
 Yayımlama sırasında hizmet YouTube'a videoyu, varsa küçük resmi, başlığı, açıklamayı, etiketleri, kategoriyi, görünürlük ve hedef kitle ayarlarını gönderir. Yorum veya yanıt yayımlamak için metni ve ilgili video veya yorum kimliğini gönderir. Bağlı YouTube kanallarında yorum toplama varsayılan olarak açıktır. Çalışma alanının varsayılan yanıt modu manueldir.
 
-Yorumlarla ilgili yapay zekâ özellikleri kullanıldığında yapılandırılan model sağlayıcısı, yorumları sınıflandırmak veya yanıt taslağı hazırlamak için yazarın adını, yorum metnini, konuşma geçmişini, yayın ayrıntılarını ve çalışma alanı bağlamını alabilir. Telegram bildirimleri yapılandırılmışsa belirlenen alıcılara kanal ve yayın ayrıntıları, yorumun yazarı ve metni, yanıt taslakları ve sınıflandırma verileri gönderilebilir. Google'ın veri işleme uygulamaları için [Google Gizlilik Politikası](https://policies.google.com/privacy) belgesine bakın.
+İsteğe bağlı özellikler varsayılan olarak YouTube yorumlarını yapay zekâ sağlayıcılarına, Telegram'a veya haricî ajanlara göndermez. Yorumları almaya ve manuel olarak yanıtlamaya devam edebilirsiniz. Kanalı bağlayan kişi, kanalın yorum ayarlarında aşağıdaki izinlerin her birini ayrı ve açık şekilde vermelidir.
 
-Yorumlar ayrıca konuya, niyete ve potansiyel müşterilere göre sınıflandırılabilir ve seçilen konuşmalar fikir veya potansiyel müşteri kaydı olarak saklanabilir. Yanıt taslaklarını, gönderim kayıtlarını ve sahiplerin taslaklarda yaptığı değişiklikleri saklarız. Content Factory'nin MCP arayüzü üzerinden uyumlu bir ajan bağlarsanız ajan, kullanma yetkisi olan araçlarla kanal, yayın, konuşma ve yorum verilerini alabilir.
+- Yapay zekâ ile yanıt taslağı hazırlama. Yorum metni, yazar bilgileri, konuşma geçmişi, ilgili yayınlar ve çalışma alanı talimatları, insan incelemesine sunulacak taslakları hazırlamak için ayarlarda gösterilen alıcıya, doğrudan OpenAI'ye veya OpenRouter üzerinden OpenAI'ye gönderilebilir.
+- Telegram'da onay. Yorum metni, yazar, kanal ve yayın bilgileri ile yanıt taslakları inceleme için yalnızca kanalı bağlayan hesaba bağlı kişisel Telegram sohbetine gönderilebilir.
+- Haricî ajanlar. Kimliği doğrulanmış ve çalışma alanı tarafından yetkilendirilmiş MCP istemcileri, izin verilen araçlar üzerinden açıkça seçilmiş ve izin verilmiş bir YouTube kanalı veya konuşmanın yorumlarını, yazarlarını, konuşmalarını ve yayın bağlamını okuyabilir.
+
+Kanalı bağlayan kişi veya çalışma alanı yöneticisi, her izni aynı kanalın ayarlarında ayrı olarak geri alabilir. İzni geri almak bu özellik üzerinden gelecekteki erişimi ve veri aktarımını durdurur. Sağlayıcıların veya haricî istemcilerin önceden aldığı kopyalar geri alınamaz. Alıcı veya yetkilendirme değiştiğinde izin de devre dışı kalabilir.
+
+YouTube yorumları potansiyel müşteri belirlemek veya puanlamak, içerik fikirleri çıkarmak ya da düzenlemelerden öğrenmek için kullanılmaz. Yorum işlemleri için yanıt taslakları ve gönderim kayıtları saklanır. Google'ın veri işleme uygulamaları için [Google Gizlilik Politikası](https://policies.google.com/privacy) belgesine bakın.
 
 Google kullanıcı verilerini işleyen uygulamalara ilişkin Google kuralları [Google API Hizmetleri Kullanıcı Verileri Politikası](https://developers.google.com/terms/api-services-user-data-policy) belgesinde yayımlanır.
 

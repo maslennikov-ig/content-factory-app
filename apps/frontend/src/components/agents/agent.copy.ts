@@ -1059,6 +1059,10 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
           what: 'Не удалось подтвердить результат последнего действия.',
           next: 'Обновите статус и проверьте сохранённый результат перед продолжением.',
         },
+        YOUTUBE_DATA_RESTRICTED: {
+          what: 'Агенту недоступны эти данные YouTube.',
+          next: 'Откройте нужный раздел Content Factory и проверьте результат вручную.',
+        },
         PERMISSION_DENIED: {
           what: 'У вашей роли нет права на это действие.',
           next: 'Попросите администратора пространства.',
@@ -2159,6 +2163,10 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
         CAPABILITY_OUTCOME_UNCERTAIN: {
           what: 'The result of the last action could not be confirmed.',
           next: 'Refresh status and check the saved result before continuing.',
+        },
+        YOUTUBE_DATA_RESTRICTED: {
+          what: 'The agent cannot access this YouTube data.',
+          next: 'Check the result in the relevant section of Content Factory.',
         },
         PERMISSION_DENIED: {
           what: 'Your role has no right to do this.',

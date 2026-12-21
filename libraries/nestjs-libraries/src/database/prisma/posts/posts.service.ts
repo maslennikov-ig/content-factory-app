@@ -5,6 +5,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  NotFoundException,
   Optional,
   ValidationPipe,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { PostsRepository } from '@contentfactory/nestjs-libraries/database/prism
 import { CreatePostDto } from '@contentfactory/nestjs-libraries/dtos/posts/create.post.dto';
 import dayjs from 'dayjs';
 import { IntegrationManager } from '@contentfactory/nestjs-libraries/integrations/integration.manager';
+import { isYouTubeDataRestricted } from '@contentfactory/nestjs-libraries/integrations/youtube-data-policy';
 import {
   Integration,
   Post,
@@ -169,9 +171,13 @@ export class PostsService {
   async getMissingContent(
     orgId: string,
     postId: string,
-    forceRefresh = false
+    forceRefresh = false,
+    publicApi = false
   ): Promise<{ id: string; url: string }[]> {
     const post = await this._postRepository.getPostById(postId, orgId);
+    if (publicApi && isYouTubeDataRestricted(post?.integration.providerIdentifier)) {
+      throw new NotFoundException('Post not found');
+    }
     if (!post || post.releaseId !== 'missing') {
       return [];
     }
@@ -219,7 +225,7 @@ export class PostsService {
     } catch (e) {
       console.log(e);
       if (e instanceof RefreshToken) {
-        return this.getMissingContent(orgId, postId, true);
+        return this.getMissingContent(orgId, postId, true, publicApi);
       }
     }
 
@@ -230,17 +236,21 @@ export class PostsService {
     return this._postRepository.getPostById(postId, orgId);
   }
 
-  async updateReleaseId(orgId: string, postId: string, releaseId: string) {
-    return this._postRepository.updateReleaseId(postId, orgId, releaseId);
+  async updateReleaseId(orgId: string, postId: string, releaseId: string, publicApi = false) {
+    return this._postRepository.updateReleaseId(postId, orgId, releaseId, publicApi);
   }
 
   async checkPostAnalytics(
     orgId: string,
     postId: string,
     date: number,
-    forceRefresh = false
+    forceRefresh = false,
+    publicApi = false
   ): Promise<AnalyticsData[] | { missing: true }> {
     const post = await this._postRepository.getPostById(postId, orgId);
+    if (publicApi && isYouTubeDataRestricted(post?.integration.providerIdentifier)) {
+      throw new NotFoundException('Post not found');
+    }
     if (!post || !post.releaseId) {
       return [];
     }
@@ -310,7 +320,7 @@ export class PostsService {
     } catch (e) {
       console.log(e);
       if (e instanceof RefreshToken) {
-        return this.checkPostAnalytics(orgId, postId, date, true);
+        return this.checkPostAnalytics(orgId, postId, date, true, publicApi);
       }
     }
 
@@ -618,6 +628,10 @@ export class PostsService {
     };
   }
 
+  getPostGroupProviderIdentifiers(orgId: string, group: string) {
+    return this._postRepository.getPostGroupProviderIdentifiers(orgId, group);
+  }
+
   arrangePostsByGroup(all: any, parent?: string): PostWithConditionals[] {
     const findAll = all
       .filter((p: any) =>
@@ -789,8 +803,8 @@ export class PostsService {
       });
   }
 
-  async deletePost(orgId: string, group: string) {
-    const post = await this._postRepository.deletePost(orgId, group);
+  async deletePost(orgId: string, group: string, publicApi = false) {
+    const post = await this._postRepository.deletePost(orgId, group, publicApi);
 
     if (post?.id) {
       try {
@@ -847,12 +861,18 @@ export class PostsService {
     return this._postRepository.countPostsFromDay(orgId, date);
   }
 
-  getPostByForWebhookId(id: string) {
-    return this._postRepository.getPostByForWebhookId(id);
+  async getPostByForWebhookId(id: string) {
+    const posts = await this._postRepository.getPostByForWebhookId(id);
+    // Recorded legacy activities retain their array contract. Restricted
+    // provider rows cannot enter their outgoing payload, even by a known ID.
+    return posts.filter((post) => !isYouTubeDataRestricted(post.integration.providerIdentifier));
   }
 
-  getPostForWebhookV108(id: string, orgId: string, integrationId: string) {
-    return this._postRepository.getPostForWebhookV108(id, orgId, integrationId);
+  async getPostForWebhookV108(id: string, orgId: string, integrationId: string) {
+    const post = await this._postRepository.getPostForWebhookV108(id, orgId, integrationId);
+    // The pinned activity already treats an unavailable post as skipped and
+    // does not deliver any request. Preserve that existing contract.
+    return isYouTubeDataRestricted(post?.integration.providerIdentifier) ? null : post;
   }
 
   async startWorkflow(
@@ -1086,7 +1106,7 @@ export class PostsService {
     orgId: string,
     body: CreatePostDto,
     creationMethod: CreationMethod,
-    options?: { createOnly: true }
+    options?: { createOnly?: true; publicApi?: true }
   ): Promise<any[]> {
     const postList = [];
     for (const post of body.posts) {
@@ -1133,7 +1153,7 @@ export class PostsService {
         .filter((id): id is string => !!id);
       const { posts } =
         queues && existing.length && !options?.createOnly
-          ? await this.gatedQueueWrite(orgId, existing, write)
+          ? await this.gatedQueueWrite(orgId, existing, write, options?.publicApi)
           : await write();
 
       if (!posts?.length) {
@@ -1274,16 +1294,21 @@ export class PostsService {
   private async gatedQueueWrite<T>(
     orgId: string,
     ids: string[],
-    write: (tx?: any) => Promise<T>
+    write: (tx?: any) => Promise<T>,
+    publicApi = false
   ): Promise<T> {
     try {
       return await this._postRepository.withCfQueueGate(orgId, ids, write);
     } catch (err: any) {
       if (!REFUSED_QUEUE_WRITE.has(err?.code)) {
         await Promise.all(
-          ids.map((one) =>
-            this.syncPostWorkflow(orgId, one).catch(() => undefined)
-          )
+          ids.map(async (one) => {
+            if (publicApi && isYouTubeDataRestricted('youtube')) {
+              const post = await this._postRepository.getPostById(one, orgId).catch(() => null);
+              if (!post || isYouTubeDataRestricted(post.integration.providerIdentifier)) return;
+            }
+            await this.syncPostWorkflow(orgId, one).catch(() => undefined);
+          })
         );
       }
       throw err;
@@ -1293,11 +1318,15 @@ export class PostsService {
   async changePostStatus(
     orgId: string,
     id: string,
-    status: 'draft' | 'schedule'
+    status: 'draft' | 'schedule',
+    publicApi = false
   ) {
     const getPostById = await this._postRepository.getPostById(id, orgId);
     if (!getPostById) {
       throw new BadRequestException('Post not found');
+    }
+    if (publicApi && isYouTubeDataRestricted(getPostById.integration.providerIdentifier)) {
+      throw new NotFoundException('Post not found');
     }
 
     const state: State = status === 'draft' ? 'DRAFT' : 'QUEUE';
@@ -1307,10 +1336,10 @@ export class PostsService {
     // F2): a post read as QUEUE may have been unqueued by a pieces path since.
     if (state === 'QUEUE') {
       await this.gatedQueueWrite(orgId, [id], (tx) =>
-        this._postRepository.changeState(id, state, undefined, undefined, tx)
+        this._postRepository.changeState(id, state, undefined, undefined, tx, publicApi), publicApi
       );
     } else {
-      await this._postRepository.changeState(id, state);
+      await this._postRepository.changeState(id, state, undefined, undefined, undefined, publicApi);
     }
 
     // Whether the publishing workflow really started: a queue the calendar
@@ -1646,14 +1675,16 @@ export class PostsService {
     orgId: string,
     days: number,
     integrationId?: string,
-    now = new Date()
+    now = new Date(),
+    excludeRestricted = false
   ) {
     const { from, to } = productionAnalyticsWindow(days, now);
     const posts = await this._postRepository.getProductionAnalyticsPosts(
       orgId,
       from,
       to,
-      integrationId
+      integrationId,
+      ...(excludeRestricted ? [true] as const : [])
     );
 
     return {

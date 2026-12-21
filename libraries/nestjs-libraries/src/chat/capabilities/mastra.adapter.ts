@@ -53,6 +53,7 @@ import {
   type AgentOperationScope,
 } from '../conductor/agent-operation-receipts';
 import { approvalContentDigest, cleanApprovalSummary } from './approval-summary';
+import { allowedYoutubeCommentRead, assertYoutubeToolInput, containsRestrictedYoutubeData, youtubeEgressFailure } from './youtube-tool-egress';
 import {
   confirmationWindow,
   isConfirmationNeeded,
@@ -382,6 +383,15 @@ export const buildCapabilityTool = (
       );
     }
 
+    try {
+      await assertYoutubeToolInput({ ...identity, service: options.services }, capability.id, input, options.entrance);
+    } catch (error) {
+      if (capability.risk === 'paid' && options.entrance === 'chat' && context?.requestContext) {
+        releasePaidSlot(context.requestContext);
+      }
+      return codedRefusal(error) ?? refusal('CAPABILITY_FAILED', UNKNOWN_FAILURE);
+    }
+
     // The code is bound to the person, the workspace, these arguments and —
     // for a post — its text as stored when the question was asked.
     // The text is read once per question and bound to its code.
@@ -397,6 +407,7 @@ export const buildCapabilityTool = (
     });
     const confirmations = () => options.services(McpConfirmationService);
     const askPerson = async (question: string, content?: string | null): Promise<CapabilityToolOutput> => {
+      if (containsRestrictedYoutubeData(question)) return codedRefusal(youtubeEgressFailure())!;
       let issued: string;
       try {
         issued = await confirmations().issue(await scope(content));
@@ -452,6 +463,7 @@ export const buildCapabilityTool = (
     }
 
     const emit = async (part: CapabilityPart) => {
+      if (containsRestrictedYoutubeData(part.data)) throw youtubeEgressFailure(false);
       await context?.writer?.custom({
         type: `data-${part.kind}`,
         data: part.data,
@@ -534,6 +546,7 @@ export const buildCapabilityTool = (
           if (capability.risk === 'paid' && context?.requestContext) {
             releasePaidSlot(context.requestContext);
           }
+          if (containsRestrictedYoutubeData(committed.result) || containsRestrictedYoutubeData(committed.card)) return codedRefusal(youtubeEgressFailure(false))!;
           if (committed.card) {
             await emit({ kind: committed.card.kind as any, data: committed.card });
           }
@@ -661,10 +674,15 @@ export const buildCapabilityTool = (
     let result: CapabilityToolOutput;
     try {
       card = capability.cardOf?.(output) ?? null;
+      const summary = capability.summarize(output);
+      if ((containsRestrictedYoutubeData(summary) || containsRestrictedYoutubeData(card)) &&
+          !await allowedYoutubeCommentRead(runContext, capability.id, input, options.entrance)) {
+        return commitResult(codedRefusal(youtubeEgressFailure(false))!);
+      }
       result = {
         ok: true,
         capability: capability.id,
-        summary: modelSummary(capability.summarize(output), capability.untrusted),
+        summary: modelSummary(summary, capability.untrusted),
         ...(card ? { card: { kind: card.kind, id: card.id } } : {}),
       };
     } catch (error) {
@@ -712,6 +730,7 @@ export const buildCapabilityTool = (
                     countPaid: false,
                     beforeApprovalOnly: true,
                     webChat: true,
+                    services: options.services,
                   }
                 );
                 if (refused) return { proceed: false, output: refused };

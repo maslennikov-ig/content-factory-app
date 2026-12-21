@@ -26,6 +26,8 @@ import {
   type ChannelCapabilitiesV1,
 } from './channel-capabilities.v1';
 import { resolveChannelPublicProfileV1 } from '@contentfactory/nestjs-libraries/integrations/social/channel-public-profile.v1';
+import { isYouTubeDataRestricted } from '../../../integrations/youtube-data-policy';
+import { hasRestrictedWorkspaceData, isRestrictedAgentPiece, restrictedYoutubeEgress } from '../youtube-tool-egress';
 
 /**
  * Overview and channels, read side (spec §5.2). Both doors carry no policy on
@@ -132,9 +134,21 @@ export const readWorkspaceSnapshot = async (
     Object.entries(progress).filter(([, value]) => typeof value === 'number')
   ) as Record<string, number>;
 
-  const channels = channelRows
+  const safeChannelRows = channelRows?.filter(row => !isYouTubeDataRestricted(row.providerIdentifier));
+  const livePieces = (list?.pieces ?? []).filter(piece => !piece.archivedAt);
+  const eligiblePieces = restrictedYoutubeEgress()
+    ? (await Promise.all(livePieces.map(async piece => await isRestrictedAgentPiece(ctx, piece.id) ? null : piece))).filter((piece): piece is typeof livePieces[number] => piece !== null)
+    : livePieces;
+  const mixed = eligiblePieces.length !== livePieces.length || await hasRestrictedWorkspaceData(ctx);
+  if (mixed) {
+    // The onboarding service's totals and milestones include every channel.
+    // Do not infer completion of a step from a hidden subset.
+    for (const key of ['channels', 'pieces', 'drafts', 'scheduled', 'adaptations', 'planModes']) delete counts[key];
+  }
+
+  const channels = safeChannelRows
     ? await Promise.all(
-        channelRows.slice(0, SNAPSHOT_CHANNELS).map(async (row) => {
+        safeChannelRows.slice(0, SNAPSHOT_CHANNELS).map(async (row) => {
           const plan = await settled(() =>
             ctx
               .service(IntegrationService)
@@ -155,12 +169,11 @@ export const readWorkspaceSnapshot = async (
   return {
     counts,
     onboarding: {
-      done: ONBOARDING_STEP_KEYS.filter((step) => stepIsDone(step, progress)),
-      next: nextStepFor(progress, ctx.role),
-      channelByAdmin: channelWaitsForAdmin(progress, ctx.role),
+      done: mixed ? [] : ONBOARDING_STEP_KEYS.filter((step) => stepIsDone(step, progress)),
+      next: mixed ? null : nextStepFor(progress, ctx.role),
+      channelByAdmin: mixed ? false : channelWaitsForAdmin(progress, ctx.role),
     },
-    pieces: (list?.pieces ?? [])
-      .filter((piece) => !piece.archivedAt)
+    pieces: eligiblePieces
       .slice(0, SNAPSHOT_PIECES)
       .map((piece) => ({ id: piece.id, code: piece.code, title: piece.title })),
     ...(channels ? { channels } : {}),
@@ -241,7 +254,7 @@ export const channelsList = defineCapability({
         : Promise.resolve({} as Record<string, ReturnType<typeof computeTokenStatusV1>>),
     ]);
     return {
-      channels: rows.map((row) => {
+      channels: rows.filter(row => !isYouTubeDataRestricted(row.providerIdentifier)).map((row) => {
         const tokenStatus = tokenStatuses[row.id] ?? computeTokenStatusV1({
           refreshNeeded: row.refreshNeeded,
           disabled: row.disabled,

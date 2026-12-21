@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
+import { YOUTUBE_AUTOMATIC_REPLY_DISABLED_REASON, YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
 import { syncDetails } from './audience-comments-sync-details';
 import {
   DEFAULT_COMMENT_POLICY_RULES,
@@ -15,6 +17,14 @@ import {
 
 function acceptsComments(source: { paused: boolean } | null | undefined, platform?: string) {
   return source ? !source.paused : platform !== 'telegram';
+}
+
+function restrictRules(rules: CommentPolicyRules, telegramAllowed: boolean): CommentPolicyRules {
+  return {
+    ...rules,
+    telegramNotifications: telegramAllowed ? rules.telegramNotifications : { ...rules.telegramNotifications, mode: 'OFF' },
+    learning: { captureOwnerEdits: false, enabledRuleIds: [], stylePreferences: [], confirmedFactCorrections: [] },
+  };
 }
 
 function mergeExplicitRules(
@@ -145,7 +155,7 @@ export class AudienceCommentsPolicyService {
       platform?: string;
     } = {}
   ): Promise<CommentEffectivePolicy> {
-    const [workspaceRow, channelRow, publicationRow, source] = await Promise.all([
+    const [workspaceRow, channelRow, publicationRow, source, integration] = await Promise.all([
       this.repo.findPolicyByScope(organizationId, 'workspace'),
       params.integrationId
         ? this.repo.findPolicyByScope(
@@ -162,7 +172,21 @@ export class AudienceCommentsPolicyService {
       params.integrationId
         ? this.repo.findPolicyByScope(organizationId, `source:${params.integrationId}`)
         : Promise.resolve(null),
+      !params.platform && params.integrationId && isYouTubeDataRestricted('youtube')
+        ? this.prisma.integration.findFirst({
+            where: { id: params.integrationId, organizationId },
+            select: { providerIdentifier: true },
+          })
+        : Promise.resolve(null),
     ]);
+
+    const platform = params.platform ?? integration?.providerIdentifier;
+    const dataRestricted = isYouTubeDataRestricted(platform);
+    const consent = dataRestricted && params.integrationId
+      ? await this.repo.getYouTubeConsent(organizationId, params.integrationId)
+      : null;
+    const aiAllowed = !dataRestricted || !!consent?.ai;
+    const telegramAllowed = !dataRestricted || !!consent?.telegram;
 
     const rules = mergePolicyRules(
       (workspaceRow?.rulesJson as Partial<CommentPolicyRules>) ?? null,
@@ -171,16 +195,18 @@ export class AudienceCommentsPolicyService {
     );
 
     const activeRow = publicationRow ?? channelRow ?? workspaceRow;
-    const mode = (activeRow?.mode as CommentOperatingMode) ?? 'MANUAL';
+    const configuredMode = (activeRow?.mode as CommentOperatingMode) ?? 'MANUAL';
+    const mode = dataRestricted && (!aiAllowed || configuredMode !== 'SEMI_AUTOMATIC') ? 'MANUAL' : configuredMode;
     const globalPaused = Boolean(workspaceRow?.paused);
     const channelPaused = Boolean(channelRow?.paused);
     const publicationPaused = Boolean(publicationRow?.paused);
     const paused = globalPaused || channelPaused || publicationPaused ||
-      !acceptsComments(source, params.platform);
+      !acceptsComments(source, platform);
     // A resume at any level also fences off already scheduled child policies.
     const boundaries = [workspaceRow, channelRow, publicationRow, source]
       .map((row) => row?.activatedAt)
       .filter((at): at is Date => !!at);
+    if (consent?.aiGrantedAt) boundaries.push(consent.aiGrantedAt);
 
     const pauseReason =
       publicationRow?.pauseReason ??
@@ -193,6 +219,11 @@ export class AudienceCommentsPolicyService {
       integrationId: params.integrationId ?? undefined,
       trackedPostId: params.trackedPostId ?? undefined,
       mode,
+      dataRestricted,
+      aiAllowed,
+      telegramAllowed,
+      agentsAllowed: !dataRestricted || !!consent?.agents,
+      aiGrantedAt: consent?.aiGrantedAt ?? null,
       policyRevision: activeRow?.policyRevision ?? 0,
       paused,
       globalPaused,
@@ -217,7 +248,7 @@ export class AudienceCommentsPolicyService {
         : workspaceRow
         ? 'WORKSPACE_DEFAULT'
         : 'DEFAULT',
-      rules,
+      rules: dataRestricted ? restrictRules(rules, telegramAllowed) : rules,
     };
   }
 
@@ -285,7 +316,7 @@ export class AudienceCommentsPolicyService {
             integrationId: input.scopeType === 'PUBLICATION' ? input.integrationId : undefined,
           })
         : null;
-    const nextMode: CommentOperatingMode =
+    let nextMode: CommentOperatingMode =
       input.mode ?? (existing?.mode as CommentOperatingMode | undefined) ?? parent?.mode ?? 'MANUAL';
 
     if (input.scopeType === 'PUBLICATION') {
@@ -314,7 +345,15 @@ export class AudienceCommentsPolicyService {
           'Канал не найден в этом рабочем пространстве.'
         );
       }
-      const caps = this.registry.resolveChannelCapabilities(integration);
+      const dataRestricted = isYouTubeDataRestricted(integration.providerIdentifier);
+      const consent = dataRestricted ? await this.repo.getYouTubeConsent(organizationId, integration.id) : null;
+      if (dataRestricted && (nextMode === 'AUTOMATIC' || (nextMode === 'SEMI_AUTOMATIC' && !consent?.ai))) {
+        if (input.mode && input.mode !== 'MANUAL') {
+          throw new BadRequestException(nextMode === 'AUTOMATIC' ? YOUTUBE_AUTOMATIC_REPLY_DISABLED_REASON : YOUTUBE_COMMENT_RESTRICTION_REASON);
+        }
+        nextMode = 'MANUAL';
+      }
+      const caps = this.registry.resolveChannelCapabilities(integration, consent ?? undefined);
       if (
         nextMode === 'AUTOMATIC' &&
         !caps.availableModes.AUTOMATIC.available
@@ -542,35 +581,44 @@ export class AudienceCommentsPolicyService {
       ),
     };
 
-    const channels = integrations.map((integration) => {
+    const channels = await Promise.all(integrations.map(async (integration) => {
+      const dataRestricted = isYouTubeDataRestricted(integration.providerIdentifier);
+      const consent = dataRestricted ? await this.repo.getYouTubeConsent(organizationId, integration.id) : null;
+      const aiAllowed = !dataRestricted || !!consent?.ai;
+      const telegramAllowed = !dataRestricted || !!consent?.telegram;
       const channelPolicy = policyByChannel.get(integration.id);
       const syncState = syncByChannel.get(integration.id);
       const capabilities =
-        this.registry.resolveChannelCapabilities(integration);
+        this.registry.resolveChannelCapabilities(integration, consent ?? undefined);
       const source = sources.get(integration.id);
       const intakeEnabled = acceptsComments(source, integration.providerIdentifier);
       const expired = capabilities.readiness === 'token_expired';
       const stale = source?.activatedAt && (!syncState?.lastSyncStartedAt ||
         syncState.lastSyncStartedAt < source.activatedAt);
       const current = intakeEnabled && !stale ? syncState : null;
+      const rules = mergePolicyRules(
+        workspaceDefaults.rules,
+        (channelPolicy?.rulesJson as Partial<CommentPolicyRules>) ?? null
+      );
+      const configuredMode = (channelPolicy?.mode as CommentOperatingMode) ?? workspaceDefaults.mode;
       return {
         integrationId: integration.id,
         intakeEnabled,
         name: integration.name,
         provider: integration.providerIdentifier,
+        dataRestricted,
+        aiAllowed,
+        telegramAllowed,
+        agentsAllowed: !dataRestricted || !!consent?.agents,
+        aiGrantedAt: consent?.aiGrantedAt ?? null,
         picture: integration.picture,
-        mode:
-          (channelPolicy?.mode as CommentOperatingMode) ??
-          workspaceDefaults.mode,
+        mode: dataRestricted && (!aiAllowed || configuredMode !== 'SEMI_AUTOMATIC') ? 'MANUAL' as const : configuredMode,
         paused: Boolean(workspaceDefaults.paused || channelPolicy?.paused),
         channelPaused: Boolean(channelPolicy?.paused),
         pauseReason:
           channelPolicy?.pauseReason ?? workspaceDefaults.pauseReason,
         policyRevision: channelPolicy?.policyRevision ?? 0,
-        rules: mergePolicyRules(
-          workspaceDefaults.rules,
-          (channelPolicy?.rulesJson as Partial<CommentPolicyRules>) ?? null
-        ),
+        rules: dataRestricted ? restrictRules(rules, telegramAllowed) : rules,
         capabilities,
         syncHealth: {
           ...syncDetails(current?.syncCursorJson),
@@ -583,7 +631,7 @@ export class AudienceCommentsPolicyService {
           backfillCompletedAt: current?.backfillCompletedAt ?? null,
         },
       };
-    });
+    }));
 
     return {
       workspaceDefaults,

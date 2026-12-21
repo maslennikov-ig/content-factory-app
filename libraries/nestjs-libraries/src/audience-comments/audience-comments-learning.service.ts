@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
+import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
 import { AudienceCommentsRepository } from './audience-comments.repository';
+import { YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
 import {
   computeWordEditShare,
   sha256Hex,
@@ -32,6 +34,13 @@ export class AudienceCommentsLearningService {
     reason?: string | null;
     actorUserId?: string | null;
   }) {
+    if (isYouTubeDataRestricted('youtube')) {
+      const channel = await this.prisma.integration.findFirst({
+        where: { id: params.integrationId, organizationId: params.organizationId },
+        select: { providerIdentifier: true },
+      });
+      if (!channel || isYouTubeDataRestricted(channel.providerIdentifier)) return null;
+    }
     const suggested = params.suggestedText ?? '';
     const finalText = params.finalText ?? '';
     const editShare =
@@ -114,6 +123,20 @@ export class AudienceCommentsLearningService {
       revert?: boolean;
     }
   ) {
+    if (isYouTubeDataRestricted('youtube')) {
+      const channel = await this.prisma.integration.findFirst({
+        where: { id: params.integrationId, organizationId },
+        select: { providerIdentifier: true },
+      });
+      if (!channel) throw new NotFoundException('Канал не найден.');
+      if (params.eventId && !await this.prisma.audienceCommentFeedbackEvent.findFirst({
+        where: { id: params.eventId, organizationId, integrationId: params.integrationId },
+        select: { id: true },
+      })) throw new NotFoundException('Правило не найдено в канале.');
+      if (!(params.revert && params.eventId) && isYouTubeDataRestricted(channel.providerIdentifier)) {
+        throw new ConflictException(YOUTUBE_COMMENT_RESTRICTION_REASON);
+      }
+    }
     if (params.revert && params.eventId) {
       await this.repo.revertFeedbackEvent(organizationId, params.eventId);
       await this.repo.writeAuditLog({
@@ -165,6 +188,7 @@ export class AudienceCommentsLearningService {
     const events = await this.repo.listFeedbackEvents(organizationId, {
       integrationId,
       limit: 100,
+      excludeRestricted: true,
     });
 
     let approvedUnchanged = 0;

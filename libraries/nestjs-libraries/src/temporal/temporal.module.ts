@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { DynamicModule, INestApplicationContext } from '@nestjs/common';
 import {
   TemporalModule,
@@ -86,7 +87,13 @@ const buildTemporalOptions = (
     isGlobal: true,
     connection: {
       address: process.env.TEMPORAL_ADDRESS || 'localhost:7233',
-      ...(process.env.TEMPORAL_TLS === 'true' ? { tls: true } : {}),
+      ...(process.env.TEMPORAL_TLS === 'true'
+        ? {
+            tls: process.env.CF_TEMPORAL_CA_FILE
+              ? { serverRootCACertificate: readFileSync(process.env.CF_TEMPORAL_CA_FILE) }
+              : true,
+          }
+        : {}),
       ...(process.env.TEMPORAL_API_KEY
         ? { apiKey: process.env.TEMPORAL_API_KEY }
         : {}),

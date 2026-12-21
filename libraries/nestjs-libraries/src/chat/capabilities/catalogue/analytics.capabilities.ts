@@ -12,6 +12,7 @@ import {
 import { defineCapability, door } from '../capability.types';
 import { channelRow } from './channel.capabilities';
 import { codedFailure } from './selection';
+import { restrictedYoutubeEgress } from '../youtube-tool-egress';
 
 /**
  * «Аналитика» from the chat (spec §5.2, §5.8, `kcxz.24`): the two tabs the
@@ -64,9 +65,10 @@ export const analyticsProduction = defineCapability({
   run: async (ctx, input) => {
     if (input.channelId) await channelRow(ctx, input.channelId);
     const days = input.days ?? 30;
-    const answer = (await ctx
-      .service(PostsService)
-      .getProductionAnalytics(ctx.organizationId, days, input.channelId)) as unknown as Production;
+    const posts = ctx.service(PostsService);
+    const answer = (await (restrictedYoutubeEgress()
+      ? posts.getProductionAnalytics(ctx.organizationId, days, input.channelId, undefined, true)
+      : posts.getProductionAnalytics(ctx.organizationId, days, input.channelId))) as unknown as Production;
     return {
       days,
       channelId: input.channelId ?? null,
@@ -188,7 +190,7 @@ export const analyticsOverview = defineCapability({
     const days = input.days ?? 30;
     return ctx
       .service(ResultsDashboardService)
-      .getOverview(ctx.organizationId, { days });
+      .getOverview(ctx.organizationId, { days, ...(restrictedYoutubeEgress() ? {excludeRestricted: true} : {}) });
   },
   summarize: (output) => ({ ...output }),
 });
@@ -293,6 +295,7 @@ export const analyticsPosts = defineCapability({
     const offset = input.offset ?? 0;
     const query = {
       days,
+      ...(restrictedYoutubeEgress() ? {excludeRestricted: true} : {}),
       ...(input.channelId ? { integrationId: input.channelId } : {}),
       ...(input.platform ? { platform: input.platform } : {}),
       ...(input.format ? { format: input.format } : {}),
@@ -361,6 +364,7 @@ export const analyticsInsights = defineCapability({
   run: async (ctx, input) => {
     return ctx.service(ResultsDashboardService).getInsights(ctx.organizationId, {
       days: input.days ?? 30,
+      ...(restrictedYoutubeEgress() ? {excludeRestricted: true} : {}),
       minAgeDays: input.minAgeDays ?? 60,
       ...(input.maxAgeDays !== undefined ? { maxAgeDays: input.maxAgeDays } : {}),
     });

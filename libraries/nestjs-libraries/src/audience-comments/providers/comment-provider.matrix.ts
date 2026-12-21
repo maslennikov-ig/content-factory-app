@@ -1,4 +1,8 @@
 import type { CommentCapabilityMatrixEntry } from '../audience-comments.types';
+import { isYouTubeDataRestricted } from '../../integrations/youtube-data-policy';
+
+export const YOUTUBE_COMMENT_RESTRICTION_REASON = 'Для этой работы с комментариями YouTube требуется действующее согласие владельца канала.';
+export const YOUTUBE_AUTOMATIC_REPLY_DISABLED_REASON = 'Автоматическая отправка ответов YouTube отключена.';
 
 /**
  * Authoritative capability matrix for ALL 34 live providers registered in
@@ -916,6 +920,15 @@ export const COMMENT_PROVIDER_MATRIX: Record<string, CommentCapabilityMatrixEntr
 export function getCommentCapabilityMatrixEntry(
   provider: string
 ): CommentCapabilityMatrixEntry {
+  if (isYouTubeDataRestricted(provider)) {
+    return {
+      ...COMMENT_PROVIDER_MATRIX.youtube,
+      supportsSemiAutoMode: false,
+      supportsAutoMode: false,
+      autoModePolicyNote: YOUTUBE_AUTOMATIC_REPLY_DISABLED_REASON,
+      statusLabelRu: 'Ручная работа (API)',
+    };
+  }
   return (
     COMMENT_PROVIDER_MATRIX[provider] ?? {
       provider,

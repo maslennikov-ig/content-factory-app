@@ -145,6 +145,7 @@ describe('Telegram audience comments approval workflow & parser', () => {
     const repo = {
       findDraftById: jest.fn(async () => draft),
       findThreadById: jest.fn(async () => thread),
+      getYouTubeConsent: jest.fn(async () => ({ ai: false, telegram: false, agents: false })),
       updateDraft: jest.fn(async (_org, _id, update) => Object.assign(draft, update)),
       getInboxSummary: jest.fn(async () => summary),
       writeAuditLog: jest.fn(),
@@ -244,6 +245,61 @@ describe('Telegram audience comments approval workflow & parser', () => {
     expect(delivery.approveDraft).not.toHaveBeenCalled();
   });
 
+  test('restricted YouTube cards cannot be sent or acted upon, including an edit already requested', async () => {
+    const previous = process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+    try {
+      delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+      const { service, bot, draft, delivery, repo } = approvalFixture();
+      delivery.editDraft = jest.fn();
+      delivery.dismissDraft = jest.fn();
+      Object.assign(draft, { telegramChatId: '111', telegramMessageId: '8' });
+      const params = { callbackQueryId: 'cb1', chatId: '111', messageId: 8, fromTelegramUserId: '111', organizationId: 'org-1' };
+      await expect(service.handleCallback(bot, { ...params, data: 'cf_cmt:edit:d-1:1' })).resolves.toMatchObject({ action: 'edit_requested' });
+      bot.sendMessage.mockClear();
+      process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
+      await expect(service.sendApprovalCard('org-1', 'd-1', bot)).resolves.toEqual({ sent: false, reason: 'DATA_RESTRICTED' });
+      expect(bot.sendMessage).not.toHaveBeenCalled();
+      for (const action of ['send', 'edit', 'skip', 'regen']) {
+        await expect(service.handleCallback(bot, { ...params, data: `cf_cmt:${action}:d-1:1` })).resolves.toMatchObject({ handled: true, ok: false, reason: 'DATA_RESTRICTED' });
+      }
+      await expect(service.handlePendingEditText(bot, { chatId: '111', fromTelegramUserId: '111', text: 'Owner edit' })).resolves.toBe(true);
+      expect(delivery.approveDraft).not.toHaveBeenCalled();
+      expect(delivery.sendApprovedDraft).not.toHaveBeenCalled();
+      expect(delivery.editDraft).not.toHaveBeenCalled();
+      expect(delivery.dismissDraft).not.toHaveBeenCalled();
+      expect(repo.updateDraft).not.toHaveBeenCalled();
+      expect(bot.sendMessage).toHaveBeenCalledTimes(1);
+      expect(bot.sendMessage.mock.calls[0][1]).not.toContain('Owner edit');
+
+      const current = approvalFixture();
+      Object.assign(current.draft, { createdAt: new Date() });
+      const grantedAt = new Date(Date.now() - 10_000);
+      current.repo.getYouTubeConsent.mockResolvedValue({ ai: true, telegram: true, agents: false, aiGrantedAt: grantedAt, telegramGrantedAt: grantedAt, telegramChatId: '111' });
+      await expect(current.service.sendApprovalCard('org-1', 'd-1', current.bot)).resolves.toMatchObject({ sent: true });
+      expect(current.bot.sendMessage).toHaveBeenCalledWith('111', expect.stringContaining('Предложение'), expect.anything());
+      current.repo.getYouTubeConsent.mockResolvedValue({ ai: true, telegram: true, agents: false, aiGrantedAt: grantedAt, telegramGrantedAt: new Date(Date.now() + 10_000), telegramChatId: '111' });
+      await expect(current.service.handleCallback(current.bot, { ...params, data: 'cf_cmt:send:d-1:1' })).resolves.toMatchObject({ ok: false, reason: 'DATA_RESTRICTED' });
+
+      const wrongDestination = approvalFixture();
+      Object.assign(wrongDestination.draft, { createdAt: new Date() });
+      wrongDestination.repo.getYouTubeConsent.mockResolvedValue({ ai: true, telegram: true, agents: false, aiGrantedAt: grantedAt, telegramGrantedAt: grantedAt, telegramChatId: '222' });
+      await expect(wrongDestination.service.sendApprovalCard('org-1', 'd-1', wrongDestination.bot)).resolves.toMatchObject({ sent: false, reason: 'DATA_RESTRICTED' });
+      expect(wrongDestination.bot.sendMessage).not.toHaveBeenCalled();
+
+      const ownerOnly = approvalFixture({ notification: { chatId: undefined, allowedTelegramUserIds: [] } });
+      Object.assign(ownerOnly.draft, { createdAt: new Date() });
+      ownerOnly.repo.getYouTubeConsent.mockResolvedValue({ ai: true, telegram: true, agents: false, aiGrantedAt: grantedAt, telegramGrantedAt: grantedAt, telegramChatId: '111' });
+      await expect(ownerOnly.service.sendApprovalCard('org-1', 'd-1', ownerOnly.bot)).resolves.toMatchObject({ sent: true });
+      expect(ownerOnly.bot.sendMessage).toHaveBeenCalledWith('111', expect.any(String), expect.anything());
+
+      const allowed = approvalFixture({ platform: 'instagram' });
+      await expect(allowed.service.sendApprovalCard('org-1', 'd-1', allowed.bot)).resolves.toMatchObject({ sent: true });
+    } finally {
+      if (previous === undefined) delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+      else process.env.CF_YOUTUBE_RESTRICT_API_DATA = previous;
+    }
+  });
+
   test('opted-in digest is sent once per workspace and UTC day across overlapping workers', async () => {
     const claims = new Map();
     const options = { mode: 'MANUAL', notification: { mode: 'DIGEST' }, claims };
@@ -259,7 +315,7 @@ describe('Telegram audience comments approval workflow & parser', () => {
     expect(first.bot.sendMessage.mock.calls.length + second.bot.sendMessage.mock.calls.length).toBe(1);
     const call = first.bot.sendMessage.mock.calls[0] ?? second.bot.sendMessage.mock.calls[0];
     expect(call).toEqual(['111', expect.stringContaining('Ждут согласования: 1'), { disable_web_page_preview: true }]);
-    expect(first.repo.getInboxSummary).toHaveBeenCalledWith('org-1');
+    expect(first.repo.getInboxSummary).toHaveBeenCalledWith('org-1', { excludeRestricted: true });
     expect(first.prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ telegramChatId: '111', organizations: { some: { organizationId: 'org-1', role: { in: ['EDITOR', 'ADMIN', 'SUPERADMIN'] } } } }),
     }));

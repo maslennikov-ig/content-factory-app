@@ -214,6 +214,53 @@ describe('Audience inbox', () => {
       ['/drafts/d/send', { expectedDigest: 'x' }],
     ]);
   });
+  test('restricted YouTube uses a fresh manual reply even with a stale approved AI draft', async () => {
+    const restricted = { ...channel, provider: 'youtube', dataRestricted: true };
+    const old = {
+      ...thread,
+      status: 'WAITING_APPROVAL',
+      isPotentialLead: true,
+      escalationReason: 'old signal',
+      drafts: [{ ...draft, status: 'APPROVED', scheduledSendAt: 'tomorrow' }],
+    };
+    expect(model.currentDraft(old, restricted)).toBeUndefined();
+    expect(model.replyState(old, restricted)).toBe('reply');
+    expect(
+      model.replyState({ ...old, deliveries: [{ status: 'UNCERTAIN' }] }, restricted)
+    ).toBe('uncertain');
+    expect(model.restrictedScope([restricted])).toBe(true);
+    const other = { ...restricted, provider: 'telegram' };
+    expect(model.dataRestricted(other)).toBe(false);
+    expect(model.restrictedScope([restricted, other])).toBe(false);
+    const request = jest.fn().mockResolvedValue({ delivery: { status: 'SENT' } });
+    await expect(model.submitReply(request, old, 'Approve old', 'approve', 'token', restricted))
+      .rejects.toThrow('changed');
+    await model.submitReply(request, old, 'Fresh text', 'send', 'token', restricted);
+    expect(request.mock.calls).toEqual([
+      ['/threads/a/reply', {
+        text: 'Fresh text', idempotencyKey: 'token', expectedCommentHash: undefined,
+      }],
+    ]);
+  });
+  test('a current AI consent permits assisted drafts but excludes drafts predating the grant', () => {
+    const channelWithConsent = {
+      ...channel, provider: 'youtube', dataRestricted: true,
+      aiAllowed: true, aiGrantedAt: '2026-01-02T00:00:00Z',
+      telegramAllowed: false,
+    };
+    const old = { ...draft, createdAt: '2026-01-01T00:00:00Z' };
+    const current = { ...draft, createdAt: '2026-01-03T00:00:00Z' };
+    expect(model.aiAllowed(channelWithConsent)).toBe(true);
+    expect(model.telegramAllowed(channelWithConsent)).toBe(false);
+    expect(model.currentDraft({ ...thread, drafts: [old] }, channelWithConsent)).toBeUndefined();
+    expect(model.currentDraft({ ...thread, drafts: [current] }, channelWithConsent)).toEqual(current);
+    expect(model.queueAvailable([channelWithConsent], undefined, 'review')).toBe(true);
+    expect(model.queueAvailable([channelWithConsent], undefined, 'leads')).toBe(false);
+    expect(model.restrictedScope([channelWithConsent])).toBe(true);
+    expect(model.currentDraft({ ...thread, drafts: [current] }, {
+      ...channelWithConsent, aiAllowed: false,
+    })).toBeUndefined();
+  });
   test('approval alone never sends and a mismatched text cannot be delivered', async () => {
     const request = jest.fn().mockResolvedValue({
       status: 'APPROVED',

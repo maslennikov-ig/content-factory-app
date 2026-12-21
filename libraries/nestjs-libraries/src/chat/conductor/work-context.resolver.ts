@@ -16,6 +16,8 @@ import type { AgentArtifactRef, AgentWorkContextV1, AgentWritingSelection } from
 import type { CapabilityGate } from '../capabilities/capability.admission';
 import type { CapabilityDeclaration, CapabilityIdentity } from '../capabilities/capability.types';
 import type { CapabilityServices } from '../capabilities/mastra.adapter';
+import { isYouTubeDataRestricted } from '../../integrations/youtube-data-policy';
+import { assertAgentLead, assertAgentPiece, assertYoutubeToolInput, containsRestrictedYoutubeData } from '../capabilities/youtube-tool-egress';
 import {
   AgentWorkContextError,
   boundedWorkData,
@@ -63,6 +65,7 @@ export class AgentWorkContextResolver {
     const integrations = this.deps.services(IntegrationService);
     const row = (await integrations.getIntegrationsForChannelList(identity.organizationId)).find((one) => one.id === id);
     if (!row || row.inBetweenSteps) throw missingWorkContext();
+    if (isYouTubeDataRestricted(row.providerIdentifier)) throw forbiddenWorkContext();
     const writing = await integrations.getWritingProfile(identity.organizationId, id);
     return { id: row.id, name: row.name, platform: row.providerIdentifier, disabled: !!row.disabled, writing: writing.profile ?? null };
   }
@@ -110,6 +113,7 @@ export class AgentWorkContextResolver {
       switch (target.kind) {
         case 'campaign': {
           await this.allow(identity, target.id ? 'campaign.open' : 'campaign.list');
+          await assertYoutubeToolInput({...identity, service: this.deps.services}, target.id ? 'campaign.open' : 'campaign.list', {campaignId: target.id});
           data = target.id ? await this.deps.services(SocialFactoryService).detail(identity.organizationId, target.id) : { campaigns: await this.deps.services(SocialFactoryService).campaigns.list(identity.organizationId) };
           break;
         }
@@ -124,6 +128,7 @@ export class AgentWorkContextResolver {
             data = { section: target.kind, ...(target.channelId ? { channelId: target.channelId } : {}), ...(target.from ? { from: target.from, to: target.to } : {}) };
             break;
           }
+          await assertAgentPiece({...identity, service: this.deps.services}, pieceId);
           const detail = await this.deps.services(PieceService).detail(identity.organizationId, pieceId, identity.language);
           if (detail.piece?.id !== pieceId) throw missingWorkContext();
           const core = detail.core;
@@ -212,6 +217,7 @@ export class AgentWorkContextResolver {
         case 'ideas': {
           await this.allow(identity, 'ideas.list');
           if (!target.id || target.id === 'leads') { data = { section: 'ideas' }; break; }
+          await assertAgentLead({...identity, service: this.deps.services}, target.id);
           const lead = await this.deps.services(ContentLeadService).getLead(identity.organizationId, target.id);
           if (!lead) throw missingWorkContext();
           const row = lead as unknown as Record<string, unknown>;
@@ -261,10 +267,11 @@ export class AgentWorkContextResolver {
       const code = serviceError.code ?? response?.code;
       const status = serviceError.getStatus?.() ?? serviceError.status;
       if (status === 404 || (typeof code === 'string' && /NOT_FOUND|UNKNOWN$/.test(code))) throw missingWorkContext();
-      if (status === 403) throw forbiddenWorkContext();
+      if (status === 403 || code === 'YOUTUBE_DATA_RESTRICTED') throw forbiddenWorkContext();
       // A database/policy outage is never mistaken for an absent target.
       throw error;
     }
+    if (containsRestrictedYoutubeData(data)) throw forbiddenWorkContext();
     const revision = createHash('sha256').update(JSON.stringify(data)).digest('hex');
     if (!options.refresh && target.revision && target.revision !== revision) throw staleWorkContext();
     return { context: { ...canonical, revision }, ...boundedWorkData(data) };

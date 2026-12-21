@@ -1001,7 +1001,8 @@ export class AnalyticsResultsRepository {
 
   async loadActiveEvaluationRecords(
     organizationId: string,
-    visibleChannelIds: readonly string[]
+    visibleChannelIds: readonly string[],
+    excludeUnscopedGroups = false
   ): Promise<{
     rawTrackedPosts: any[];
     releaseGroupRows: any[];
@@ -1024,7 +1025,15 @@ export class AnalyticsResultsRepository {
           })
         : Promise.resolve([]),
       this.db.analyticsReleaseGroup.findMany({
-        where: { organizationId },
+        where: {
+          organizationId,
+          ...(excludeUnscopedGroups ? {
+            trackedPosts: {
+              some: { organizationId },
+              every: { organizationId, integrationId: { in: [...visibleChannelIds] }, platform: { not: 'youtube' } },
+            },
+          } : {}),
+        },
         orderBy: { updatedAt: 'desc' },
       }),
       this.db.analyticsTrackedLink
