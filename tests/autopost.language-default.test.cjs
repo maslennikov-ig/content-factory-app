@@ -1,6 +1,32 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { loadWithMocks } = require('./helpers/load-ts-with-mocks.cjs');
+
+describe('channel selection for RSS and webhooks', () => {
+  const { automationTargets } = loadWithMocks(
+    'apps/frontend/src/components/launches/helpers/automation-targets.ts',
+    {}
+  );
+  const youtube = { id: 'one', identifier: 'youtube' };
+  const telegram = { id: 'two', identifier: 'telegram' };
+
+  test('excludes YouTube from all channels and never widens a saved selection', () => {
+    const channels = [youtube, telegram];
+    expect(automationTargets(channels, [], 'all')).toMatchObject({
+      available: [telegram], valid: true,
+    });
+    expect(automationTargets(channels, [{ id: youtube.id }], 'specific')).toMatchObject({
+      selected: [], valid: false,
+    });
+    expect(automationTargets(channels, [youtube, telegram], 'specific')).toMatchObject({
+      selected: [telegram], valid: false,
+    });
+    expect(automationTargets(channels, [telegram], 'specific').valid).toBe(true);
+    expect(automationTargets(channels, [], 'specific').valid).toBe(false);
+    expect(automationTargets(undefined, [telegram], 'specific').valid).toBe(false);
+  });
+});
 
 function loadContentLanguage() {
   const filename = path.resolve(

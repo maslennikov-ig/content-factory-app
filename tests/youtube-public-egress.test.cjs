@@ -74,13 +74,13 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-test('public listings remove YouTube metadata and post IDs only while restricted', async () => {
+test('public listings remove YouTube metadata and post IDs regardless of legacy flag', async () => {
   const { controller } = fixture();
   expect((await controller.listIntegration(org)).map(row => row.id)).toEqual(['tg']);
   expect((await controller.getPosts(org, {})).posts).toEqual([telegramPost]);
   delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-  expect((await controller.listIntegration(org)).map(row => row.id)).toEqual(['yt', 'tg']);
-  expect((await controller.getPosts(org, {})).posts).toEqual([youtubePost, telegramPost]);
+  expect((await controller.listIntegration(org)).map(row => row.id)).toEqual(['tg']);
+  expect((await controller.getPosts(org, {})).posts).toEqual([telegramPost]);
 });
 
 test.each([
@@ -132,21 +132,24 @@ test('unrestricted channels retain analytics, scheduling, deletion and fresh pos
   expect(posts.createPost).toHaveBeenCalledTimes(1);
 });
 
-test('compatibility flag off keeps YouTube route behavior', async () => {
-  delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-  const { controller } = fixture();
-  expect(await controller.getAnalytics(org, 'yt', '7')).toEqual(['analytics']);
-  expect(await controller.getPostAnalytics(org, 'yt-post', '7')).toEqual(['post-analytics']);
-  expect(await controller.deletePostByGroup(org, 'mixed')).toEqual({ id: 'deleted' });
+test.each([undefined, 'false', 'true'])('legacy flag %s cannot expose a YouTube integration or mutate its group', async flag => {
+  if (flag === undefined) delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+  else process.env.CF_YOUTUBE_RESTRICT_API_DATA = flag;
+  const { controller, posts, integrations } = fixture();
+  await expect(controller.getAnalytics(org, 'yt', '7')).rejects.toMatchObject({ status: 404 });
+  await expect(controller.getPostAnalytics(org, 'yt-post', '7')).rejects.toMatchObject({ status: 404 });
+  await expect(controller.deletePostByGroup(org, 'mixed')).rejects.toMatchObject({ status: 404 });
+  expect(posts.deletePost).not.toHaveBeenCalled();
+  expect(integrations.checkAnalytics).not.toHaveBeenCalled();
 });
 
-test('public notification query asks for the conservative egress filter only when restricted', async () => {
+test('public notification query asks for the conservative egress filter even without the legacy flag', async () => {
   const { controller, notifications } = fixture();
   await controller.getNotifications(org, { page: 1 });
   expect(notifications.getNotificationsPaginated).toHaveBeenLastCalledWith(org.id, 1, true);
   delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
   await controller.getNotifications(org, { page: 1 });
-  expect(notifications.getNotificationsPaginated).toHaveBeenLastCalledWith(org.id, 1, false);
+  expect(notifications.getNotificationsPaginated).toHaveBeenLastCalledWith(org.id, 1, true);
 });
 
 test('current webhook resolves trusted provider and skips YouTube for all eligible hooks', async () => {
@@ -160,7 +163,8 @@ test('current webhook resolves trusted provider and skips YouTube for all eligib
   });
   expect(global.fetch).not.toHaveBeenCalled();
   delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-  await expect(f.current().sendWebhooksV108(input)).resolves.toEqual({ delivered: 2, failed: 0, skipped: 0 });
+  await expect(f.current().sendWebhooksV108(input)).rejects.toMatchObject({type: 'webhook_post_unavailable'});
+  expect(global.fetch).not.toHaveBeenCalled();
 });
 
 test('legacy webhook payload contains no restricted row even with its actual local ID', async () => {
@@ -171,7 +175,7 @@ test('legacy webhook payload contains no restricted row even with its actual loc
   expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual([]);
   delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
   await f.old().sendWebhooks(f.post.id, 'org', 'channel');
-  expect(JSON.parse(global.fetch.mock.calls[1][1].body)[0]).toMatchObject({ integration: { providerIdentifier: 'youtube' } });
+  expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual([]);
 });
 
 test.each([
@@ -240,5 +244,5 @@ test('unclassified notification rows and count share the conservative tenant/pro
   expect(notifications.count.mock.calls[0][0].where).toEqual(where);
   delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
   await repository.getNotificationsPaginated(org.id, 0, true);
-  expect(notifications.findMany.mock.calls[1][0].where).toEqual({ organizationId: org.id, deletedAt: null });
+  expect(notifications.findMany.mock.calls[1][0].where).toEqual(where);
 });

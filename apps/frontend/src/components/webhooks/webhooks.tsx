@@ -12,6 +12,7 @@ import { array, object, string } from 'yup';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { Select } from '@contentfactory/react/form/select';
 import { PickPlatforms } from '@contentfactory/frontend/components/launches/helpers/pick.platform.component';
+import { automationTargets } from '../launches/helpers/automation-targets';
 import { useToaster } from '@contentfactory/react/toaster/toaster';
 import clsx from 'clsx';
 import { deleteDialog } from '@contentfactory/react/helpers/delete.dialog';
@@ -172,8 +173,19 @@ export const AddOrEditWebhook: FC<{
     refreshWhenHidden: false,
     refreshWhenOffline: false,
   });
+  const targets = automationTargets(
+    dataList?.integrations,
+    integrations,
+    allIntegrations.value
+  );
   const callBack = useCallback(
     async (values: any) => {
+      const submitted = automationTargets(
+        dataList?.integrations,
+        values.integrations,
+        allIntegrations.value
+      );
+      if (!submitted.valid) return;
       await fetch('/webhooks', {
         method: data?.id ? 'PUT' : 'POST',
         body: JSON.stringify({
@@ -194,7 +206,7 @@ export const AddOrEditWebhook: FC<{
       modal.closeAll();
       reload();
     },
-    [data, integrations]
+    [data, dataList, allIntegrations.value]
   );
   const sendTest = useCallback(async () => {
     const url = form.getValues('url');
@@ -270,10 +282,14 @@ export const AddOrEditWebhook: FC<{
                 </option>
               ))}
             </Select>
+            <p className="cf-body-sm text-cf-ink-muted">{t('youtube_web_only')}</p>
+            {allIntegrations.value === 'specific' && dataList && !targets.valid && (
+              <p className="cf-body-sm text-cf-ink-muted">{t('select_channels')}</p>
+            )}
             {allIntegrations.value === 'specific' && dataList && !isLoading && (
               <PickPlatforms
-                integrations={dataList.integrations}
-                selectedIntegrations={integrations as any[]}
+                integrations={targets.available}
+                selectedIntegrations={targets.selected}
                 onChange={(e) => form.setValue('integrations', e)}
                 singleSelect={false}
                 toolTip={true}
@@ -286,8 +302,7 @@ export const AddOrEditWebhook: FC<{
                 className="mt-[24px]"
                 disabled={
                   !form.formState.isValid ||
-                  (allIntegrations.value === 'specific' &&
-                    !integrations?.length)
+                  !targets.valid
                 }
               >
                 {t('save', 'Save')}
@@ -299,8 +314,7 @@ export const AddOrEditWebhook: FC<{
                 onClick={sendTest}
                 disabled={
                   !form.formState.isValid ||
-                  (allIntegrations.value === 'specific' &&
-                    !integrations?.length)
+                  !targets.valid
                 }
               >
                 {t('send_test', 'Send Test')}

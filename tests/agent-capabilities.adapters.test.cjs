@@ -95,7 +95,7 @@ describe('source artifact guard refusals', () => {
       ['broken-http-reader', () => ({ getResponse: () => { throw Error('PRIVATE_SOURCE_ERROR_BODY'); } })],
     ])(`${id}: %s remains the identical unknown failure`, async (_name, makeError) => {
       const error = makeError();
-      await expect(find(id).run({ organizationId: IDENTITY.organizationId, userId: IDENTITY.userId, service: () => ({ [method]: async () => { throw error; } }) }, input)).rejects.toBe(error);
+      await expect(find(id).run({ organizationId: IDENTITY.organizationId, userId: IDENTITY.userId, service: servicesFrom({ SourceArtifactServiceV1: { [method]: async () => { throw error; } } }) }, input)).rejects.toBe(error);
     });
   }
 });

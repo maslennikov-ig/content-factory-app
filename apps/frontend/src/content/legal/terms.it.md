@@ -1,6 +1,6 @@
 ---
 title: Condizioni d'uso
-updated: 2026-12-21
+updated: 2026-12-25
 language: it
 ---
 
@@ -73,6 +73,10 @@ all'API di quella rete. Quel che vi accade è regolato dalle sue regole, non
 dalle nostre.
 
 Content Factory usa i servizi delle API di YouTube. Utilizzando Content Factory accetta anche i [Termini di servizio di YouTube](https://www.youtube.com/t/terms). Colleghi i canali che è autorizzato a gestire e verifichi il canale scelto, il contenuto del video e le impostazioni di pubblico e visibilità prima della pubblicazione.
+
+Puoi gestire i canali YouTube nell’applicazione web di Content Factory, dove puoi programmare la pubblicazione dei video, consultare le statistiche e gestire i commenti. Content Factory sincronizza i dati del canale e pubblica i video secondo il tuo calendario in background. Nessuna API esterna di Content Factory, nessun client MCP, agente, sistema di approvazione su Telegram o strumento di automazione di terze parti può accedere ai dati del canale YouTube o eseguire azioni sul canale, anche in presenza di autorizzazioni precedenti.
+
+Puoi rispondere manualmente ai commenti su YouTube. La preparazione di bozze con l’IA è disattivata per impostazione predefinita. Per attivarla, la persona che ha collegato il canale deve fornire un consenso esplicito e separato nelle impostazioni dei commenti del canale. Anche in modalità semiautomatica, l’IA prepara solo bozze. Una persona deve approvare e inviare ogni risposta nell’applicazione web.
 
 Quando uno spazio di lavoro configura l'IA, i prompt, i testi dei post e le
 query di ricerca vanno al fornitore che ha scelto: OpenAI, OpenRouter o Tavily.

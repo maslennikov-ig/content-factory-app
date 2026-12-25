@@ -120,26 +120,19 @@ describe('the starters of an empty thread follow the workspace', () => {
     // Exercise the real snapshot with ordinary workspaces. Its protected-data
     // branch may suppress milestones when the underlying counts are restricted.
     const { readWorkspaceSnapshot } = loadCapabilityModule('catalogue/overview.capabilities.ts');
-    const previous = process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-    delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-    try {
-      for (const role of ['ADMIN', 'EDITOR', 'USER']) {
-        for (const progress of [NONE, { ...NONE, avatars: 1 }, { ...NONE, avatars: 1, pieces: 1 }, ALL]) {
-          const service = servicesFrom({
-            OnboardingRepository: { progress: async () => progress },
-            PieceService: { list: async () => ({ pieces: [] }) },
-          });
-          const snapshot = await readWorkspaceSnapshot({ ...IDENTITY, role, service });
-          expect(snapshot.onboarding).toEqual({
-            done: steps.ONBOARDING_STEP_KEYS.filter(step => steps.stepIsDone(step, progress)),
-            next: steps.nextStepFor(progress, role),
-            channelByAdmin: steps.channelWaitsForAdmin(progress, role),
-          });
-        }
+    for (const role of ['ADMIN', 'EDITOR', 'USER']) {
+      for (const progress of [NONE, { ...NONE, avatars: 1 }, { ...NONE, avatars: 1, pieces: 1 }, ALL]) {
+        const service = servicesFrom({
+          OnboardingRepository: { progress: async () => progress },
+          PieceService: { list: async () => ({ pieces: [] }) },
+        });
+        const snapshot = await readWorkspaceSnapshot({ ...IDENTITY, role, service });
+        expect(snapshot.onboarding).toEqual({
+          done: steps.ONBOARDING_STEP_KEYS.filter(step => steps.stepIsDone(step, progress)),
+          next: steps.nextStepFor(progress, role),
+          channelByAdmin: steps.channelWaitsForAdmin(progress, role),
+        });
       }
-    } finally {
-      if (previous === undefined) delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-      else process.env.CF_YOUTUBE_RESTRICT_API_DATA = previous;
     }
   });
 

@@ -1,6 +1,6 @@
 ---
 title: Datenempfänger
-updated: 2026-12-21
+updated: 2026-12-25
 language: de
 ---
 
@@ -134,13 +134,13 @@ dem es Inhalte holen soll, ruft der Server ihn im eigenen Namen ab.
 
 Google bietet die externe Anmeldung und die YouTube-API-Dienste an. Google verarbeitet Daten nach seinen eigenen Richtlinien. Bei der Google-Anmeldung werden Authentifizierungsanfragen mit Google ausgetauscht. Beim Verbinden von YouTube erhält Google Zugriffs- und Tokenaktualisierungsanfragen, Anfragen zu Kanälen, Videos, Statistiken und Kommentaren sowie die in Abschnitt 2.7 des [Datenschutzhinweises](/privacy) beschriebenen Videos, Veröffentlichungseinstellungen und Kommentar- oder Antwortdaten. Den Zugriff können Sie in den [Einstellungen für verbundene Google-Anwendungen](https://security.google.com/settings/security/permissions) widerrufen.
 
-Optionale Funktionen übermitteln YouTube-Kommentare standardmäßig weder an KI-Anbieter noch an Telegram oder externe Agenten. Kommentare können weiterhin empfangen und manuell beantwortet werden. Die Person, die den Kanal verbunden hat, muss jede der folgenden Berechtigungen in den Kommentareinstellungen dieses Kanals einzeln und ausdrücklich erteilen.
+Sie verwalten YouTube-Kanäle in der Webanwendung von Content Factory. Dort können Sie Videoveröffentlichungen planen, Statistiken einsehen und Kommentare bearbeiten. Content Factory synchronisiert die Kanaldaten im Hintergrund und veröffentlicht Videos nach Ihrem Zeitplan. Über externe APIs von Content Factory, MCP, Agenten, Freigaben in Telegram oder Automatisierungen von Drittanbietern sind weder der Zugriff auf YouTube-Kanaldaten noch Aktionen auf dem Kanal möglich. Das gilt auch bei früher erteilten Berechtigungen.
 
-- KI-gestützte Antwortentwürfe. Kommentartexte, Verfasserinformationen, Gesprächsverläufe, zugehörige Veröffentlichungen und Arbeitsbereichsanweisungen können an den in den Einstellungen angezeigten Empfänger übermittelt werden, direkt an OpenAI oder über OpenRouter an OpenAI, um Entwürfe für die menschliche Prüfung zu erstellen.
-- Freigaben in Telegram. Kommentartexte, Verfasser-, Kanal- und Beitragsinformationen sowie Antwortentwürfe können zur Prüfung ausschließlich an den persönlichen Telegram-Chat des Kontos gesendet werden, das diesen Kanal verbunden hat.
-- Externe Agenten. Authentifizierte, vom Arbeitsbereich autorisierte MCP-Clients können über ihre zugelassenen Werkzeuge Kommentare, Verfasser, Gesprächsverläufe und Beitragskontext eines ausdrücklich ausgewählten und freigegebenen YouTube-Kanals oder Gesprächs lesen.
+Sie können YouTube-Kommentare manuell beantworten. KI-Entwürfe sind standardmäßig deaktiviert. Um sie zu aktivieren, muss die Person, die den Kanal verbunden hat, in dessen Kommentareinstellungen separat und ausdrücklich zustimmen. Auch im halbautomatischen Modus erstellt die KI nur Entwürfe. Jede Antwort muss von einem Menschen in der Webanwendung freigegeben und gesendet werden.
 
-Die Person, die den Kanal verbunden hat, oder ein Arbeitsbereichsadministrator kann jede Berechtigung einzeln in den Einstellungen desselben Kanals widerrufen. Der Widerruf beendet den künftigen Zugriff und die Übermittlung über diese Funktion. Kopien, die Anbieter oder externe Clients bereits erhalten haben, können damit nicht zurückgerufen werden. Eine Änderung des Empfängers oder der Autorisierung kann die Berechtigung ebenfalls inaktiv machen.
+KI-gestützte Antwortentwürfe. Kommentartexte, Verfasserinformationen, Gesprächsverläufe, zugehörige Veröffentlichungen und Arbeitsbereichsanweisungen können an den in den Einstellungen angezeigten Empfänger übermittelt werden, direkt an OpenAI oder über OpenRouter an OpenAI, um Entwürfe für die menschliche Prüfung zu erstellen.
+
+Die Person, die den Kanal verbunden hat, oder ein Arbeitsbereichsadministrator kann die Einwilligung in den Kanaleinstellungen widerrufen. Damit endet die Datenübermittlung für Entwürfe. Bereits an Anbieter übermittelte Kopien lassen sich nicht zurückrufen. Auch ein Wechsel des Empfängers oder eine Änderung der Autorisierung kann die Einwilligung ungültig machen.
 
 YouTube-Kommentare werden nicht zur Ermittlung oder Bewertung von Leads, zur Gewinnung von Inhaltsideen oder zum Lernen aus Änderungen verwendet. Antwortentwürfe und Versandprotokolle werden für die Kommentarbearbeitung gespeichert. Informationen zur Datenverarbeitung durch Google finden Sie in der [Datenschutzerklärung von Google](https://policies.google.com/privacy).
 

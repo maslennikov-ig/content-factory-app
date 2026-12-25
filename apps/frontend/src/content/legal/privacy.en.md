@@ -1,6 +1,6 @@
 ---
 title: Privacy Notice
-updated: 2026-12-21
+updated: 2026-12-25
 language: en
 ---
 
@@ -150,13 +150,13 @@ We retrieve information about videos, channel statistics and video performance (
 
 When publishing, the service sends YouTube the video, thumbnail if supplied, title, description, tags, category, visibility and audience settings. To publish comments or replies, it sends the text and the relevant video or comment identifier. Comment collection is enabled by default for connected YouTube channels. The workspace's default reply mode is manual.
 
-Optional features do not send YouTube comments to AI providers, Telegram or external agents by default. Comments can still be received and answered manually. The person who connected the channel must explicitly grant each of the following permissions separately in that channel’s comment settings.
+You manage YouTube channels in the Content Factory web app. You can schedule videos, view analytics and handle comments there. Content Factory syncs channel data and publishes videos on your schedule in the background. YouTube channel data and actions are unavailable through any external Content Factory API, MCP client, agent, Telegram approval flow or third-party automation. This applies even if you previously granted access.
 
-- AI reply drafting. The data sent may include comment text, author details, discussion history, related publications and workspace instructions. It is sent to the recipient shown in the settings, OpenAI directly or OpenAI through OpenRouter, to prepare drafts for human review.
-- Telegram approvals. Comment text, author details, channel and publication details and reply drafts may be sent for review only to the personal Telegram chat linked to the account that connected the channel.
-- External agents. Authenticated MCP clients authorized by the workspace can read comments, authors, threads and publication context of an explicitly selected and permitted YouTube channel or thread through their authorized tools.
+You can reply to YouTube comments manually. AI drafting is off by default. To enable it, the person who connected the channel must give separate, explicit consent in that channel’s comment settings. Even in semi-automatic mode, AI only prepares drafts. A person must approve and send each reply in the web app.
 
-The person who connected the channel or a workspace administrator can withdraw each permission separately in the settings of that channel. Withdrawal stops future transfers and access through that feature. It cannot recall copies already received by providers or external clients. A change of recipient or authorization can also make a permission inactive.
+AI reply drafting. The data sent may include comment text, author details, discussion history, related publications and workspace instructions. It is sent to the recipient shown in the settings, OpenAI directly or OpenAI through OpenRouter, to prepare drafts for human review.
+
+The person who connected the channel or a workspace administrator can withdraw consent in the channel settings. This stops further transfers for drafting. Copies already received by providers cannot be recalled. A change of recipient or authorization can also invalidate consent.
 
 YouTube comments are not used to derive leads, score potential customers, extract content ideas, or learn from edits. Reply drafts and delivery records are stored to support comment handling. For Google's handling of data, see the [Google Privacy Policy](https://policies.google.com/privacy).
 

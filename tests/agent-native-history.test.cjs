@@ -1,5 +1,6 @@
 'use strict';
 const path = require('node:path');
+const { runProbeProcess } = require('./helpers/native-probe-process.cjs');
 const { execFileSync } = require('node:child_process');
 
 test('installed native ConductorMemory exposes private bounded history, complete offset continuation and redaction', () => {
@@ -35,11 +36,8 @@ test('A26: read-conversation-history supports includeActive, retained image/PDF 
 });
 
 test('A25: ConductorMemory with real PostgreSQL (@mastra/pg) executes atomic concurrent working-memory merges and preserves memory on empty extraction', () => {
-  const output = execFileSync(
-    process.execPath,
-    [path.join(__dirname, 'helpers/agent-native-history-a25-a26.probe.cjs'), 'a25'],
-    { encoding: 'utf8', timeout: 90000 }
-  );
+  const output = runProbeProcess(path.join(__dirname, 'helpers/agent-native-history-a25-a26.probe.cjs'),
+    ['a25'], { timeout: 90_000 });
   expect(JSON.parse(output)).toEqual({
     a25: {
       supportsAtomic: true,

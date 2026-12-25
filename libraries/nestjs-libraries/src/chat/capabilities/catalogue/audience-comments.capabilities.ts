@@ -15,7 +15,7 @@ import type {
 } from '@contentfactory/nestjs-libraries/audience-comments/audience-comments.types';
 import { defineCapability, door } from '../capability.types';
 import { isYouTubeDataRestricted } from '../../../integrations/youtube-data-policy';
-import { allowedYoutubeCommentRead, restrictedYoutubeEgress, youtubeEgressFailure } from '../youtube-tool-egress';
+import { assertAgentChannel, youtubeEgressFailure } from '../youtube-tool-egress';
 
 const idStr = z.string().min(1).max(160);
 
@@ -57,9 +57,9 @@ export const commentsList = defineCapability({
   untrusted: ['channel-post'],
   run: async (ctx, input) => {
     const repo = ctx.service(AudienceCommentsRepository);
-    const channel = await allowedYoutubeCommentRead(ctx, 'comments.list', input, ctx.entrance);
+    if (input.integrationId) await assertAgentChannel(ctx, input.integrationId);
     const result = await repo.listThreads(ctx.organizationId, {
-      ...(restrictedYoutubeEgress() && !channel ? {excludeRestricted: true} : {}),
+      excludeRestricted: true,
       platform: input.platform,
       integrationId: input.integrationId,
       campaignId: input.campaignId,
@@ -76,7 +76,6 @@ export const commentsList = defineCapability({
       limit: input.limit,
       offset: input.offset,
     });
-    if (!restrictedYoutubeEgress()) return result;
     return {...result, items: result.items.map(({contextSnapshotJson: _, ...thread}) => thread)};
   },
   summarize: (output) => output,
@@ -96,8 +95,8 @@ export const commentsGet = defineCapability({
     const repo = ctx.service(AudienceCommentsRepository);
     const thread = await repo.findThreadById(ctx.organizationId, input.threadId);
     if (!thread) return { found: false, threadId: input.threadId };
-    const restricted = isYouTubeDataRestricted(thread.platform);
-    if (restricted && await allowedYoutubeCommentRead(ctx, 'comments.get', input, ctx.entrance) !== thread.integrationId) throw youtubeEgressFailure();
+    if (isYouTubeDataRestricted(thread.platform)) throw youtubeEgressFailure();
+    await assertAgentChannel(ctx, thread.integrationId);
     const effective = await ctx
       .service(AudienceCommentsPolicyService)
       .resolveEffectivePolicy(ctx.organizationId, {
@@ -107,9 +106,7 @@ export const commentsGet = defineCapability({
     const context = await ctx
       .service(AudienceCommentsContextService)
       .buildThreadContext(ctx.organizationId, input.threadId);
-    if (!restrictedYoutubeEgress()) return { found: true, thread, policy: effective, context: context.snapshot };
     // The historical snapshot may include workspace-wide voice and fact data.
-    // Consent here authorizes the selected comment and publication only.
     const {contextSnapshotJson: _, ...selectedThread} = thread;
     const {publication, threadHistory, previousOwnerReplies} = context.snapshot;
     return {found: true, thread: selectedThread, policy: effective, context: {publication, threadHistory, previousOwnerReplies}};
@@ -131,7 +128,8 @@ export const commentsThread = defineCapability({
     const repo = ctx.service(AudienceCommentsRepository);
     const thread = await repo.findThreadById(ctx.organizationId, input.threadId);
     if (!thread) return { found: false, messages: [] };
-    if (isYouTubeDataRestricted(thread.platform) && await allowedYoutubeCommentRead(ctx, 'comments.thread', input, ctx.entrance) !== thread.integrationId) throw youtubeEgressFailure();
+    if (isYouTubeDataRestricted(thread.platform)) throw youtubeEgressFailure();
+    await assertAgentChannel(ctx, thread.integrationId);
     return {
       found: true,
       threadId: thread.id,

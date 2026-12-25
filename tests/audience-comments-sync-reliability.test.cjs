@@ -103,7 +103,7 @@ describe('comment sync reliability', () => {
   });
 
   test('a resumed scan cannot auto-approve unseen owner replies even in automatic mode', async () => {
-    const repo = { findThreadById: async () => ({ integrationId: 'channel', platform: 'youtube', unanswered: true }) };
+    const repo = { findThreadById: async () => ({ integrationId: 'channel', platform: 'instagram', unanswered: true }) };
     const policy = { resolveEffectivePolicy: async () => ({ mode: 'AUTOMATIC' }) };
     const service = new AudienceCommentsSyncService({}, repo, policy, {}, {}, {}, {});
     const generate = jest.spyOn(service, 'generateDraftForThread').mockResolvedValue(null);

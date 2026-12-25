@@ -73,6 +73,9 @@ const { AutopostService } = loadTypeScriptModule(
   'libraries/nestjs-libraries/src/database/prisma/autopost/autopost.service.ts',
   {
     '@contentfactory/nestjs-libraries/agent/voice-directives': voiceDirectives,
+    '../../../integrations/youtube-data-policy': loadTypeScriptModule(
+      'libraries/nestjs-libraries/src/integrations/youtube-data-policy.ts'
+    ),
     '@contentfactory/nestjs-libraries/database/prisma/autopost/autopost.repository': {
       AutopostRepository: class {},
     },
@@ -162,6 +165,183 @@ const telegramManager = {
 
 const sourceUrl = 'https://example.com/article';
 const suffixLength = ('\n\n' + sourceUrl).length;
+
+describe('AutoPost channel eligibility', () => {
+  const youtube = {
+    id: 'yt',
+    providerIdentifier: 'YouTube',
+    organizationId: 'org',
+  };
+  const telegram = {
+    id: 'tg',
+    providerIdentifier: 'telegram',
+    organizationId: 'org',
+  };
+  const integrations = [youtube, telegram];
+
+  test.each(['createAutopost', 'createAutopostDraftV2'])(
+    '%s rejects a YouTube-only selection before saving',
+    async (method) => {
+      const save = jest.fn();
+      const service = new AutopostService(
+        { createAutopost: save, createAutopostDraftV2: save },
+        {},
+        { getIntegrationsList: async () => integrations },
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          withPinnedPublishedVersionWrite: async (_org, _version, write) =>
+            write({}),
+        }
+      );
+      await expect(
+        service[method]('org', { integrations: [{ id: 'yt' }] })
+      ).rejects.toMatchObject({ status: 400 });
+      expect(save).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([
+    [[], ['tg']],
+    [['yt'], []],
+    [['yt', 'tg'], ['tg']],
+    [['yt', 'removed'], []],
+    [['removed'], []],
+    [['tg'], ['tg']],
+  ])('resolves saved RSS targets %j to %j', async (ids, expected) => {
+    const invoke = jest.fn();
+    const graph = {
+      addNode: () => graph,
+      addEdge: () => graph,
+      addConditionalEdges: () => graph,
+      compile: () => ({ invoke }),
+    };
+    const state = jest.spyOn(AutopostService, 'state').mockReturnValue(graph);
+    const service = new AutopostService(
+      {
+        getAutopost: async () => ({
+          active: true,
+          organizationId: 'org',
+          integrations: JSON.stringify(ids.map((id) => ({ id }))),
+        }),
+      },
+      {},
+      { getIntegrationsList: async () => integrations },
+      {},
+      {},
+      {},
+      { executeAiOperation: async (_org, _operation, callback) => callback() }
+    );
+    service.loadXML = async () => ({ success: true, url: sourceUrl });
+    try {
+      await service.startAutopost('feed');
+      expect(invoke).toHaveBeenCalledTimes(expected.length ? 1 : 0);
+      expect(
+        invoke.mock.calls.flatMap(([input]) =>
+          input.integrations.map((i) => i.id)
+        )
+      ).toEqual(expected);
+    } finally {
+      state.mockRestore();
+    }
+  });
+
+  test('saves only eligible channels in a mixed RSS update', async () => {
+    const save = jest.fn().mockResolvedValue({ id: 'feed' });
+    const service = new AutopostService(
+      { createAutopost: save },
+      {},
+      { getIntegrationsList: async () => integrations }
+    );
+    service.processCron = jest.fn();
+    await service.createAutopost(
+      'org',
+      {
+        integrations: [{ id: 'yt' }, { id: 'tg' }],
+        active: true,
+      },
+      'feed'
+    );
+    expect(save).toHaveBeenCalledWith(
+      'org',
+      { integrations: [{ id: 'tg' }], active: true },
+      'feed'
+    );
+  });
+
+  test('excludes YouTube at the RSS draft write boundary', async () => {
+    const createPost = jest.fn();
+    const service = new AutopostService(
+      {},
+      {},
+      {},
+      {
+        findFreeDateTime: async () => '2026-08-13T10:00:00',
+        createPost,
+      }
+    );
+    const state = { description: 'Post', load: { url: sourceUrl } };
+    await service.schedulePost({ ...state, integrations: [youtube] });
+    await service.schedulePost({ ...state, integrations });
+    expect(createPost).toHaveBeenCalledTimes(1);
+    expect(
+      createPost.mock.calls[0][1].posts.map((post) => post.integration.id)
+    ).toEqual(['tg']);
+  });
+
+  test.each([
+    [[], []],
+    [['yt'], []],
+    [['yt', 'tg'], ['tg']],
+  ])('resolves saved V2 targets %j to %j', async (ids, expected) => {
+    const markDraftV2RequiresAttention = jest.fn();
+    const createAutopostV2DraftAtomic = jest.fn();
+    const service = new AutopostService(
+      {
+        getAutopostDraftV2: async () => ({
+          organizationId: 'org',
+          active: true,
+          integrations: JSON.stringify(ids.map((id) => ({ id }))),
+          contentSource: {
+            organizationId: 'org',
+            desiredState: 'ACTIVE',
+            currentSnapshotId: 'snapshot',
+          },
+        }),
+        markDraftV2RequiresAttention,
+      },
+      {},
+      { getIntegrationsList: async () => integrations },
+      { findFreeDateTime: async () => '2026-08-13T10:00:00' },
+      {},
+      {},
+      {},
+      {
+        build: async () => ({
+          facts: [],
+          evidence: [],
+          profile: { mode: 'none' },
+        }),
+      },
+      { resolve: async () => ({}) },
+      {},
+      { createAutopostV2DraftAtomic }
+    );
+    await service.startAutopostDraftV2('org', 'feed');
+    expect(markDraftV2RequiresAttention).toHaveBeenCalledTimes(
+      expected.length ? 0 : 1
+    );
+    expect(
+      createAutopostV2DraftAtomic.mock.calls.flatMap(([input]) =>
+        input.posts.map((post) => post.integration.id)
+      )
+    ).toEqual(expected);
+  });
+});
 
 const generateFor = async (body) => {
   const service = new AutopostService({}, {}, {}, {}, telegramManager);

@@ -180,7 +180,7 @@ async function child(phase, statePath) {
   process.exit(0);
 }
 
-const docker = args => execFileSync('docker', args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
+const { disposableDocker } = require('./disposable-docker.cjs');
 async function runChild(phase, statePath, env) {
   const p = fork(__filename, ['child', phase, statePath], {env, stdio: ['ignore', 'pipe', 'pipe', 'ipc']});
   let logs = ''; p.stdout.on('data', c => {logs += c;}); p.stderr.on('data', c => {logs += c;});
@@ -193,11 +193,22 @@ async function runChild(phase, statePath, env) {
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-honey6013-'));
   const statePath = path.join(directory, 'state.json'); fs.writeFileSync(statePath, JSON.stringify({searches: 0, modelCalls: 0, prompts: [], expired: false}));
-  const base = `cf-honey6013-${process.pid}-${Date.now()}`; const pg = `${base}-pg`, redis = `${base}-redis`; const created = [];
+  const fixture = disposableDocker('agent-research-efficiency', { owner: process.env.CF_PROBE_OWNER });
+  const base = `cf-honey6013-${fixture.owner}`;
+  const docker = args => {
+    const result = fixture.run(...args);
+    if (result.status !== 0) throw new Error(`Fixture ${args[0]} failed`);
+    return result.stdout.trim();
+  };
   try {
-    docker(['run', '-d', '--name', pg, '-e', 'POSTGRES_USER=fixture', '-e', 'POSTGRES_PASSWORD=fixture', '-e', 'POSTGRES_DB=fixture_test', '-p', '127.0.0.1::5432', '--pull=never', 'postgres:16-alpine']); created.push(pg);
-    docker(['run', '-d', '--name', redis, '-p', '127.0.0.1::6379', '--pull=never', 'redis:7-alpine']); created.push(redis);
-    const port = (name, containerPort) => {const address = docker(['port', name, `${containerPort}/tcp`]); return Number(address.split(':').at(-1));};
+    const pg = fixture.start(`${base}-pg`, '-e', 'POSTGRES_USER=fixture', '-e', 'POSTGRES_PASSWORD=fixture', '-e', 'POSTGRES_DB=fixture_test', '-p', '127.0.0.1::5432', '--pull=never', 'postgres:16-alpine');
+    const redis = fixture.start(`${base}-redis`, '-p', '127.0.0.1::6379', '--pull=never', 'redis:7-alpine');
+    const port = (id, containerPort) => {
+      const address = docker(['port', id, `${containerPort}/tcp`]);
+      const mapped = Number(address.match(/^127\.0\.0\.1:(\d+)$/)?.[1]);
+      if (!(mapped > 0 && mapped <= 65535)) throw new Error('Invalid fixture loopback port');
+      return mapped;
+    };
     const pgPort = port(pg, 5432), redisPort = port(redis, 6379);
     for (let i = 0; ; i++) {try {docker(['exec', pg, 'pg_isready', '-U', 'fixture', '-d', 'fixture_test']); break;} catch (e) {if (i >= 100) throw e; await new Promise(resolve => setTimeout(resolve, 100));}}
     const env = {PATH: process.env.PATH, HOME: process.env.HOME, LANG: process.env.LANG || 'C.UTF-8', NODE_ENV: 'test', CF_TEST_PG_URL: `postgresql://fixture:fixture@127.0.0.1:${pgPort}/fixture_test`, CF_TEST_REDIS_URL: `redis://127.0.0.1:${redisPort}`};
@@ -212,8 +223,7 @@ async function main() {
     const finish = await runChild('resume', statePath, env);
     console.log(JSON.stringify({...finish.result, firstWire: start.result.wire, failedPointer: start.result.failedPointer, ownedResources: [pg, redis]}));
   } finally {
-    for (const name of created.reverse()) docker(['rm', '-f', name]);
-    fs.rmSync(directory, {recursive: true, force: true});
+    try { fixture.cleanup(); } finally { fs.rmSync(directory, {recursive: true, force: true}); }
   }
 }
 module.exports = { ORIGINAL, PASSAGE, sources, facts, assessment };

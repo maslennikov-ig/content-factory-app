@@ -1,7 +1,7 @@
 import type { CommentCapabilityMatrixEntry } from '../audience-comments.types';
 import { isYouTubeDataRestricted } from '../../integrations/youtube-data-policy';
 
-export const YOUTUBE_COMMENT_RESTRICTION_REASON = 'Для этой работы с комментариями YouTube требуется действующее согласие владельца канала.';
+export const YOUTUBE_COMMENT_RESTRICTION_REASON = 'Ответы YouTube отправляются вручную в Контент-заводе. Для AI-черновиков нужно согласие владельца канала.';
 export const YOUTUBE_AUTOMATIC_REPLY_DISABLED_REASON = 'Автоматическая отправка ответов YouTube отключена.';
 
 /**

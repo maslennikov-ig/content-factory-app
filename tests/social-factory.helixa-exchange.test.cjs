@@ -127,8 +127,9 @@ test('native finding capability keeps the target ID outside the strict registere
  const {findingProposalSchema}=loadTypeScriptModule(base+'contracts/social-factory.production.schemas.v1.ts');
  expect(findingProposalSchema.omit({findingId:true}).safeParse(httpBody).success).toBe(true);
  expect(findingProposalSchema.omit({findingId:true}).safeParse(input).success).toBe(false);
- const capability=require('./helpers/agent-capabilities.cjs').loadRegistry().CAPABILITY_CATALOGUE.find(row=>row.id==='campaign.propose_finding');
- const result=await capability.run({organizationId:'org',service:token=>{expect(token.name).toBe('SocialFactoryHelixaExchangeService');return service;}},input);
+ const {loadRegistry,servicesFrom}=require('./helpers/agent-capabilities.cjs');
+ const capability=loadRegistry().CAPABILITY_CATALOGUE.find(row=>row.id==='campaign.propose_finding');
+ const result=await capability.run({organizationId:'org',service:servicesFrom({SocialFactoryHelixaExchangeService:service})},input);
  expect(result).toMatchObject({status:'available',response:{data:{id:'new-candidate',reviewState:'candidate'}}});
  expect(network).toHaveBeenCalledTimes(1);
  expect(reads.every(row=>JSON.stringify(row)===JSON.stringify(['org','finding',findingId]))).toBe(true);

@@ -19,10 +19,10 @@ function acceptsComments(source: { paused: boolean } | null | undefined, platfor
   return source ? !source.paused : platform !== 'telegram';
 }
 
-function restrictRules(rules: CommentPolicyRules, telegramAllowed: boolean): CommentPolicyRules {
+function restrictRules(rules: CommentPolicyRules): CommentPolicyRules {
   return {
     ...rules,
-    telegramNotifications: telegramAllowed ? rules.telegramNotifications : { ...rules.telegramNotifications, mode: 'OFF' },
+    telegramNotifications: { ...rules.telegramNotifications, mode: 'OFF' },
     learning: { captureOwnerEdits: false, enabledRuleIds: [], stylePreferences: [], confirmedFactCorrections: [] },
   };
 }
@@ -186,7 +186,7 @@ export class AudienceCommentsPolicyService {
       ? await this.repo.getYouTubeConsent(organizationId, params.integrationId)
       : null;
     const aiAllowed = !dataRestricted || !!consent?.ai;
-    const telegramAllowed = !dataRestricted || !!consent?.telegram;
+    const telegramAllowed = !dataRestricted;
 
     const rules = mergePolicyRules(
       (workspaceRow?.rulesJson as Partial<CommentPolicyRules>) ?? null,
@@ -222,7 +222,7 @@ export class AudienceCommentsPolicyService {
       dataRestricted,
       aiAllowed,
       telegramAllowed,
-      agentsAllowed: !dataRestricted || !!consent?.agents,
+      agentsAllowed: !dataRestricted,
       aiGrantedAt: consent?.aiGrantedAt ?? null,
       policyRevision: activeRow?.policyRevision ?? 0,
       paused,
@@ -248,7 +248,7 @@ export class AudienceCommentsPolicyService {
         : workspaceRow
         ? 'WORKSPACE_DEFAULT'
         : 'DEFAULT',
-      rules: dataRestricted ? restrictRules(rules, telegramAllowed) : rules,
+      rules: dataRestricted ? restrictRules(rules) : rules,
     };
   }
 
@@ -585,7 +585,7 @@ export class AudienceCommentsPolicyService {
       const dataRestricted = isYouTubeDataRestricted(integration.providerIdentifier);
       const consent = dataRestricted ? await this.repo.getYouTubeConsent(organizationId, integration.id) : null;
       const aiAllowed = !dataRestricted || !!consent?.ai;
-      const telegramAllowed = !dataRestricted || !!consent?.telegram;
+      const telegramAllowed = !dataRestricted;
       const channelPolicy = policyByChannel.get(integration.id);
       const syncState = syncByChannel.get(integration.id);
       const capabilities =
@@ -609,7 +609,7 @@ export class AudienceCommentsPolicyService {
         dataRestricted,
         aiAllowed,
         telegramAllowed,
-        agentsAllowed: !dataRestricted || !!consent?.agents,
+        agentsAllowed: !dataRestricted,
         aiGrantedAt: consent?.aiGrantedAt ?? null,
         picture: integration.picture,
         mode: dataRestricted && (!aiAllowed || configuredMode !== 'SEMI_AUTOMATIC') ? 'MANUAL' as const : configuredMode,
@@ -618,7 +618,7 @@ export class AudienceCommentsPolicyService {
         pauseReason:
           channelPolicy?.pauseReason ?? workspaceDefaults.pauseReason,
         policyRevision: channelPolicy?.policyRevision ?? 0,
-        rules: dataRestricted ? restrictRules(rules, telegramAllowed) : rules,
+        rules: dataRestricted ? restrictRules(rules) : rules,
         capabilities,
         syncHealth: {
           ...syncDetails(current?.syncCursorJson),

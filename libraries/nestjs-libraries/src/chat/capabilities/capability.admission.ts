@@ -174,7 +174,7 @@ export const admitCapabilityCall = async (
 
   if (restrictedYoutubeEgress() && options.services) {
     try {
-      await assertYoutubeToolInput({ ...identity, service: options.services }, capability.id, validation.data, options.webChat ? 'chat' : 'mcp');
+      await assertYoutubeToolInput({ ...identity, service: options.services }, capability.id, validation.data);
     } catch (error) {
       if ((error as {code?: unknown})?.code === 'YOUTUBE_DATA_RESTRICTED') {
         return refusal('YOUTUBE_DATA_RESTRICTED', (error as Error).message);

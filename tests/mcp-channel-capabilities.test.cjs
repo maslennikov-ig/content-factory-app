@@ -144,7 +144,8 @@ describe('channels_list and channel_open capabilities + safe tokenStatus', () =>
       [serviceTokens['@contentfactory/nestjs-libraries/database/prisma/integrations/integration.service'].IntegrationService, integrationServiceMock],
       [serviceTokens['@contentfactory/nestjs-libraries/database/prisma/posts/posts.service'].PostsService, postsServiceMock],
     ]);
-    const services = (t) => tokens.get(t);
+    const prisma = {integration: {findFirst: async ({where}) => rows.find(row => row.id === where.id)}};
+    const services = (t) => t.name === 'PrismaService' ? prisma : tokens.get(t);
     const gate = new registry.DoorPolicyGate(permissionsService());
     const tools = registry.buildMcpCapabilityTools([channelsListCap, channelOpenCap], {
       services,
@@ -161,7 +162,9 @@ describe('channels_list and channel_open capabilities + safe tokenStatus', () =>
       supportedFormats: ['reel', 'story', 'post', 'carousel'],
       tokenStatus: 'expiring_soon',
     });
-    expect(listed.find((c) => c.id === 'c-yt').capabilities.tokenStatus).toBe('valid');
+    expect(listed.find((c) => c.id === 'c-yt')).toBeUndefined();
+    expect(await tools.channel_open.execute({ channelId: 'c-yt' }, { requestContext }))
+      .toMatchObject({ok: false, code: 'YOUTUBE_DATA_RESTRICTED'});
     expect(listed.find((c) => c.id === 'c-tt').capabilities.tokenStatus).toBe('needs_reconnect');
     expect(JSON.stringify(listResult)).not.toContain(soonIso);
     expect(JSON.stringify(listResult)).not.toContain('tokenExpiration');

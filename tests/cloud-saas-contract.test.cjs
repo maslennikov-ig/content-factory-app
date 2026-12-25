@@ -1465,6 +1465,26 @@ describe('Cloud-first SaaS public contract', () => {
     }
   });
 
+  test('states the same YouTube access and reply rules in all three documents', () => {
+    for (const language of shippedLanguages()) {
+      const paragraphs = (document) =>
+        read(`${LEGAL_CONTENT_ROOT}/${document}.${language}.md`).split(/\r?\n\r?\n/);
+      const privacy = paragraphs('privacy');
+      const access = privacy.find((paragraph) => paragraph.includes('MCP'));
+      expect(access).toContain('YouTube');
+      expect(access).toMatch(/API.*MCP.*Telegram/);
+      const replies = privacy[privacy.indexOf(access) + 1];
+      expect(replies).toContain('YouTube');
+      for (const document of ['terms', 'subprocessors']) {
+        expect(paragraphs(document)).toContain(access);
+        expect(paragraphs(document)).toContain(replies);
+      }
+      const drafting = privacy[privacy.indexOf(access) + 2];
+      expect(drafting).toMatch(/OpenAI.*OpenRouter/);
+      expect(paragraphs('subprocessors')).toContain(drafting);
+    }
+  });
+
   test('holds every shipped legal translation to its Russian and English sources', () => {
     const languages = shippedLanguages();
     expect(languages).toHaveLength(16);

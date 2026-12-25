@@ -66,7 +66,7 @@ function localFixtures(docker, signal) {
 
   async function startService(index, name, service) {
     signal.throwIfAborted();
-    const id = await docker(['run', '--detach', '--pull=never', '--name', `cf-release-jest-${owner}-${index}-${name}`,
+    const id = await docker(['run', '--detach', '--rm', '--pull=never', '--name', `cf-release-jest-${owner}-${index}-${name}`,
       '--label', `${label}=${owner}`, '--publish', `${host}::${service.port}`, ...service.options, service.image]);
     assert.match(id, /^[0-9a-f]{64}$/, `Invalid ${name} container ID for shard ${index}`);
     signal.throwIfAborted();

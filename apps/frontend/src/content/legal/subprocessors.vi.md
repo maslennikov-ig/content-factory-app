@@ -1,6 +1,6 @@
 ---
 title: Bên nhận dữ liệu
-updated: 2026-12-21
+updated: 2026-12-25
 language: vi
 ---
 
@@ -130,13 +130,13 @@ chủ sẽ tự nó đi lấy.
 
 Google cung cấp dịch vụ đăng nhập bên ngoài và các dịch vụ API của YouTube. Google xử lý dữ liệu theo chính sách của mình. Đăng nhập bằng Google bao gồm trao đổi yêu cầu xác thực với Google. Khi kết nối YouTube, Google nhận yêu cầu truy cập và làm mới token, yêu cầu thông tin kênh và video, truy vấn thống kê và bình luận, cũng như video, thiết lập đăng và dữ liệu bình luận hoặc phản hồi được mô tả trong mục 2.7 của [Thông báo quyền riêng tư](/privacy). Bạn có thể thu hồi quyền tại [cài đặt các ứng dụng đã kết nối của Google](https://security.google.com/settings/security/permissions).
 
-Theo mặc định, các tính năng tùy chọn không gửi bình luận YouTube đến nhà cung cấp AI, Telegram hay tác nhân bên ngoài. Bạn vẫn có thể nhận bình luận và trả lời thủ công. Người đã kết nối kênh phải cấp rõ ràng từng quyền dưới đây một cách riêng biệt trong phần cài đặt bình luận của kênh đó.
+Bạn quản lý các kênh YouTube trong ứng dụng web Content Factory. Tại đây, bạn có thể lên lịch đăng video, xem số liệu phân tích và quản lý bình luận. Content Factory chạy trong nền để đồng bộ dữ liệu kênh và đăng video theo lịch bạn đặt. Không thể truy cập dữ liệu kênh YouTube hoặc thực hiện thao tác trên kênh qua bất kỳ API bên ngoài nào của Content Factory, ứng dụng khách MCP, tác nhân, quy trình phê duyệt trên Telegram hay công cụ tự động hóa của bên thứ ba, kể cả khi đã được cấp quyền trước đó.
 
-- Soạn câu trả lời bằng AI. Nội dung bình luận, thông tin tác giả, lịch sử cuộc thảo luận, các bài đăng liên quan và hướng dẫn của không gian làm việc có thể được gửi tới bên nhận hiển thị trong cài đặt, trực tiếp đến OpenAI hoặc đến OpenAI qua OpenRouter, để chuẩn bị bản nháp cho con người xét duyệt.
-- Phê duyệt trong Telegram. Nội dung bình luận, thông tin tác giả, kênh và bài đăng, cùng bản nháp trả lời chỉ có thể được gửi để xét duyệt tới cuộc trò chuyện Telegram cá nhân liên kết với tài khoản đã kết nối kênh.
-- Tác nhân bên ngoài. Máy khách MCP đã xác thực và được không gian làm việc cấp quyền có thể đọc bình luận, tác giả, cuộc trò chuyện và ngữ cảnh bài đăng của kênh YouTube hoặc cuộc trò chuyện được chọn rõ ràng và được cấp quyền thông qua công cụ được phép dùng.
+Bạn có thể trả lời bình luận trên YouTube theo cách thủ công. Tính năng dùng AI để soạn bản nháp mặc định bị tắt. Để bật tính năng này, người đã kết nối kênh phải đồng ý rõ ràng và riêng biệt trong phần cài đặt bình luận của kênh đó. Ngay cả ở chế độ bán tự động, AI chỉ soạn bản nháp. Mỗi câu trả lời phải được một người phê duyệt và gửi trong ứng dụng web.
 
-Người đã kết nối kênh hoặc quản trị viên không gian làm việc có thể thu hồi riêng từng quyền trong phần cài đặt của cùng kênh. Việc thu hồi sẽ dừng quyền truy cập và truyền dữ liệu trong tương lai qua tính năng đó. Không thể thu hồi lại các bản sao mà nhà cung cấp hoặc máy khách bên ngoài đã nhận. Việc thay đổi bên nhận hoặc thông tin ủy quyền cũng có thể khiến quyền mất hiệu lực.
+Soạn câu trả lời bằng AI. Nội dung bình luận, thông tin tác giả, lịch sử cuộc thảo luận, các bài đăng liên quan và hướng dẫn của không gian làm việc có thể được gửi tới bên nhận hiển thị trong cài đặt, trực tiếp đến OpenAI hoặc đến OpenAI qua OpenRouter, để chuẩn bị bản nháp cho con người xét duyệt.
+
+Người đã kết nối kênh hoặc quản trị viên không gian làm việc có thể rút lại sự đồng ý trong phần cài đặt kênh. Khi đó, việc truyền dữ liệu để soạn bản nháp sẽ dừng lại. Không thể thu hồi các bản sao mà nhà cung cấp đã nhận. Việc thay đổi bên nhận hoặc thông tin ủy quyền cũng có thể khiến sự đồng ý mất hiệu lực.
 
 Bình luận YouTube không được dùng để xác định hay đánh giá khách hàng tiềm năng, trích xuất ý tưởng nội dung hoặc học từ các chỉnh sửa. Chúng tôi lưu bản nháp trả lời và bản ghi gửi để quản lý bình luận. Xem [Chính sách quyền riêng tư của Google](https://policies.google.com/privacy) để biết cách Google xử lý dữ liệu.
 

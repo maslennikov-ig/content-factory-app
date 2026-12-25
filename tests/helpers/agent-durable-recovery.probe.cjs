@@ -4,8 +4,8 @@ require('reflect-metadata');
 require('@nestjs/common').Logger.overrideLogger(false);
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const net = require('node:net');
-const { spawn, spawnSync } = require('node:child_process');
+const { acquireTestPostgres } = require('./agent-test-postgres.cjs');
+const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { z } = require('zod');
 const { Mastra } = require('@mastra/core/mastra');
@@ -17,119 +17,11 @@ const { handleChatStream, toAISdkStream } = require('@mastra/ai-sdk');
 const { MockLanguageModelV3 } = require('ai/test');
 const { convertArrayToReadableStream } = require('@ai-sdk/provider-utils/test');
 const { loadTypeScriptModule } = require('./load-ts-module.cjs');
-const { loadCapabilityModule } = require('./agent-capabilities.cjs');
+const { loadCapabilityModule, ordinaryWorkspace } = require('./agent-capabilities.cjs');
+const resolveService = token => token.name === 'PrismaService' ? ordinaryWorkspace : {};
 
 const CONDUCTOR = 'libraries/nestjs-libraries/src/chat/conductor';
-let connectionString =
-  process.env.CF_TEST_PG_URL ||
-  'postgresql://cf-dev:cf-dev-pwd@127.0.0.1:5433/cf-dev-db';
-
-function isTcpPortReachable(host, port) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port }, () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.setTimeout(500);
-    socket.on('timeout', () => {
-      socket.destroy();
-      resolve(false);
-    });
-    socket.on('error', () => {
-      socket.destroy();
-      resolve(false);
-    });
-  });
-}
-
-async function acquireTestPostgres() {
-  const parsed = new URL(connectionString);
-  const host = parsed.hostname || '127.0.0.1';
-  const port = Number(parsed.port || 5432);
-  if (await isTcpPortReachable(host, port)) {
-    return { url: connectionString, cleanup: async () => undefined };
-  }
-  const containerName = `cf-on0i-durable-pg-${process.pid}-${Date.now()}`;
-  const run = spawnSync(
-    'docker',
-    [
-      'run',
-      '--detach',
-      '--rm',
-      '--name',
-      containerName,
-      '--publish',
-      '127.0.0.1::5432',
-      '--env',
-      'POSTGRES_USER=postgres',
-      '--env',
-      'POSTGRES_PASSWORD=postgres',
-      '--env',
-      'POSTGRES_DB=postgres',
-      'postgres:17-alpine',
-    ],
-    { encoding: 'utf8', timeout: 60_000 }
-  );
-  if (run.status !== 0) {
-    throw new Error(`Failed to start disposable PostgreSQL: ${run.stderr || run.stdout}`);
-  }
-  const containerId = (run.stdout || '').trim();
-  assert.match(containerId, /^[a-f0-9]{64}$/, 'owned PostgreSQL container identity');
-  const portRes = spawnSync('docker', ['port', containerId, '5432/tcp'], {
-    encoding: 'utf8',
-  });
-  const mappedPort = Number(
-    (portRes.stdout || '').trim().split('\n')[0].split(':').pop()
-  );
-  let ready = false;
-  for (let i = 0; i < 60; i += 1) {
-    const logs = spawnSync('docker', ['logs', containerId], { encoding: 'utf8' });
-    const initialized = `${logs.stdout || ''}${logs.stderr || ''}`.includes(
-      'PostgreSQL init process complete; ready for start up.'
-    );
-    const check =
-      initialized &&
-      (await isTcpPortReachable('127.0.0.1', mappedPort)) &&
-      spawnSync(
-        'docker',
-        [
-          'exec',
-          containerId,
-          'psql',
-          '-h',
-          '127.0.0.1',
-          '-U',
-          'postgres',
-          '-d',
-          'postgres',
-          '-c',
-          'SELECT 1',
-        ],
-        { encoding: 'utf8' }
-      ).status === 0;
-    if (check) {
-      ready = true;
-      break;
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  if (!ready) {
-    spawnSync('docker', ['rm', '-f', containerId], { encoding: 'utf8' });
-    throw new Error('Disposable PostgreSQL did not become ready');
-  }
-  process.stderr.write(JSON.stringify({fixture:'agent-durable-recovery',event:'postgres-created',containerId,containerName,port:mappedPort})+'\n');
-  const url = `postgresql://postgres:postgres@127.0.0.1:${mappedPort}/postgres`;
-  return {
-    url,
-    containerId,
-    cleanup: async () => {
-      spawnSync('docker', ['rm', '-f', containerId], { encoding: 'utf8' });
-      const absent = spawnSync('docker', ['inspect', containerId], {encoding:'utf8'});
-      assert.ok(absent.status !== 0 && /No such (object|container)/i.test(absent.stderr || ''), 'only the owned PostgreSQL container is gone');
-      process.stderr.write(JSON.stringify({fixture:'agent-durable-recovery',event:'postgres-removed',containerId,verifiedAbsent:true})+'\n');
-    },
-  };
-}
+let connectionString = process.env.CF_TEST_PG_URL;
 
 const noOp = () => () => undefined;
 const ORG = { id: 'org-1', createdAt: '2026-01-01T00:00:00Z', users: [{ role: 'EDITOR' }] };
@@ -311,7 +203,7 @@ async function verifyObserverDisconnectAndReconnect() {
   });
 
   const agent = stack.conductorAgent.buildConductorAgent({
-    services: () => ({}),
+    services: resolveService,
     gate: { check: async () => ({ allowed: true, policies: [] }) },
     model: async () => model,
     memory,
@@ -464,7 +356,7 @@ async function verifyExplicitStopAndLateRejection() {
   });
 
   const agent = stack.conductorAgent.buildConductorAgent({
-    services: () => ({}),
+    services: resolveService,
     gate: { check: async () => ({ allowed: true, policies: [] }) },
     model: async () => model,
     memory,
@@ -711,7 +603,7 @@ async function runCrashWorker(schemaName, threadId) {
   });
 
   const agent = stack.conductorAgent.buildConductorAgent({
-    services: () => ({}),
+    services: resolveService,
     gate: { check: async () => ({ allowed: true, policies: [] }) },
     model: async () => model,
     memory,
@@ -748,7 +640,9 @@ async function runCrashWorker(schemaName, threadId) {
  * duplicate writes, plus two-driver ExecutionFence / run-fencing contention.
  */
 async function verifyPostgresCrashRecoveryAndFencing() {
-  const pgHandle = await acquireTestPostgres();
+  const pgHandle = await acquireTestPostgres(connectionString, 'agent-durable-recovery', event => {
+    process.stderr.write(JSON.stringify({ fixture: 'agent-durable-recovery', ...event }) + '\n');
+  });
   connectionString = pgHandle.url;
   const stack = loadConductorStack();
   const schemaName = `cf_on0i_durable_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
@@ -883,7 +777,7 @@ async function verifyPostgresCrashRecoveryAndFencing() {
     });
 
     const agent2 = stack.conductorAgent.buildConductorAgent({
-      services: () => ({}),
+      services: resolveService,
       gate: { check: async () => ({ allowed: true, policies: [] }) },
       model: async () => model2,
       memory: memory2,
@@ -909,7 +803,7 @@ async function verifyPostgresCrashRecoveryAndFencing() {
     replayCtx.set('mastra__durableExecutions', { 'run-crash-1': {} });
     const tools2 = stack.adapter.buildMastraCapabilityTools([capability1, capability2], {
       language: 'ru',
-      services: () => ({}),
+      services: resolveService,
       gate: { check: async () => ({ allowed: true, policies: [] }) },
     });
     const replayedStep1 = await tools2.piece_create.execute(

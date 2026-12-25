@@ -181,6 +181,8 @@ export function McpConsent({ searchParams }: { searchParams: URLSearchParams }) 
             'mcp_consent_stays_here',
             'Deleting, connecting channels, publishing right away and AI keys stay in Content Factory.'
           )}
+          {' '}
+          {t('youtube_web_only')}
         </li>
       </ul>
       <div className="flex gap-[12px]">

@@ -1,22 +1,15 @@
 'use strict';
 
-const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { runProbeProcess } = require('./helpers/native-probe-process.cjs');
 
 describe('native Mastra 1.78 DurableAgent execution, signals, reconnect, and crash recovery (on0i.3, A11-A14, A30)', () => {
   jest.setTimeout(90_000);
   let report;
 
   beforeAll(() => {
-    const raw = execFileSync(
-      process.execPath,
-      [path.join(__dirname, 'helpers', 'agent-durable-recovery.probe.cjs')],
-      {
-        cwd: path.join(__dirname, '..'),
-        encoding: 'utf8',
-        timeout: 90_000,
-      }
-    );
+    const raw = runProbeProcess(path.join(__dirname, 'helpers', 'agent-durable-recovery.probe.cjs'),
+      [], { timeout: 90_000 });
     const lines = raw.trim().split('\n');
     report = JSON.parse(lines[lines.length - 1]);
   });

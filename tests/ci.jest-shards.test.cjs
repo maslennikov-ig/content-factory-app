@@ -130,7 +130,7 @@ function dockerStub() {
     const [index, type] = name.split('-').slice(-2);
     const postgres = type === 'postgres';
     const expected = postgres ? '127.0.0.1::5432' : '127.0.0.1::6379';
-    if (args[args.indexOf('--publish') + 1] !== expected || !args.includes('--pull=never') ||
+    if (args[args.indexOf('--publish') + 1] !== expected || !args.includes('--rm') || !args.includes('--pull=never') ||
         (postgres && !args.includes('POSTGRES_DB=cf-dev-db'))) process.exit(2);
     const id = String(Number(index) + (postgres ? 0 : 4)).repeat(64);
     const port = process.env.DOCKER_STUB_FAILURE === 'shared-port' ? 20000 : 20000 + Number(id[0]);

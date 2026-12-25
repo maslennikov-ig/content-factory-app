@@ -2,7 +2,6 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { PrismaService } from '@contentfactory/nestjs-libraries/database/prisma/prisma.service';
 import { isYouTubeDataRestricted } from '../integrations/youtube-data-policy';
 import { AudienceCommentsRepository } from './audience-comments.repository';
-import { YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
 import {
   computeWordEditShare,
   sha256Hex,
@@ -134,7 +133,7 @@ export class AudienceCommentsLearningService {
         select: { id: true },
       })) throw new NotFoundException('Правило не найдено в канале.');
       if (!(params.revert && params.eventId) && isYouTubeDataRestricted(channel.providerIdentifier)) {
-        throw new ConflictException(YOUTUBE_COMMENT_RESTRICTION_REASON);
+        throw new ConflictException('Комментарии YouTube нельзя использовать для обучения.');
       }
     }
     if (params.revert && params.eventId) {

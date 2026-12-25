@@ -1,6 +1,6 @@
 ---
 title: Kullanım Koşulları
-updated: 2026-12-21
+updated: 2026-12-25
 language: tr
 ---
 
@@ -70,6 +70,10 @@ Bir sosyal ağ kanalı bağladığınızda, gönderiniz ve dosyaları o ağın A
 gider. Orada ne olacağını bizim değil, onun kuralları belirler.
 
 Content Factory, YouTube API Hizmetlerini kullanır. Content Factory'yi kullanarak [YouTube Hizmet Şartları](https://www.youtube.com/t/terms) belgesini de kabul edersiniz. Yönetme yetkiniz olan kanalları bağlayın ve yayımlamadan önce seçilen kanalı, video içeriğini, hedef kitle ve görünürlük ayarlarını kontrol edin.
+
+YouTube kanallarınızı Content Factory web uygulamasında yönetirsiniz. Burada videoların yayınlanmasını planlayabilir, istatistikleri inceleyebilir ve yorumları yönetebilirsiniz. Content Factory, kanal verilerini arka planda eşitler ve videoları belirlediğiniz zamanlarda yayınlar. Daha önce izin verilmiş olsa bile Content Factory'nin hiçbir harici API'si, MCP istemcisi, ajan, Telegram onay süreci veya üçüncü taraf otomasyonu YouTube kanal verilerine erişemez ya da kanalda işlem yapamaz.
+
+YouTube yorumlarını elle yanıtlayabilirsiniz. Yapay zekâ ile taslak hazırlama varsayılan olarak kapalıdır. Bu özelliği açmak için kanalı bağlayan kişinin o kanalın yorum ayarlarında ayrıca açıkça onay vermesi gerekir. Yapay zekâ yarı otomatik modda bile yalnızca taslak hazırlar. Her yanıtı web uygulamasında bir kişi onaylayıp göndermelidir.
 
 Bir çalışma alanı yapay zekâyı yapılandırdığında, istemler, gönderi metinleri ve
 arama sorguları seçtiği sağlayıcıya gider: OpenAI, OpenRouter ya da Tavily. Bu

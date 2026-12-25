@@ -1,6 +1,6 @@
 ---
 title: Terms of Use
-updated: 2026-12-21
+updated: 2026-12-25
 language: en
 ---
 
@@ -69,6 +69,10 @@ When you connect a social network channel, your post and its files go to that
 network's API. What happens there is governed by its rules, not ours.
 
 Content Factory uses YouTube API Services. By using Content Factory, you also agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms). Connect channels you are entitled to manage, and check the chosen channel, video content, audience and visibility settings before publishing.
+
+You manage YouTube channels in the Content Factory web app. You can schedule videos, view analytics and handle comments there. Content Factory syncs channel data and publishes videos on your schedule in the background. YouTube channel data and actions are unavailable through any external Content Factory API, MCP client, agent, Telegram approval flow or third-party automation. This applies even if you previously granted access.
+
+You can reply to YouTube comments manually. AI drafting is off by default. To enable it, the person who connected the channel must give separate, explicit consent in that channel’s comment settings. Even in semi-automatic mode, AI only prepares drafts. A person must approve and send each reply in the web app.
 
 When a workspace configures AI, prompts, post text and search queries go to the
 provider it chose: OpenAI, OpenRouter or Tavily. Without that configuration

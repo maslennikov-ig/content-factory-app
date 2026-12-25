@@ -1,6 +1,6 @@
 ---
 title: Conditions d'utilisation
-updated: 2026-12-21
+updated: 2026-12-25
 language: fr
 ---
 
@@ -76,6 +76,10 @@ fichiers vont à l'API de ce réseau. Ce qui s'y passe est régi par ses règles
 pas par les nôtres.
 
 Content Factory utilise les services de l'API YouTube. En utilisant Content Factory, vous acceptez également les [Conditions d'utilisation de YouTube](https://www.youtube.com/t/terms). Connectez des chaînes que vous êtes autorisé à gérer et vérifiez la chaîne choisie, le contenu de la vidéo et ses paramètres d'audience et de visibilité avant publication.
+
+Vous gérez vos chaînes YouTube dans l’application web de Content Factory. Vous pouvez y programmer la publication de vidéos, consulter les statistiques et gérer les commentaires. En arrière-plan, Content Factory synchronise les données de la chaîne et publie les vidéos selon votre calendrier. Aucune API externe de Content Factory, aucun client MCP, agent, système de validation dans Telegram ou outil d’automatisation tiers ne peut accéder aux données d’une chaîne YouTube ni agir sur celle-ci, même avec une autorisation antérieure.
+
+Vous pouvez répondre manuellement aux commentaires YouTube. La rédaction de brouillons par IA est désactivée par défaut. Pour l’activer, la personne qui a connecté la chaîne doit donner son consentement explicite et distinct dans les paramètres des commentaires de cette chaîne. Même en mode semi-automatique, l’IA se limite à préparer des brouillons. Une personne doit approuver et envoyer chaque réponse dans l’application web.
 
 Quand un espace de travail configure l'IA, les prompts, le texte des
 publications et les requêtes de recherche vont au fournisseur qu'il a choisi :

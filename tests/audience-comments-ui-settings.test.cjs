@@ -236,18 +236,16 @@ test('workspace automation stays available for other channels without a restrict
   expect(screen.getByText(words.audience_comments_settings_workspace)).toBeTruthy();
 });
 
-test('consent is separate for each purpose and grants only on deliberate action with the current revision', async () => {
+test('only AI consent is shown even with legacy grants and grants only on deliberate action with the current revision', async () => {
   channel = {
     ...channel, mode: 'MANUAL', dataRestricted: true, intakeEnabled: true,
     syncHealth: { status: 'OK' },
   };
+  consent = { ...consent, telegram: true, agents: true };
   draw(true, channel.integrationId);
   const ai = () => screen.getByRole('checkbox', { name: words.audience_comments_consent_ai });
-  const telegram = () => screen.getByRole('checkbox', { name: words.audience_comments_consent_telegram });
-  const agents = () => screen.getByRole('checkbox', { name: words.audience_comments_consent_agents });
   await waitFor(() => expect(ai().checked).toBe(false));
-  expect(telegram().checked).toBe(false);
-  expect(agents().checked).toBe(false);
+  expect(screen.queryByRole('checkbox', { name: /Telegram|агент/i })).toBeNull();
   expect(mutations).not.toHaveBeenCalled();
   expect(screen.getByText(/OpenRouter → OpenAI/)).toBeTruthy();
   expect(screen.getByRole('link', { name: words.privacy_policy }).getAttribute('href')).toBe('/privacy');
@@ -256,8 +254,7 @@ test('consent is separate for each purpose and grants only on deliberate action 
   expect(mutations).toHaveBeenLastCalledWith('/audience-comments/channels/owned-channel/data-consent', 'PUT', {
     purpose: 'ai', granted: true, revision: 'initial-revision',
   });
-  expect(telegram().checked).toBe(false);
-  expect(agents().checked).toBe(false);
+  expect(screen.queryByRole('checkbox', { name: /Telegram|агент/i })).toBeNull();
   expect(screen.getByRole('option', { name: words.audience_comments_settings_semi })).toBeTruthy();
   expect(screen.queryByRole('option', { name: words.audience_comments_settings_auto })).toBeNull();
   fireEvent.click(ai());
@@ -271,16 +268,16 @@ test('a stale consent revision refreshes the form and does not enable the reques
   channel = { ...channel, dataRestricted: true };
   consentConflict = true;
   draw(true, channel.integrationId);
-  const agents = () => screen.getByRole('checkbox', { name: words.audience_comments_consent_agents });
-  await waitFor(() => expect(agents().checked).toBe(false));
-  fireEvent.click(agents());
+  const ai = () => screen.getByRole('checkbox', { name: words.audience_comments_consent_ai });
+  await waitFor(() => expect(ai().checked).toBe(false));
+  fireEvent.click(ai());
   await waitFor(() => expect(screen.getByText(words.audience_comments_consent_changed)).toBeTruthy());
-  await waitFor(() => expect(agents().disabled).toBe(false));
-  expect(agents().checked).toBe(false);
-  fireEvent.click(agents());
-  await waitFor(() => expect(agents().checked).toBe(true));
+  await waitFor(() => expect(ai().disabled).toBe(false));
+  expect(ai().checked).toBe(false);
+  fireEvent.click(ai());
+  await waitFor(() => expect(ai().checked).toBe(true));
   expect(mutations).toHaveBeenLastCalledWith('/audience-comments/channels/owned-channel/data-consent', 'PUT', {
-    purpose: 'agents', granted: true, revision: 'new-revision',
+    purpose: 'ai', granted: true, revision: 'new-revision',
   });
 });
 

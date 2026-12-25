@@ -1,6 +1,6 @@
 ---
 title: Nutzungsbedingungen
-updated: 2026-12-21
+updated: 2026-12-25
 language: de
 ---
 
@@ -76,6 +76,10 @@ seine Dateien an die API dieses Netzwerks. Was dort geschieht, richtet sich nach
 dessen Regeln, nicht nach unseren.
 
 Content Factory nutzt YouTube-API-Dienste. Indem Sie Content Factory nutzen, stimmen Sie auch den [Nutzungsbedingungen von YouTube](https://www.youtube.com/t/terms) zu. Verbinden Sie nur Kanäle, zu deren Verwaltung Sie berechtigt sind, und prüfen Sie vor dem Veröffentlichen den ausgewählten Kanal, Videoinhalt sowie Zielgruppen- und Sichtbarkeitseinstellungen.
+
+Sie verwalten YouTube-Kanäle in der Webanwendung von Content Factory. Dort können Sie Videoveröffentlichungen planen, Statistiken einsehen und Kommentare bearbeiten. Content Factory synchronisiert die Kanaldaten im Hintergrund und veröffentlicht Videos nach Ihrem Zeitplan. Über externe APIs von Content Factory, MCP, Agenten, Freigaben in Telegram oder Automatisierungen von Drittanbietern sind weder der Zugriff auf YouTube-Kanaldaten noch Aktionen auf dem Kanal möglich. Das gilt auch bei früher erteilten Berechtigungen.
+
+Sie können YouTube-Kommentare manuell beantworten. KI-Entwürfe sind standardmäßig deaktiviert. Um sie zu aktivieren, muss die Person, die den Kanal verbunden hat, in dessen Kommentareinstellungen separat und ausdrücklich zustimmen. Auch im halbautomatischen Modus erstellt die KI nur Entwürfe. Jede Antwort muss von einem Menschen in der Webanwendung freigegeben und gesendet werden.
 
 Wenn ein Arbeitsbereich KI einrichtet, gehen Prompts, Beitragstexte und
 Suchanfragen an den Anbieter, den er gewählt hat: OpenAI, OpenRouter oder

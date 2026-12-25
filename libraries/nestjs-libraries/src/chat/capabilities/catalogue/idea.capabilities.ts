@@ -10,7 +10,7 @@ import {
 } from '../capability.types';
 import { localTime } from '../person-time';
 import { codedFailure, markUnspent } from './selection';
-import { containsRestrictedYoutubeData, isRestrictedAgentLead, restrictedYoutubeEgress } from '../youtube-tool-egress';
+import { containsRestrictedYoutubeData, hasRestrictedWorkspaceData, isRestrictedAgentLead, restrictedYoutubeEgress, youtubeEgressFailure } from '../youtube-tool-egress';
 
 /**
  * Ideas from the chat (spec §5.2 «Идеи», §5.7, `content-factory-next-kcxz.23`).
@@ -104,6 +104,7 @@ const subscriptionRow = async (ctx: ServiceContext, id: string) => {
   const list = await readSubscriptions(ctx);
   const row = list.subscriptions.find((one) => one.id === id);
   if (!row) throw codedFailure('SUBSCRIPTION_NOT_FOUND', SUBSCRIPTION_MISSING);
+  if (containsRestrictedYoutubeData(row)) throw youtubeEgressFailure();
   return { row, capabilities: list.capabilities };
 };
 
@@ -116,7 +117,8 @@ const checkingOn = (kind: string, capabilities: Subscriptions['capabilities']) =
 const subscriptionOf = (
   row: SubscriptionRow,
   capabilities: Subscriptions['capabilities'],
-  ctx: Pick<CapabilityRunContext, 'timeZone' | 'language'>
+  ctx: Pick<CapabilityRunContext, 'timeZone' | 'language'>,
+  hideTotals: boolean
 ) => ({
   id: row.id,
   kind: isTopic(row.kind) ? ('topic' as const) : ('feed' as const),
@@ -127,7 +129,7 @@ const subscriptionOf = (
   state: String(row.state || '').toLowerCase(),
   lastChecked: row.lastCheckedAt ? localTime(row.lastCheckedAt, ctx.timeZone, ctx.language) : null,
   lastProblem: row.lastErrorCode ?? null,
-  ...(restrictedYoutubeEgress() ? {} : {leadsThisMonth: row.leadsThisMonth ?? 0, takenThisMonth: row.acceptedThisMonth ?? 0}),
+  ...(hideTotals ? {} : {leadsThisMonth: row.leadsThisMonth ?? 0, takenThisMonth: row.acceptedThisMonth ?? 0}),
   checking: checkingOn(row.kind, capabilities),
 });
 
@@ -147,8 +149,10 @@ export const ideasList = defineCapability({
   untrusted: ['workspace-text'],
   run: async (ctx) => {
     const list = await readSubscriptions(ctx);
+    const visible = list.subscriptions.filter(row => !containsRestrictedYoutubeData(row));
+    const hideTotals = visible.length !== list.subscriptions.length || await hasRestrictedWorkspaceData(ctx);
     return {
-      subscriptions: list.subscriptions.filter(row => !containsRestrictedYoutubeData(row)).map((row) => subscriptionOf(row, list.capabilities, ctx)),
+      subscriptions: visible.map((row) => subscriptionOf(row, list.capabilities, ctx, hideTotals)),
       feedCheck: list.capabilities.feedCheck,
       topicCheck: list.capabilities.topicCheck,
     };
@@ -298,12 +302,14 @@ export const ideasFeedAdd = defineCapability({
   card: 'ideas',
   door: door(ContentLeadController, 'createSubscription'),
   untrusted: [],
-  run: (ctx, input) =>
-    created(ctx, {
+  run: async (ctx, input) => {
+    if (containsRestrictedYoutubeData(input.url)) throw youtubeEgressFailure();
+    return created(ctx, {
       kind: 'RSS',
       displayName: (input.name ?? hostOf(input.url)).slice(0, NAME_MAX),
       canonicalUrl: input.url,
-    }),
+    });
+  },
   summarize: createdSummary,
   cardOf: ideasCard,
 });

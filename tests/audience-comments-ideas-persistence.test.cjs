@@ -27,7 +27,7 @@ const { readLeadsEnvelope } = loadTypeScriptModule(
 function thread(id, organizationId = 'org-a', extra = {}) {
   return {
     id, organizationId, integrationId: 'channel-a',
-    externalPostId: 'post-a', platform: 'youtube',
+    externalPostId: 'post-a', platform: 'instagram',
     externalAuthorName: 'Читатель', latestCommentText: 'Где скачать инструкцию?',
     latestCommentAt: new Date('2026-01-03T10:00:00Z'),
     externalThreadUrl: 'https://example.test/comments/' + id,
@@ -49,7 +49,7 @@ function harness(threads) {
       tail = result.catch(() => {});
       return result;
     },
-    integration: { findFirst: async () => ({ providerIdentifier: 'youtube' }), updateMany: async () => ({ count: 1 }) },
+    integration: { findMany: async () => [{ id: 'channel-a', providerIdentifier: 'instagram' }], findFirst: async () => ({ providerIdentifier: 'instagram' }), updateMany: async () => ({ count: 1 }) },
     audienceCommentAuditLog: {
       findFirst: async ({ where }) => audits.find(a => a.organizationId === where.organizationId && a.action === where.action && a.detailsJson?.leadId === where.detailsJson.equals) ?? null,
       create: jest.fn(async ({ data }) => { audits.push(data); return data; }),
@@ -80,7 +80,7 @@ function harness(threads) {
       }),
     },
   };
-  const repo = { writeAuditLog: jest.fn(async () => ({})) };
+  const repo = { writeAuditLog: jest.fn(async data => prisma.audienceCommentAuditLog.create({ data })) };
   return { prisma, repo, subscriptions, leads, service: new AudienceCommentsInsightsService(repo, prisma) };
 }
 
@@ -136,8 +136,7 @@ describe('comment-to-idea persistence and normal Ideas queue contract', () => {
     expect(h.prisma.audienceCommentAuditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       organizationId: 'org-a', actorUserId: 'author-1',
       action: 'CONVERTED_TO_IDEA', detailsJson: expect.objectContaining({
-        leadId: result.leadId, threadIds: ['a', 'b', 'c'], youtubeIntegrationIds: ['channel-a'],
-        generatedTitle: false, generatedExcerpt: false,
+        leadId: result.leadId, threadIds: ['a', 'b', 'c'],
       }),
     }) });
   });

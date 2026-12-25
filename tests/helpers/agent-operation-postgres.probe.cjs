@@ -3,8 +3,8 @@
 require('reflect-metadata');
 require('@nestjs/common').Logger.overrideLogger(false);
 const assert = require('node:assert/strict');
-const net = require('node:net');
-const { spawn, spawnSync } = require('node:child_process');
+const { acquireTestPostgres } = require('./agent-test-postgres.cjs');
+const { spawn } = require('node:child_process');
 const { z } = require('zod');
 const { PostgresStore } = require('@mastra/pg');
 const { Mastra } = require('@mastra/core/mastra');
@@ -13,110 +13,10 @@ const { Memory } = require('@mastra/memory');
 const { MockLanguageModelV3 } = require('ai/test');
 const { convertArrayToReadableStream } = require('@ai-sdk/provider-utils/test');
 const { loadCapabilityModule, IDENTITY } = require('./agent-capabilities.cjs');
-let connectionString = process.env.CF_TEST_PG_URL || 'postgresql://cf-dev:cf-dev-pwd@127.0.0.1:5433/cf-dev-db';
-if (!['127.0.0.1', 'localhost', '::1'].includes(new URL(connectionString).hostname)) {
+let connectionString = process.env.CF_TEST_PG_URL;
+if (connectionString && !['127.0.0.1', 'localhost', '::1'].includes(new URL(connectionString).hostname)) {
   throw new Error('R4 probes require a local disposable PostgreSQL target');
 }
-function isTcpPortReachable(host, port) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port }, () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.setTimeout(500);
-    socket.on('timeout', () => {
-      socket.destroy();
-      resolve(false);
-    });
-    socket.on('error', () => {
-      socket.destroy();
-      resolve(false);
-    });
-  });
-}
-
-async function acquireTestPostgres() {
-  const parsed = new URL(connectionString);
-  const host = parsed.hostname || '127.0.0.1';
-  const port = Number(parsed.port || 5432);
-  if (await isTcpPortReachable(host, port)) {
-    return { url: connectionString, cleanup: async () => undefined };
-  }
-  const containerName = `cf-on0i-durable-pg-${process.pid}-${Date.now()}`;
-  const run = spawnSync(
-    'docker',
-    [
-      'run',
-      '--detach',
-      '--rm',
-      '--name',
-      containerName,
-      '--publish',
-      '127.0.0.1::5432',
-      '--env',
-      'POSTGRES_USER=postgres',
-      '--env',
-      'POSTGRES_PASSWORD=postgres',
-      '--env',
-      'POSTGRES_DB=postgres',
-      'postgres:17-alpine',
-    ],
-    { encoding: 'utf8', timeout: 60_000 }
-  );
-  if (run.status !== 0) {
-    throw new Error(`Failed to start disposable PostgreSQL: ${run.stderr || run.stdout}`);
-  }
-  const portRes = spawnSync('docker', ['port', containerName, '5432/tcp'], {
-    encoding: 'utf8',
-  });
-  const mappedPort = Number(
-    (portRes.stdout || '').trim().split('\n')[0].split(':').pop()
-  );
-  let ready = false;
-  for (let i = 0; i < 60; i += 1) {
-    const logs = spawnSync('docker', ['logs', containerName], { encoding: 'utf8' });
-    const initialized = `${logs.stdout || ''}${logs.stderr || ''}`.includes(
-      'PostgreSQL init process complete; ready for start up.'
-    );
-    const check =
-      initialized &&
-      (await isTcpPortReachable('127.0.0.1', mappedPort)) &&
-      spawnSync(
-        'docker',
-        [
-          'exec',
-          containerName,
-          'psql',
-          '-h',
-          '127.0.0.1',
-          '-U',
-          'postgres',
-          '-d',
-          'postgres',
-          '-c',
-          'SELECT 1',
-        ],
-        { encoding: 'utf8' }
-      ).status === 0;
-    if (check) {
-      ready = true;
-      break;
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  if (!ready) {
-    spawnSync('docker', ['rm', '-f', containerName], { encoding: 'utf8' });
-    throw new Error('Disposable PostgreSQL did not become ready');
-  }
-  const url = `postgresql://postgres:postgres@127.0.0.1:${mappedPort}/postgres`;
-  return {
-    url,
-    cleanup: async () => {
-      spawnSync('docker', ['rm', '-f', containerName], { encoding: 'utf8' });
-    },
-  };
-}
-
 const noOp = () => () => undefined;
 
 const identity = { ...IDENTITY, language: 'ru', timeZone: 'UTC' };
@@ -225,7 +125,7 @@ async function killAtBarrier(schemaName, mode) {
 }
 async function main() {
   if (process.argv[2] === '--child') return child(process.argv[3], process.argv[4]);
-  const pg = await acquireTestPostgres();
+  const pg = await acquireTestPostgres(connectionString, 'agent-operation-postgres');
   connectionString = pg.url;
   const schemaName = `cf_r4_${process.pid}_${Date.now()}`;
   const storage = new PostgresStore({ id: schemaName, connectionString, schemaName });
@@ -328,9 +228,11 @@ async function main() {
     }
     console.log(JSON.stringify(report));
   } finally {
-    await storage.db.none(`DROP SCHEMA "${schemaName}" CASCADE`);
-    await storage.close();
-    await pg.cleanup();
+    try {
+      await storage.db.none(`DROP SCHEMA "${schemaName}" CASCADE`);
+    } finally {
+      try { await storage.close(); } finally { await pg.cleanup(); }
+    }
   }
 }
 main().catch((error) => { console.error(error); process.exit(1); });

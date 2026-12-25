@@ -9,7 +9,6 @@ const { loadRegistry, IDENTITY, permissionsService, requestContextFor, services:
 
 const registry = loadRegistry();
 const { InstagramDto } = loadTypeScriptModule('libraries/nestjs-libraries/src/dtos/posts/providers-settings/instagram.dto.ts');
-const { YoutubeSettingsDto } = loadTypeScriptModule('libraries/nestjs-libraries/src/dtos/posts/providers-settings/youtube.settings.dto.ts');
 const { TikTokDto } = loadTypeScriptModule('libraries/nestjs-libraries/src/dtos/posts/providers-settings/tiktok.dto.ts');
 const { MockRedis } = loadTypeScriptModule('libraries/nestjs-libraries/src/redis/redis.service.ts');
 
@@ -97,7 +96,8 @@ function buildMcpHarness(overrides = {}) {
     [registry.McpConfirmationService, confirmations],
   ]);
 
-  const services = (token) => tokenMap.get(token);
+  const prisma = {integration: {findFirst: async ({where}) => channels.get(where.id)}};
+  const services = (token) => token.name === 'PrismaService' ? prisma : tokenMap.get(token);
   const gate = new registry.DoorPolicyGate(permissionsService());
   const tools = registry.buildMcpCapabilityTools(
     [findCapability('post.publish_ready'), findCapability('post.publication_status')],
@@ -134,14 +134,14 @@ describe('post_publish_ready and post_publication_status', () => {
 
     const reserveReq = {
       requestId: randomUUID(),
-      channelId: 'ch-yt',
+      channelId: 'ch-ig',
       mode: 'reserve',
-      format: 'short',
-      text: 'YT Shorts description verbatim',
+      format: 'reel',
+      text: 'Reel description verbatim',
       mediaIds: ['11111111-1111-4111-8111-111111111111'],
       coverMediaId: '22222222-2222-4222-8222-222222222222',
       platformSettings: {
-        youtube: { title: 'Short Title', visibility: 'unlisted', madeForKids: false, tags: ['ai'], categoryId: '28' },
+        instagram: { shareToFeed: true },
       },
     };
     const reserveRes = await h.call('post_publish_ready', reserveReq);
@@ -208,14 +208,14 @@ describe('post_publish_ready and post_publication_status', () => {
     const h = buildMcpHarness();
     const req = {
       requestId: randomUUID(),
-      channelId: 'ch-yt',
+      channelId: 'ch-ig',
       mode: 'publish_now',
-      format: 'long_video',
-      text: 'Full YT description',
+      format: 'reel',
+      text: 'Full description',
       mediaIds: ['11111111-1111-4111-8111-111111111111'],
       firstComment: 'Pinned links here',
       platformSettings: {
-        youtube: { title: 'Deep Dive', visibility: 'public', madeForKids: false },
+        instagram: { shareToFeed: true },
       },
     };
     const preview = await h.call('post_publish_ready', req);
@@ -225,18 +225,18 @@ describe('post_publish_ready and post_publication_status', () => {
     // Simulate worker publishing root successfully, then failing on isolated child comment
     const stored = h.postsDb.get(queued.summary.postId);
     stored.state = 'PUBLISHED';
-    stored.releaseId = 'yt-video-99';
-    stored.releaseURL = 'https://www.youtube.com/watch?v=yt-video-99';
+    stored.releaseId = 'ig-video-99';
+    stored.releaseURL = 'https://www.instagram.com/reel/ig-video-99/';
     stored.childrenPost[0].state = 'ERROR';
     stored.childrenPost[0].error = 'Comments disabled on video';
 
     const status = await h.call('post_publication_status', { requestId: req.requestId });
     expect(status.summary).toEqual({
       postId: queued.summary.postId,
-      channelId: 'ch-yt',
+      channelId: 'ch-ig',
       state: 'PUBLISHED',
-      providerPostId: 'yt-video-99',
-      publishedUrl: 'https://www.youtube.com/watch?v=yt-video-99',
+      providerPostId: 'ig-video-99',
+      publishedUrl: 'https://www.instagram.com/reel/ig-video-99/',
       firstCommentState: 'FAILED',
       firstCommentId: null,
       firstCommentError: 'Comments disabled on video',
@@ -271,30 +271,28 @@ describe('post_publish_ready and post_publication_status', () => {
     expect(await validate(igDto)).toHaveLength(0);
     expect(igDto).toMatchObject({ post_type: 'post', share_to_feed: true, collaborators: [{ label: 'alice' }] });
 
-    const ytReq = {
-      requestId: randomUUID(),
+  });
+
+  test('rejects YouTube creation and legacy receipts before exposing publication data', async () => {
+    const h = buildMcpHarness();
+    const requestId = randomUUID();
+    const req = {
+      requestId,
       channelId: 'ch-yt',
       mode: 'draft',
       format: 'short',
-      text: 'YT text',
+      text: 'Blocked',
       mediaIds: ['11111111-1111-4111-8111-111111111111'],
-      coverMediaId: '22222222-2222-4222-8222-222222222222',
-      platformSettings: {
-        youtube: { title: 'YT Title', visibility: 'public', madeForKids: true, tags: ['tag1'], categoryId: '22', playlistId: 'PL-1' },
-      },
     };
-    const ytRes = await h.call('post_publish_ready', ytReq);
-    expect(ytRes.summary.manualFollowUps[0]).toContain('PL-1');
-    const ytDto = plainToInstance(YoutubeSettingsDto, h.createdPayloads[1].body.posts[0].settings);
-    expect(await validate(ytDto)).toHaveLength(0);
-    expect(ytDto).toMatchObject({
-      title: 'YT Title',
-      type: 'public',
-      selfDeclaredMadeForKids: 'yes',
-      categoryId: '22',
-      tags: [{ value: 'tag1', label: 'tag1' }],
-      thumbnail: { id: '22222222-2222-4222-8222-222222222222', path: '/uploads/cover.jpg' },
-    });
+    const refusal = {ok: false, code: 'YOUTUBE_DATA_RESTRICTED'};
+    expect(await h.call('post_publish_ready', req)).toMatchObject(refusal);
+    expect(h.createdPayloads).toHaveLength(0);
+    const created = await h.call('post_publish_ready', {...req, channelId: 'ch-ig', format: 'reel'});
+    const stored = h.postsDb.get(created.summary.postId);
+    stored.integrationId = 'ch-yt';
+    stored.releaseId = 'private-video';
+    expect(await h.call('post_publication_status', {requestId})).toMatchObject(refusal);
+    expect(await h.call('post_publish_ready', {...req, channelId: 'ch-ig', format: 'reel'})).toMatchObject(refusal);
   });
 
   test('TikTok DIRECT_POST requires live creatorInfo privacyLevel, shows disclosures in preview, and passes TikTokDto', async () => {

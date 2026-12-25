@@ -1,6 +1,6 @@
 ---
 title: Điều khoản sử dụng
-updated: 2026-12-21
+updated: 2026-12-25
 language: vi
 ---
 
@@ -74,6 +74,10 @@ API của mạng đó. Những gì xảy ra ở đó chịu sự điều chỉnh
 không phải của chúng tôi.
 
 Content Factory sử dụng các dịch vụ API của YouTube. Khi sử dụng Content Factory, bạn cũng đồng ý với [Điều khoản dịch vụ của YouTube](https://www.youtube.com/t/terms). Hãy kết nối những kênh mà bạn có quyền quản lý và kiểm tra kênh đã chọn, nội dung video, thiết lập về đối tượng xem và chế độ hiển thị trước khi đăng.
+
+Bạn quản lý các kênh YouTube trong ứng dụng web Content Factory. Tại đây, bạn có thể lên lịch đăng video, xem số liệu phân tích và quản lý bình luận. Content Factory chạy trong nền để đồng bộ dữ liệu kênh và đăng video theo lịch bạn đặt. Không thể truy cập dữ liệu kênh YouTube hoặc thực hiện thao tác trên kênh qua bất kỳ API bên ngoài nào của Content Factory, ứng dụng khách MCP, tác nhân, quy trình phê duyệt trên Telegram hay công cụ tự động hóa của bên thứ ba, kể cả khi đã được cấp quyền trước đó.
+
+Bạn có thể trả lời bình luận trên YouTube theo cách thủ công. Tính năng dùng AI để soạn bản nháp mặc định bị tắt. Để bật tính năng này, người đã kết nối kênh phải đồng ý rõ ràng và riêng biệt trong phần cài đặt bình luận của kênh đó. Ngay cả ở chế độ bán tự động, AI chỉ soạn bản nháp. Mỗi câu trả lời phải được một người phê duyệt và gửi trong ứng dụng web.
 
 Khi một không gian làm việc cấu hình AI, prompt, nội dung bài đăng và truy vấn
 tìm kiếm đi đến nhà cung cấp mà nó đã chọn: OpenAI, OpenRouter hoặc Tavily. Không

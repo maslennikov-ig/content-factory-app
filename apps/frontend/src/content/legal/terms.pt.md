@@ -1,6 +1,6 @@
 ---
 title: Termos de uso
-updated: 2026-12-21
+updated: 2026-12-25
 language: pt
 ---
 
@@ -73,6 +73,10 @@ vão para a API dessa rede. O que acontece lá é regido pelas regras dela, não
 pelas nossas.
 
 O Content Factory usa os serviços da API do YouTube. Ao usar o Content Factory, você também concorda com os [Termos de Serviço do YouTube](https://www.youtube.com/t/terms). Conecte canais que você tem autorização para gerenciar e confira o canal escolhido, o conteúdo do vídeo e as configurações de público e visibilidade antes de publicar.
+
+Pode gerir os canais do YouTube na aplicação web do Content Factory. Aí pode agendar a publicação de vídeos, consultar estatísticas e gerir comentários. O Content Factory sincroniza os dados do canal e publica os vídeos em segundo plano de acordo com o seu agendamento. Nenhuma API externa do Content Factory, cliente MCP, agente, sistema de aprovação no Telegram ou ferramenta de automatização de terceiros pode aceder aos dados do canal do YouTube ou executar ações no canal, mesmo com autorização anterior.
+
+Pode responder manualmente aos comentários do YouTube. A preparação de rascunhos com IA está desativada por predefinição. Para a ativar, a pessoa que ligou o canal tem de dar o seu consentimento explícito e separado nas definições dos comentários desse canal. Mesmo no modo semiautomático, a IA apenas prepara rascunhos. Uma pessoa tem de aprovar e enviar cada resposta na aplicação web.
 
 Quando um espaço de trabalho configura a IA, os prompts, os textos das
 publicações e as consultas de busca vão para o provedor que ele escolheu:

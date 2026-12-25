@@ -77,6 +77,18 @@ describe('restricted comment aggregate and learning queries', () => {
     expect(await repo.getInboxSummary('org', { excludeRestricted: true })).toMatchObject({ total: 1, unread: 1, waitingApproval: 1, leads: 1 });
   });
 
+  test('a stale platform label cannot disclose a YouTube channel in shared queries', async () => {
+    const { repo, prisma } = fixture();
+    const legacy = { ...rows[0], platform: 'instagram' };
+    prisma.audienceCommentThread.findMany.mockImplementation(async ({ where }) => [legacy].filter(row => matches(row, where)));
+    prisma.audienceCommentThread.count.mockImplementation(async ({ where }) => Number(matches(legacy, where)));
+    prisma.integration.findFirst = async () => ({ providerIdentifier: 'youtube' });
+    prisma.audienceCommentThread.findFirst = async () => legacy;
+    expect(await repo.findThreadById('org', legacy.id)).toMatchObject({ platform: 'youtube' });
+    expect(await repo.listThreads('org', { excludeRestricted: true })).toMatchObject({ total: 0 });
+    expect(await repo.getInboxSummary('org', { excludeRestricted: true })).toMatchObject({ total: 0, leads: 0 });
+  });
+
   test('insights exclude old YouTube-derived counts and excerpts, including scoped and mixed requests', async () => {
     const { insights } = fixture();
     const mixed = await insights.getInsights('org');
@@ -119,11 +131,11 @@ describe('restricted comment aggregate and learning queries', () => {
     expect(delivery.sendApprovedDraft).not.toHaveBeenCalled();
   });
 
-  test('without activation the existing feature remains available', async () => {
+  test('restriction applies without a deployment flag', async () => {
     const { repo, insights, learning } = fixture();
     delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-    expect(await repo.getInboxSummary('org', { excludeRestricted: true })).toMatchObject({ total: 2, leads: 2 });
-    expect(await insights.getInsights('org')).toMatchObject({ totalThreads: 2, leadCount: 2 });
-    expect(await learning.getCalibrationReport('org')).toMatchObject({ totalEvaluated: 2 });
+    expect(await repo.getInboxSummary('org', { excludeRestricted: true })).toMatchObject({ total: 1, leads: 1 });
+    expect(await insights.getInsights('org')).toMatchObject({ totalThreads: 1, leadCount: 1 });
+    expect(await learning.getCalibrationReport('org')).toMatchObject({ totalEvaluated: 1 });
   });
 });

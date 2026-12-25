@@ -125,7 +125,7 @@ describe('audience comment AI accounting and budget', () => {
     const { ai } = buildAi(invoke);
     const { AudienceCommentsSyncService } = loadTypeScriptModule(`${ROOT}/audience-comments-sync.service.ts`);
     const thread = {
-      id: 'thread', integrationId: 'channel', platform: 'youtube', unanswered: true, latestCommentAt: new Date(),
+      id: 'thread', integrationId: 'channel', platform: 'instagram', unanswered: true, latestCommentAt: new Date(),
       messages: [{ direction: 'INBOUND_VIEWER', remoteState: 'VISIBLE', bodyText: 'Как это сделать?', authorName: 'Ирина' }],
     };
     const repo = {

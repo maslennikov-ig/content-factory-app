@@ -1,3 +1,4 @@
+import { assertAgentChannel } from '../youtube-tool-egress';
 import { createHash } from 'node:crypto';
 import mime from 'mime';
 import { z } from 'zod';
@@ -55,7 +56,7 @@ const publicationInput = z.object({
     .max(128)
     .regex(/^[A-Za-z0-9._:-]+$/)
     .optional()
-    .describe('Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group posts across YouTube, Instagram, TikTok, and Telegram into one unified Release on the Results dashboard.'),
+    .describe('Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group posts across Instagram, TikTok, and Telegram into one unified Release on the Results dashboard.'),
 });
 type PublicationInput = z.infer<typeof publicationInput>;
 
@@ -64,8 +65,11 @@ const postIdFor = (ctx: ApprovalDescribeContext, request: string) =>
     .update(JSON.stringify([ctx.organizationId, ctx.userId, request.toLowerCase()]))
     .digest('hex');
 
-const findPost = (ctx: ApprovalDescribeContext, id: string) =>
-  ctx.service(PostsRepository).getPost(id, false, ctx.organizationId);
+const findPost = async (ctx: ApprovalDescribeContext, id: string) => {
+  const post = await ctx.service(PostsRepository).getPost(id, false, ctx.organizationId);
+  if (post) await assertAgentChannel(ctx, post.integrationId);
+  return post;
+};
 
 const telegramUrl = (url: string | null) =>
   url && /^https:\/\/t\.me\/(?:c\/\d+|[a-z0-9_]+)\/\d+$/i.test(url)

@@ -41,30 +41,39 @@ test('only the authorizing user can opt in, and each purpose requires a fresh re
   await change('ai');
   await expect(change('telegram',true,'connector',v.revision)).rejects.toThrow();
   expect(await read()).toMatchObject({ai:true,telegram:false,agents:false});
-  await change('agents');
+  for (const purpose of ['agents', 'telegram']) await expect(change(purpose)).rejects.toThrow();
   await change('ai',false,'admin');
-  expect(await read()).toMatchObject({ai:false,agents:true});
-  expect(db.audienceCommentAuditLog.create).toHaveBeenCalledTimes(3);
+  expect(await read()).toMatchObject({ai:false,agents:false});
+  expect(db.audienceCommentAuditLog.create).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(db.audienceCommentAuditLog.create.mock.calls)).not.toMatch(/1122334455|synthetic/);
   expect(await readYouTubeConsent(db,'other','channel')).toEqual({ai:false,telegram:false,agents:false});
 });
-test('reassignment, revoked grant and changed Telegram binding never inherit consent',async()=>{
-  const {auth,channel,member,change,read,view}=setup();
-  await change('telegram');
-  expect((await read()).telegramChatId).toBe('1122334455');
-  member.user.telegramChatId='998877';
-  expect((await read()).telegram).toBe(false);
-  expect((await view()).pendingWithdrawal).toContain('telegram');
-  await change('agents');
+test('legacy grants stay ineffective and can be withdrawn independently of AI', async () => {
+  const {auth, change, read, view}=setup();
+  await change('ai');
+  const { choices } = auth.dataConsent;
+  choices.agents = { ...choices.ai, audience: 'authenticated-workspace-mcp-read-only-v1' };
+  choices.telegram = { ...choices.ai, audience: require('node:crypto').createHash('sha256')
+    .update(JSON.stringify(['telegram', 'org', '1122334455'])).digest('hex') };
+  expect(await read()).toMatchObject({ai:true,agents:false,telegram:false});
+  expect(await read()).not.toHaveProperty('telegramChatId');
+  expect(await view()).toMatchObject({agentsReady:false,telegramReady:false,pendingWithdrawal:['telegram','agents']});
+  await change('telegram',false,'admin');
+  await change('agents',false);
+  expect(await view()).toMatchObject({ai:true,pendingWithdrawal:[]});
+});
+
+test('disabled, reassigned and revoked channels cannot use AI consent', async () => {
+  const {auth,channel,change,read,view}=setup();
+  await change('ai');
   channel.disabled=true;
-  expect((await read()).agents).toBe(false);
+  expect((await read()).ai).toBe(false);
   expect(await view()).toMatchObject({canGrant:false,canRevoke:true});
-  await change('telegram',false);
   channel.disabled=false;
   auth.invalidSince=new Date();
-  expect((await read()).agents).toBe(false);
+  expect((await read()).ai).toBe(false);
   auth.invalidSince=null;auth.authorizedBy='admin';
-  expect((await read()).agents).toBe(false);
+  expect((await read()).ai).toBe(false);
   auth.authorizedBy=null;
   expect((await view()).needsReconnect).toBe(true);
   await expect(change('ai')).rejects.toThrow();

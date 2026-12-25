@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { assertAgentChannel } from '../youtube-tool-egress';
+import { assertAgentChannel, youtubeEgressFailure } from '../youtube-tool-egress';
+import { isYouTubeDataRestricted } from '../../../integrations/youtube-data-policy';
 import { z } from 'zod';
 import { PostsController } from '@contentfactory/backend/api/routes/posts.controller';
 import { ResultsSyncService } from '@contentfactory/nestjs-libraries/analytics-results/results-sync.service';
@@ -52,15 +53,6 @@ const instagramSettingsSchema = z.object({
   pinToProfileRequested: z.boolean().optional(),
   pinFirstCommentRequested: z.boolean().optional(),
   storyLinkStickerRequested: z.boolean().optional(),
-}).strict();
-
-const youtubeSettingsSchema = z.object({
-  title: z.string().min(2).max(100),
-  tags: z.array(z.string().min(1).max(100)).max(50).optional(),
-  visibility: z.enum(['public', 'unlisted', 'private']),
-  madeForKids: z.boolean(),
-  categoryId: z.string().min(1).max(32).optional(),
-  playlistId: z.string().min(1).max(128).optional(),
 }).strict();
 
 const tiktokSettingsSchema = z.object({
@@ -133,7 +125,7 @@ const postPublishInput = z.object({
   text: z.string().max(10000).optional().describe('Exact post caption/description. Published verbatim without LLM rewriting.'),
   html: z.string().max(TELEGRAM_RICH_HTML_LIMIT).optional().describe('Exact HTML for Telegram rich/caption/story posts.'),
   mediaIds: z.array(z.string().uuid()).max(10).optional().describe('Ordered list of owned media IDs from this workspace.'),
-  coverMediaId: z.string().uuid().optional().describe('Optional owned image ID for Reels cover_url or YouTube thumbnail.'),
+  coverMediaId: z.string().uuid().optional().describe('Optional owned image ID for Reels cover_url.'),
   coverTimestampMs: z.number().int().min(0).max(24 * 60 * 60 * 1000).optional().describe('Optional video cover frame offset in milliseconds.'),
   firstComment: z.string().min(1).max(2200).optional().describe('Optional first comment posted separately after root publication succeeds.'),
   scheduledAt: z.string().min(1).max(64).optional().describe('ISO date-time string for mode=schedule.'),
@@ -147,11 +139,10 @@ const postPublishInput = z.object({
     .regex(/^[A-Za-z0-9._:-]+$/)
     .optional()
     .describe(
-      'Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group adaptations across YouTube, Instagram, TikTok, Telegram, Threads, VK, and LinkedIn into one unified Release on the Results dashboard.'
+      'Optional cross-platform release key (e.g. "launch-2026-q4-ep1") to group adaptations across Instagram, TikTok, Telegram, Threads, VK, and LinkedIn into one unified Release on the Results dashboard.'
     ),
   platformSettings: z.object({
     instagram: instagramSettingsSchema.optional(),
-    youtube: youtubeSettingsSchema.optional(),
     tiktok: tiktokSettingsSchema.optional(),
     telegram: telegramSettingsSchema.optional(),
     threads: threadsSettingsSchema.optional(),
@@ -181,8 +172,11 @@ const commentPostIdFor = (ctx: Pick<ApprovalDescribeContext, 'organizationId' | 
     .update(JSON.stringify([ctx.organizationId, ctx.userId, reqId.toLowerCase()]))
     .digest('hex');
 
-const findPost = (ctx: Pick<ApprovalDescribeContext, 'organizationId' | 'service'>, id: string) =>
-  ctx.service(PostsRepository).getPost(id, false, ctx.organizationId);
+const findPost = async (ctx: Pick<ApprovalDescribeContext, 'organizationId' | 'service'>, id: string) => {
+  const post = await ctx.service(PostsRepository).getPost(id, false, ctx.organizationId);
+  if (post) await assertAgentChannel(ctx, post.integrationId);
+  return post;
+};
 
 const isAllowedTikTokPhoto = (path?: string | null) =>
   typeof path === 'string' && /\.(jpe?g|webp)(?:[?#]|$)/i.test(path);
@@ -302,6 +296,7 @@ async function prepareUniversalPost(
   }
 
   const providerId = channel.providerIdentifier;
+  if (isYouTubeDataRestricted(providerId)) throw youtubeEgressFailure();
   const manualFollowUps: string[] = [];
   let disclosures: readonly { id: string; url: string }[] = [];
   const rootId = rootPostIdFor(ctx, input.requestId);
@@ -501,30 +496,6 @@ async function prepareUniversalPost(
         : {}),
       ...(ig?.isTrialReel !== undefined ? { is_trial_reel: ig.isTrialReel } : {}),
       ...(ig?.graduationStrategy ? { graduation_strategy: ig.graduationStrategy } : {}),
-    };
-  } else if (providerId === 'youtube') {
-    if (!['short', 'long_video'].includes(input.format)) {
-      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'YouTube supports formats "short" and "long_video".');
-    }
-    if (mediaRows.length !== 1 || !isVideoMediaPath(mediaRows[0].path)) {
-      throw codedFailure('POST_PUBLISH_FORMAT_INVALID', 'YouTube requires exactly one video (.mp4 or .mov).');
-    }
-    const yt = input.platformSettings?.youtube;
-    if (!yt) {
-      throw codedFailure('POST_PUBLISH_SETTINGS_INVALID', 'YouTube requires platformSettings.youtube (title, visibility, madeForKids).');
-    }
-    supportsComment = true;
-    if (yt.playlistId) {
-      manualFollowUps.push(`Add the uploaded video to playlist "${yt.playlistId}" manually in YouTube Studio (not yet automated in Stage 1).`);
-    }
-    mappedSettings = {
-      __type: 'youtube',
-      title: yt.title,
-      type: yt.visibility,
-      selfDeclaredMadeForKids: yt.madeForKids ? 'yes' : 'no',
-      categoryId: yt.categoryId || '22',
-      ...(yt.tags?.length ? { tags: yt.tags.map((tag) => ({ value: tag, label: tag })) } : {}),
-      ...(coverRow ? { thumbnail: { id: coverRow.id, path: coverRow.path } } : {}),
     };
   } else if (providerId === 'tiktok') {
     if (!['reel', 'short', 'post', 'carousel'].includes(input.format)) {
@@ -999,7 +970,7 @@ export const postPublishReady = defineCapability({
   entrances: ['mcp'],
   input: postPublishInput,
   description:
-    'Create, reserve, schedule, or immediately publish one ready post to Instagram, YouTube, TikTok, Telegram (including Telegram Business Stories), Threads, VK (personal/community + VK Clips), or LinkedIn with verbatim text (no LLM rewriting). Modes draft and reserve run without confirmation. Modes schedule (requires scheduledAt + timeZone) and publish_now first return a 24-hour one-time confirmation code; repeat the exact call with confirmation after the person approves. Poll post_publication_status with the same requestId.',
+    'Create, reserve, schedule, or immediately publish one ready post to Instagram, TikTok, Telegram (including Telegram Business Stories), Threads, VK (personal/community + VK Clips), or LinkedIn with verbatim text (no LLM rewriting). Modes draft and reserve run without confirmation. Modes schedule (requires scheduledAt + timeZone) and publish_now first return a 24-hour one-time confirmation code; repeat the exact call with confirmation after the person approves. Poll post_publication_status with the same requestId.',
   risk: 'confirm',
   mcpConfirm: 'ask',
   mcpConfirmCondition: (input) => input.mode === 'schedule' || input.mode === 'publish_now',
@@ -1096,7 +1067,6 @@ export const postPublicationStatus = defineCapability({
   untrusted: [],
   run: async (ctx, input) => {
     const post = await findPost(ctx, rootPostIdFor(ctx, input.requestId));
-    if (post) await assertAgentChannel(ctx, post.integrationId);
     return post ? mapStatusReceipt(post) : { state: 'NOT_FOUND' as const };
   },
   summarize: (output) => output,

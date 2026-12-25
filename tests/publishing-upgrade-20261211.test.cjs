@@ -16,11 +16,13 @@ const {
   permissionsService,
   exceptions,
   requestContextFor,
+  ordinaryWorkspace,
   services: serviceTokens,
 } = require('./helpers/agent-capabilities.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const registry = loadRegistry();
+const resolveToken = (map) => (token) => token.name === 'PrismaService' ? ordinaryWorkspace : map.get(token);
 const findCapability = (id) => registry.CAPABILITY_CATALOGUE.find((c) => c.id === id);
 
 // ---------------------------------------------------------------------------
@@ -408,7 +410,7 @@ describe('Area 1: PDF & Document uploads and Telegram sendDocument / <tg-documen
 
     const tools = registry.buildMcpCapabilityTools(
       [findCapability('telegram.publish_ready'), findCapability('post.publish_ready')],
-      { services: (t) => tokenMap.get(t), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
+      { services: resolveToken(tokenMap), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
     );
     const requestContext = requestContextFor(registry, IDENTITY);
 
@@ -943,7 +945,7 @@ describe('Area 2: Telegram Business Stories (Bot API postStory / deleteStory)', 
     ]);
     const tools = registry.buildMcpCapabilityTools(
       [findCapability('post.publish_ready')],
-      { services: (t) => tokenMap.get(t), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
+      { services: resolveToken(tokenMap), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
     );
     const requestContext = requestContextFor(registry, IDENTITY);
 
@@ -1097,7 +1099,7 @@ describe('Area 3: Telegram 50 MB Bot API video guardrail and scheduled <video> r
 
     const tools = registry.buildMcpCapabilityTools(
       [findCapability('telegram.publish_ready'), findCapability('post.publish_ready')],
-      { services: (t) => tokenMap.get(t), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
+      { services: resolveToken(tokenMap), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
     );
     const requestContext = requestContextFor(registry, IDENTITY);
 
@@ -1205,7 +1207,7 @@ describe('Area 4: post_publish_ready Wave-1 providers & VkProvider community + V
 
     const tools = registry.buildMcpCapabilityTools(
       [findCapability('post.publish_ready')],
-      { services: (t) => tokenMap.get(t), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
+      { services: resolveToken(tokenMap), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
     );
     const requestContext = requestContextFor(registry, IDENTITY);
 
@@ -1584,7 +1586,7 @@ describe('Area 5: Link EXTERNAL posts (e.g. TikTok Studio Web) into unified Rele
     ]);
     const tools = registry.buildMcpCapabilityTools(
       [findCapability('analytics.release_link'), findCapability('analytics.posts')],
-      { services: (t) => tokenMap.get(t), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
+      { services: resolveToken(tokenMap), gate: new registry.DoorPolicyGate(permissionsService()), language: 'en', role: 'EDITOR' }
     );
     const requestContext = requestContextFor(registry, IDENTITY);
 

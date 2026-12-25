@@ -53,7 +53,7 @@ import {
   type AgentOperationScope,
 } from '../conductor/agent-operation-receipts';
 import { approvalContentDigest, cleanApprovalSummary } from './approval-summary';
-import { allowedYoutubeCommentRead, assertYoutubeToolInput, containsRestrictedYoutubeData, youtubeEgressFailure } from './youtube-tool-egress';
+import { assertYoutubeToolInput, containsRestrictedYoutubeData, youtubeEgressFailure } from './youtube-tool-egress';
 import {
   confirmationWindow,
   isConfirmationNeeded,
@@ -384,7 +384,7 @@ export const buildCapabilityTool = (
     }
 
     try {
-      await assertYoutubeToolInput({ ...identity, service: options.services }, capability.id, input, options.entrance);
+      await assertYoutubeToolInput({ ...identity, service: options.services }, capability.id, input);
     } catch (error) {
       if (capability.risk === 'paid' && options.entrance === 'chat' && context?.requestContext) {
         releasePaidSlot(context.requestContext);
@@ -675,8 +675,7 @@ export const buildCapabilityTool = (
     try {
       card = capability.cardOf?.(output) ?? null;
       const summary = capability.summarize(output);
-      if ((containsRestrictedYoutubeData(summary) || containsRestrictedYoutubeData(card)) &&
-          !await allowedYoutubeCommentRead(runContext, capability.id, input, options.entrance)) {
+      if (containsRestrictedYoutubeData(summary) || containsRestrictedYoutubeData(card)) {
         return commitResult(codedRefusal(youtubeEgressFailure(false))!);
       }
       result = {

@@ -58,13 +58,28 @@ export class AudienceCommentsRepository {
     return readYouTubeConsent(this.prisma, organizationId, integrationId);
   }
 
+  private async unrestrictedChannelIds(organizationId: string, integrationId?: string) {
+    const channels = await this.prisma.integration.findMany({
+      where: { organizationId, providerIdentifier: { not: 'youtube' }, ...(integrationId ? { id: integrationId } : {}) },
+      select: { id: true },
+    });
+    return channels.map(channel => channel.id);
+  }
+
+  private async unrestrictedThreads(organizationId: string, integrationId?: string): Promise<Prisma.AudienceCommentThreadWhereInput> {
+    return {
+      platform: { not: 'youtube' },
+      integrationId: { in: await this.unrestrictedChannelIds(organizationId, integrationId) },
+    };
+  }
+
   private async reviewableThreads(organizationId: string, integrationId?: string): Promise<Prisma.AudienceCommentThreadWhereInput> {
     const youtubeChannels = await this.prisma.integration.findMany({
       where: { organizationId, providerIdentifier: 'youtube', ...(integrationId ? { id: integrationId } : {}) },
       select: { id: true },
     });
     const grants = await Promise.all(youtubeChannels.map(async channel => ({ id: channel.id, consent: await this.getYouTubeConsent(organizationId, channel.id) })));
-    const clauses: Prisma.AudienceCommentThreadWhereInput[] = [{ platform: { not: 'youtube' } }];
+    const clauses = [await this.unrestrictedThreads(organizationId, integrationId)];
     for (const { id, consent } of grants) {
       if (consent.ai && consent.aiGrantedAt) clauses.push({
         platform: 'youtube', integrationId: id,
@@ -334,7 +349,8 @@ export class AudienceCommentsRepository {
     threadId: string,
     transaction?: Prisma.TransactionClient
   ) {
-    return (transaction ?? this.prisma).audienceCommentThread.findFirst({
+    const db = transaction ?? this.prisma;
+    const thread = await db.audienceCommentThread.findFirst({
       where: { organizationId, id: threadId },
       include: {
         messages: {
@@ -351,6 +367,14 @@ export class AudienceCommentsRepository {
         },
       },
     });
+    if (!thread || isYouTubeDataRestricted(thread.platform)) return thread;
+    // A legacy platform label must never override the connected channel's restrictions.
+    const channel = await db.integration.findFirst({
+      where: { organizationId, id: thread.integrationId },
+      select: { providerIdentifier: true },
+    });
+    if (isYouTubeDataRestricted(channel?.providerIdentifier)) thread.platform = 'youtube';
+    return thread;
   }
 
   async upsertThread(params: {
@@ -565,7 +589,7 @@ export class AudienceCommentsRepository {
     const where: Prisma.AudienceCommentThreadWhereInput = {
       organizationId,
       ...(filter.platform ? { platform: filter.platform } : {}),
-      ...(excludeRestricted ? { AND: [{ platform: { not: 'youtube' } }] } : {}),
+      ...(excludeRestricted ? { AND: [await this.unrestrictedThreads(organizationId, filter.integrationId)] } : {}),
       ...(reviewFilter ? { AND: [reviewFilter] } : {}),
       ...(filter.integrationId ? { integrationId: filter.integrationId } : {}),
       ...(filter.externalPostId
@@ -673,15 +697,11 @@ export class AudienceCommentsRepository {
 
   async getInboxSummary(organizationId: string, filter: { excludeRestricted?: boolean; integrationId?: string } = {}) {
     const excludeYouTube = isYouTubeDataRestricted('youtube');
-    const where: Prisma.AudienceCommentThreadWhereInput = {
-      organizationId,
-      ...(filter.integrationId ? { integrationId: filter.integrationId } : {}),
-      ...(excludeYouTube && filter.excludeRestricted ? { platform: { not: 'youtube' } } : {}),
-    };
-    const derivedWhere: Prisma.AudienceCommentThreadWhereInput = {
-      ...where,
-      ...(excludeYouTube ? { platform: { not: 'youtube' } } : {}),
-    };
+    const allThreads = { organizationId, ...(filter.integrationId ? { integrationId: filter.integrationId } : {}) };
+    const derivedWhere: Prisma.AudienceCommentThreadWhereInput = excludeYouTube
+      ? { organizationId, ...(await this.unrestrictedThreads(organizationId, filter.integrationId)) }
+      : allThreads;
+    const where = filter.excludeRestricted ? derivedWhere : allThreads;
     const reviewWhere: Prisma.AudienceCommentThreadWhereInput = excludeYouTube && !filter.excludeRestricted
       ? { ...where, AND: [await this.reviewableThreads(organizationId, filter.integrationId)] }
       : where;
@@ -1338,15 +1358,12 @@ export class AudienceCommentsRepository {
     params: { integrationId?: string; limit?: number; excludeRestricted?: boolean } = {}
   ) {
     const channels = params.excludeRestricted && isYouTubeDataRestricted('youtube')
-      ? await this.prisma.integration.findMany({
-          where: { organizationId, providerIdentifier: { not: 'youtube' }, ...(params.integrationId ? { id: params.integrationId } : {}) },
-          select: { id: true },
-        })
+      ? await this.unrestrictedChannelIds(organizationId, params.integrationId)
       : null;
     return this.prisma.audienceCommentFeedbackEvent.findMany({
       where: {
         organizationId,
-        ...(channels ? { integrationId: { in: channels.map(channel => channel.id) } } : params.integrationId
+        ...(channels ? { integrationId: { in: channels } } : params.integrationId
           ? { integrationId: params.integrationId }
           : {}),
         revertedAt: null,

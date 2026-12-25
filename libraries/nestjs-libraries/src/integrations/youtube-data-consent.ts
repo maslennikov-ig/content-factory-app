@@ -14,8 +14,8 @@ const fingerprint = (...values: unknown[]) => createHash('sha256').update(JSON.s
 const denied = { ai: false, telegram: false, agents: false };
 type Access = {
   ai: boolean; telegram: boolean; agents: boolean;
-  aiRecipient?: string; telegramChatId?: string;
-  aiGrantedAt?: Date | null; telegramGrantedAt?: Date | null; agentsGrantedAt?: Date | null;
+  aiRecipient?: string;
+  aiGrantedAt?: Date | null;
 };
 
 async function aiRecipient(org: string) {
@@ -39,7 +39,7 @@ async function current(db: Db, organizationId: string, integrationId: string, ac
   const principal = auth?.authorizedBy;
   const membership = (userId?: string | null) => userId ? db.userOrganization.findFirst({
     where: { organizationId, userId, disabled: false, user: { activated: true, blockedAt: null } },
-    select: { role: true, user: { select: { telegramChatId: true } } },
+    select: { role: true },
   }) : null;
   const owner = await membership(principal);
   const caller = actor && actor === principal ? owner : await membership(actor);
@@ -47,32 +47,19 @@ async function current(db: Db, organizationId: string, integrationId: string, ac
     !channel.inBetweenSteps && !!auth?.lastVerifiedAt && !auth.invalidSince;
   const raw = auth?.dataConsent as { issuance?: string; version?: string; choices?: Choices } | null;
   const choices = raw?.version === version && raw.choices ? raw.choices : {};
-  const chat = owner?.user.telegramChatId || '';
-  const telegramReady = /^[1-9]\d*$/.test(chat);
   const recipient = actor || choices.ai?.granted ? await aiRecipient(organizationId) : '';
-  const destinations = {
-    ai: recipient, telegram: telegramReady ? fingerprint('telegram', organizationId, chat) : '',
-    agents: 'authenticated-workspace-mcp-read-only-v1',
-  };
-  const grantedAt = (purpose: YouTubePurpose) => {
-    const receipt = choices[purpose];
-    if (!active || !receipt || receipt.granted !== true || receipt.actor !== principal ||
-        !destinations[purpose] || destinations[purpose] !== receipt.audience) return null;
-    const at = new Date(receipt.at);
-    return Number.isFinite(at.getTime()) ? at : null;
-  };
-  const ai = grantedAt('ai'), telegram = grantedAt('telegram'), agents = grantedAt('agents');
-  const access: Access = {
-    ai: !!ai, telegram: !!telegram, agents: !!agents, aiRecipient: recipient,
-    aiGrantedAt: ai, telegramGrantedAt: telegram, agentsGrantedAt: agents,
-    ...(telegram ? { telegramChatId: chat } : {}),
-  };
+  const destinations = { ai: recipient, telegram: '', agents: '' };
+  const receipt = choices.ai;
+  const at = receipt && new Date(receipt.at);
+  const ai = active && receipt?.granted === true && receipt.actor === principal &&
+    recipient && recipient === receipt.audience && at && Number.isFinite(at.getTime()) ? at : null;
+  const access: Access = { ...denied, ai: !!ai, aiRecipient: recipient, aiGrantedAt: ai };
   // No Telegram address, API key, Google account ID or operator credentials reach web clients.
   const snapshot = {
     enabled: true, canGrant: active && actor === principal,
     canRevoke: !!caller && (actor === principal || caller.role === 'ADMIN' || caller.role === 'SUPERADMIN'),
-    needsReconnect: !active, aiRecipient: recipient, telegramReady, agentsReady: true,
-    ai: !!ai, telegram: !!telegram, agents: !!agents,
+    needsReconnect: !active, aiRecipient: recipient, telegramReady: false, agentsReady: false,
+    ...denied, ai: !!ai,
     revision: fingerprint(version, organizationId, integrationId, principal, raw, destinations),
     pendingWithdrawal: YOUTUBE_PURPOSES.filter(p => choices[p]?.granted && !access[p]),
   };
@@ -106,11 +93,11 @@ export async function decideYouTubeConsent(
     const { snapshot, destinations, choices, principal } = resolved;
     const { purpose, granted } = input;
     if (input.revision !== snapshot.revision) throw new ConflictException('STALE_YOUTUBE_CONSENT');
-    if (granted ? (!snapshot.canGrant || !destinations[purpose]) : !snapshot.canRevoke) {
+    if (granted ? (purpose !== 'ai' || !snapshot.canGrant || !destinations.ai) : !snapshot.canRevoke) {
       throw new ForbiddenException();
     }
     const at = new Date().toISOString();
-    const decision: Decision = { granted, actor, at, audience: destinations[purpose] };
+    const decision: Decision = { granted, actor, at, audience: granted ? destinations.ai : choices[purpose]?.audience ?? '' };
     const result = await tx.youTubeAuthorization.updateMany({
       where: { integrationId: id, organizationId: org, authorizedBy: principal ?? null },
       data: { dataConsent: { version, issuance: randomUUID(), choices: { ...choices, [purpose]: decision } } },

@@ -13,6 +13,7 @@ const {
   loadCapabilityModule,
   loadRegistry,
   permissionsService,
+  servicesFrom,
 } = require('./helpers/agent-capabilities.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -147,12 +148,7 @@ describe('default native Mastra 1.78 product path and acceptance matrix (on0i.7)
       },
     };
 
-    const services = (token) => {
-      if (token?.name === 'PieceService') {
-        return fakePieceService;
-      }
-      return {};
-    };
+    const services = servicesFrom({ PieceService: fakePieceService });
     const gate = new registry.DoorPolicyGate(permissionsService());
 
     const chatTools = registry.buildMastraCapabilityTools(

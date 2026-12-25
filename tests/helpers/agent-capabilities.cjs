@@ -1914,8 +1914,22 @@ const aiSettingsFixtures = () => {
   };
 };
 
+// The shared catalogue exercises an ordinary workspace without YouTube data.
+// Provider-boundary tests supply their own PrismaService with real source rows.
+const ordinaryWorkspace = {
+  integration: { findFirst: async () => null },
+  audienceCommentThread: { findFirst: async () => null, findMany: async () => [] },
+  audienceCommentDraft: { findFirst: async () => null },
+  analyticsTrackedPost: { findFirst: async () => null },
+  socialFactoryRecord: { findFirst: async () => null, findMany: async () => [] },
+  contentLead: { findFirst: async () => null },
+  contentPiece: { findFirst: async () => null },
+  contentDerivation: { findFirst: async () => null },
+};
+
 /** A resolver the way Nest's `ModuleRef` would answer, by class name. */
 const servicesFrom = (map) => (token) => {
+  if (token?.name === 'PrismaService' && !Object.hasOwn(map, token.name)) return ordinaryWorkspace;
   const instance = map[token?.name];
   if (!instance) throw new Error(`No fake for ${token?.name}`);
   return instance;
@@ -2001,6 +2015,7 @@ module.exports = {
   INJECTION,
   IDENTITY,
   fixtures,
+  ordinaryWorkspace,
   servicesFrom,
   requestContextFor,
   executeTool,

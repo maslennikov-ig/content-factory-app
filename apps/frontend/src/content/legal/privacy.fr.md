@@ -1,6 +1,6 @@
 ---
 title: Avis de confidentialité
-updated: 2026-12-21
+updated: 2026-12-25
 language: fr
 ---
 
@@ -165,13 +165,13 @@ Pour les fonctions de résultats et d'analyse, nous récupérons des information
 
 Lors de la publication, le service transmet à YouTube la vidéo, la miniature si elle est fournie, le titre, la description, les tags, la catégorie et les paramètres de visibilité et d'audience. Pour publier des commentaires ou des réponses, il transmet le texte et l'identifiant de la vidéo ou du commentaire concerné. La collecte de commentaires est activée par défaut pour les chaînes YouTube connectées. Le mode de réponse par défaut de l'espace de travail est manuel.
 
-Les fonctionnalités facultatives ne transmettent par défaut les commentaires YouTube ni aux fournisseurs d’IA, ni à Telegram, ni aux agents externes. Il reste possible de recevoir des commentaires et d’y répondre manuellement. La personne qui a connecté la chaîne doit accorder explicitement et séparément chacune des autorisations suivantes dans les paramètres de commentaires de cette chaîne.
+Vous gérez vos chaînes YouTube dans l’application web de Content Factory. Vous pouvez y programmer la publication de vidéos, consulter les statistiques et gérer les commentaires. En arrière-plan, Content Factory synchronise les données de la chaîne et publie les vidéos selon votre calendrier. Aucune API externe de Content Factory, aucun client MCP, agent, système de validation dans Telegram ou outil d’automatisation tiers ne peut accéder aux données d’une chaîne YouTube ni agir sur celle-ci, même avec une autorisation antérieure.
 
-- Préparation de réponses par l’IA. Les textes des commentaires, les données sur les auteurs, l’historique des discussions, les publications associées et les instructions de l’espace de travail peuvent être transmis au destinataire affiché dans les paramètres, directement à OpenAI ou à OpenAI via OpenRouter, pour préparer des brouillons soumis à une validation humaine.
-- Validations dans Telegram. Les textes des commentaires, les données sur les auteurs, la chaîne et les publications ainsi que les brouillons de réponse ne peuvent être envoyés pour validation qu’au chat Telegram personnel lié au compte qui a connecté la chaîne.
-- Agents externes. Les clients MCP authentifiés et autorisés par l’espace de travail peuvent lire, via les outils auxquels ils ont accès, les commentaires, les auteurs, les fils de discussion et le contexte des publications d’une chaîne YouTube ou d’un fil explicitement sélectionné et autorisé.
+Vous pouvez répondre manuellement aux commentaires YouTube. La rédaction de brouillons par IA est désactivée par défaut. Pour l’activer, la personne qui a connecté la chaîne doit donner son consentement explicite et distinct dans les paramètres des commentaires de cette chaîne. Même en mode semi-automatique, l’IA se limite à préparer des brouillons. Une personne doit approuver et envoyer chaque réponse dans l’application web.
 
-La personne qui a connecté la chaîne ou un administrateur de l’espace de travail peut révoquer chaque autorisation séparément dans les paramètres de la même chaîne. La révocation met fin aux accès et transferts futurs via cette fonctionnalité. Elle ne permet pas de récupérer les copies déjà reçues par les fournisseurs ou les clients externes. Un changement de destinataire ou d’autorisation d’accès peut aussi rendre l’autorisation inactive.
+Préparation de réponses par l’IA. Les textes des commentaires, les données sur les auteurs, l’historique des discussions, les publications associées et les instructions de l’espace de travail peuvent être transmis au destinataire affiché dans les paramètres, directement à OpenAI ou à OpenAI via OpenRouter, pour préparer des brouillons soumis à une validation humaine.
+
+La personne qui a connecté la chaîne ou un administrateur de l’espace de travail peut retirer ce consentement dans les paramètres de la chaîne. Les transferts de données pour la rédaction de brouillons cessent alors. Les copies déjà reçues par les fournisseurs ne peuvent pas être récupérées. Un changement de destinataire ou d’autorisation peut aussi invalider le consentement.
 
 Les commentaires YouTube ne servent pas à identifier ou évaluer des prospects, à dégager des idées de contenu ni à apprendre à partir des modifications. Les brouillons de réponse et les traces d’envoi sont conservés pour gérer les commentaires. Consultez les [Règles de confidentialité de Google](https://policies.google.com/privacy) pour le traitement des données par Google.
 

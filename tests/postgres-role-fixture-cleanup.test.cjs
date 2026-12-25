@@ -7,18 +7,18 @@ const {
 } = require('./helpers/postgres-role-fixture.cjs');
 const id = 'a'.repeat(64),
   owner = 'a'.repeat(8) + '-aaaa-aaaa-aaaa-' + 'a'.repeat(12);
-function inspection(ownerValue = owner) {
+function inspection(ownerValue = owner, token) {
   return {
     Id: id,
     Config: {
       Image: 'postgres:17-alpine',
-      Labels: { [ownerLabel]: ownerValue, [producerLabel]: producer },
+      Labels: { [ownerLabel]: ownerValue, [producerLabel]: producer, 'ru.content-factory.test-start': token },
     },
     Mounts: [
       {
         Type: 'volume',
         Destination: '/var/lib/postgresql/data',
-        Name: 'owned-anonymous',
+        Name: 'e'.repeat(64),
       },
     ],
   };
@@ -28,12 +28,19 @@ describe('exact-owned PostgreSQL fixture teardown', () => {
     'removes anonymous volume after %s and nothing foreign',
     () => {
       let fixture;
+      let removed = false;
+      let token;
       const run = jest.fn((...args) => {
-        if (args[0] === 'run') return { status: 0, stdout: id };
+        if (args[0] === 'rm') removed = true;
+        if (args[0] === 'inspect' && removed) return { status: 1, stderr: 'No such container' };
+        if (args[0] === 'run') {
+          token = args.find(arg => arg.startsWith('ru.content-factory.test-start=')).split('=')[1];
+          return { status: 0, stdout: id };
+        }
         if (args[0] === 'inspect')
           return {
             status: 0,
-            stdout: JSON.stringify([inspection(fixture.owner)]),
+            stdout: JSON.stringify([inspection(fixture.owner, token)]),
           };
         return { status: 0 };
       });

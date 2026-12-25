@@ -45,7 +45,7 @@ function createMemoryEnv() {
         return it && it.organizationId === where.organizationId ? it : null;
       },
       findMany: async ({ where }) =>
-        [...integrations.values()].filter((i) => i.organizationId === where.organizationId && (!where.disabled || !i.disabled)),
+        [...integrations.values()].filter((i) => i.organizationId === where.organizationId && (!where.disabled || !i.disabled) && (!where.id || where.id === i.id || where.id.in?.includes(i.id)) && (!where.providerIdentifier || where.providerIdentifier === i.providerIdentifier || where.providerIdentifier.not && where.providerIdentifier.not !== i.providerIdentifier)),
     },
     analyticsTrackedPost: {
       findFirst: async ({ where }) => trackedPosts.find((post) =>
@@ -240,7 +240,7 @@ function createMemoryEnv() {
     audienceCommentFeedbackEvent: {
       findFirst: async ({ where }) => feedback.find(f => f.organizationId === where.organizationId && f.id === where.id && (!where.integrationId || where.integrationId === f.integrationId)) ?? null,
       create: async ({ data }) => { const row = { id: nextId('fb'), createdAt: new Date(), revertedAt: null, ...data }; feedback.push(row); return row; },
-      findMany: async ({ where }) => feedback.filter((f) => f.organizationId === where.organizationId && (!where.integrationId || f.integrationId === where.integrationId) && f.revertedAt === null),
+      findMany: async ({ where }) => feedback.filter((f) => f.organizationId === where.organizationId && (!where.integrationId || f.integrationId === where.integrationId || where.integrationId.in?.includes(f.integrationId)) && f.revertedAt === null),
       updateMany: async ({ where, data }) => {
         let count = 0;
         for (const f of feedback) {
@@ -325,6 +325,7 @@ function buildServices(prisma, adapterMap, refresh = jest.fn()) {
   });
 
   const repo = new AudienceCommentsRepository(prisma);
+  jest.spyOn(repo, 'getYouTubeConsent').mockResolvedValue({ ai: false, telegram: false, agents: false });
   const registry = new CommentProviderRegistry();
   const policy = new AudienceCommentsPolicyService(repo, prisma, registry);
   const context = new AudienceCommentsContextService(prisma, repo);
@@ -343,11 +344,11 @@ describe('audience comments end-to-end acceptance scenarios', () => {
   test('restricted YouTube comments are collected and answered locally but cannot generate or reuse AI replies', async () => {
     const previous = process.env.CF_YOUTUBE_RESTRICT_API_DATA;
     try {
-      delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
+      process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
       const env = createMemoryEnv();
       const replyToComment = jest.fn(async () => ({ externalReplyId: 'owner-reply' }));
       const svc = buildServices(env.prisma, { youtube: { replyToComment } });
-      jest.spyOn(svc.repo, 'getYouTubeConsent').mockResolvedValue({ ai: false, telegram: false, agents: false });
+      svc.repo.getYouTubeConsent.mockResolvedValue({ ai: true, telegram: false, agents: false, aiGrantedAt: new Date(0), aiRecipient: 'OpenAI' });
       const post = { externalPostId: 'video' };
       const thread = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', post, {
         externalCommentId: 'viewer-comment', externalThreadId: 'viewer-comment',
@@ -360,7 +361,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
         modelRunner: { generate: async () => ({ text: 'Old model reply', provider: 'mock', modelId: 'mock', costUsd: 0 }) },
       });
       const approved = await svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', oldDraft.draft.id);
-      process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
+      svc.repo.getYouTubeConsent.mockResolvedValue({ ai: false, telegram: false, agents: false });
 
       const effective = await svc.policy.resolveEffectivePolicy('org-a', { integrationId: 'ch-yt' });
       expect(effective).toMatchObject({ mode: 'MANUAL', dataRestricted: true, enabledForAutoReply: false, rules: {
@@ -382,10 +383,13 @@ describe('audience comments end-to-end acceptance scenarios', () => {
       await expect(svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', oldDraft.draft.id)).rejects.toMatchObject({ status: 409 });
       await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: oldDraft.draft.id, expectedDigest: approved.approvedDigest })).rejects.toMatchObject({ status: 409 });
       env.drafts.get(oldDraft.draft.id).createdAt = new Date(Date.now() - 10_000);
-      const currentConsent = { ai: true, telegram: false, agents: true, aiGrantedAt: new Date(), aiRecipient: 'OpenAI' };
+      const currentConsent = { ai: true, telegram: true, agents: true, aiGrantedAt: new Date(), aiRecipient: 'OpenAI' };
       svc.repo.getYouTubeConsent.mockResolvedValue(currentConsent);
       await expect(svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'CHANNEL', integrationId: 'ch-yt', mode: 'SEMI_AUTOMATIC' })).resolves.toMatchObject({ mode: 'SEMI_AUTOMATIC' });
       await expect(svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'CHANNEL', integrationId: 'ch-yt', mode: 'AUTOMATIC' })).rejects.toMatchObject({ status: 400 });
+      expect(await svc.policy.resolveEffectivePolicy('org-a', { integrationId: 'ch-yt' })).toMatchObject({
+        telegramAllowed: false, agentsAllowed: false, rules: { telegramNotifications: { mode: 'OFF' } },
+      });
       await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: oldDraft.draft.id })).rejects.toMatchObject({ status: 409 });
       const consentedGenerate = jest.fn(async () => ({ text: 'Consented suggested reply', provider: 'mock', modelId: 'mock', costUsd: 0 }));
       const consentedDraft = await svc.sync.generateDraftForThread('org-a', thread.threadId, { source: 'AI_ON_DEMAND', modelRunner: { generate: consentedGenerate } });
@@ -393,7 +397,12 @@ describe('audience comments end-to-end acceptance scenarios', () => {
       expect(consentedDraft).toMatchObject({ draftCreated: true, autoScheduled: false });
       expect(consentedDraft.draft.triageCategory).toBeNull();
       expect(await svc.repo.findThreadById('org-a', thread.threadId)).toMatchObject({ category: null, isPotentialLead: false, leadScore: null });
+      await expect(svc.delivery.approveDraft('org-a', 'owner', 'TELEGRAM', consentedDraft.draft.id)).rejects.toMatchObject({ status: 409 });
       const consentedApproval = await svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', consentedDraft.draft.id);
+      const send = { draftId: consentedDraft.draft.id, expectedDigest: consentedApproval.approvedDigest };
+      await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'TELEGRAM', send)).rejects.toMatchObject({ status: 409 });
+      await expect(svc.delivery.sendApprovedDraft('org-a', null, 'WEB_UI', send)).rejects.toMatchObject({ status: 409 });
+      await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: send.draftId })).rejects.toMatchObject({ status: 409 });
       svc.repo.getYouTubeConsent.mockResolvedValue({ ai: false, telegram: false, agents: false });
       await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', { draftId: consentedDraft.draft.id, expectedDigest: consentedApproval.approvedDigest })).rejects.toMatchObject({ status: 409 });
       svc.repo.getYouTubeConsent.mockResolvedValue({ ...currentConsent, aiGrantedAt: new Date(Date.now() + 10_000) });
@@ -416,16 +425,40 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     }
   });
 
+  test('YouTube semi-automatic drafts require a fresh authenticated web send', async () => {
+    const env = createMemoryEnv();
+    const replyToComment = jest.fn(async () => ({ externalReplyId: 'owner-reply' }));
+    const svc = buildServices(env.prisma, { youtube: { replyToComment } });
+    svc.repo.getYouTubeConsent.mockResolvedValue({ ai: true, aiGrantedAt: new Date(0), aiRecipient: 'OpenAI' });
+    await svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'CHANNEL', integrationId: 'ch-yt', mode: 'SEMI_AUTOMATIC' });
+    const { threadId } = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', { externalPostId: 'video' }, {
+      externalThreadId: 'm', externalCommentId: 'm', bodyText: 'Когда?', publishedAt: new Date(), remoteState: 'VISIBLE',
+    }, { isHistoricalBackfill: false });
+    const { draft } = await svc.sync.generateDraftForThread('org-a', threadId, {
+      source: 'AI_SEMI_AUTO',
+      modelRunner: { generate: async () => ({ text: 'Завтра!', provider: 'mock', modelId: 'mock', costUsd: 0 }) },
+    });
+    const approval = await svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', draft.id);
+    expect(replyToComment).not.toHaveBeenCalled();
+    const send = { draftId: draft.id, expectedDigest: approval.approvedDigest };
+    env.drafts.get(draft.id).approvedVia = 'TELEGRAM';
+    await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', send)).rejects.toMatchObject({ status: 409 });
+    await svc.delivery.approveDraft('org-a', 'owner', 'WEB_UI', draft.id);
+    await expect(svc.delivery.sendApprovedDraft('org-a', 'owner', 'WEB_UI', send)).resolves.toMatchObject({ delivery: { status: 'SENT' } });
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+  });
+
   test('intake is tenant and channel scoped, independent of publishing and automation settings', async () => {
     const env = createMemoryEnv();
     const listChannelComments = jest.fn(async () => ({ comments: [], hasMore: false }));
     const svc = buildServices(env.prisma, { youtube: { listChannelComments } });
+    svc.repo.getYouTubeConsent.mockResolvedValue({ ai: true, aiGrantedAt: new Date(0), aiRecipient: 'OpenAI' });
     const set = (enabled, org = 'org-a') => svc.policy.setIntake(org, 'admin', 'ch-yt', enabled);
     await expect(set(false, 'org-b')).rejects.toMatchObject({ status: 400 });
-    await svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'WORKSPACE_DEFAULT', mode: 'AUTOMATIC' });
+    await svc.policy.updatePolicy('org-a', 'admin', 'USER', { scopeType: 'WORKSPACE_DEFAULT', mode: 'SEMI_AUTOMATIC' });
     await set(false);
     const policy = () => svc.policy.resolveEffectivePolicy('org-a', { integrationId: 'ch-yt' });
-    expect(await policy()).toMatchObject({ mode: 'AUTOMATIC', enabledForAutoReply: false, paused: true });
+    expect(await policy()).toMatchObject({ mode: 'SEMI_AUTOMATIC', enabledForAutoReply: false, paused: true });
     expect(await svc.sync.syncChannel('org-a', 'ch-yt', { isBackfill: true })).toMatchObject({ skipped: true, reason: 'INTAKE_DISABLED' });
     expect(listChannelComments).not.toHaveBeenCalled();
     const { channels } = await svc.policy.listSettingsOverview('org-a');
@@ -433,7 +466,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     expect(channels[1].intakeEnabled).toBe(true);
     expect(env.integrations.get('ch-yt').disabled).toBe(false);
     await set(true);
-    expect(await policy()).toMatchObject({ mode: 'AUTOMATIC', enabledForAutoReply: true, activatedAt: expect.any(Date) });
+    expect(await policy()).toMatchObject({ mode: 'SEMI_AUTOMATIC', enabledForAutoReply: false, activatedAt: expect.any(Date) });
     expect(await svc.sync.syncChannel('org-a', 'ch-yt')).toMatchObject({ok:true});
     expect(listChannelComments).toHaveBeenCalledTimes(1);
   });
@@ -606,6 +639,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
 
   test('a publication belongs to its tenant and channel, global resume advances its activation boundary', async () => {
     const env = createMemoryEnv();
+    env.integrations.get('ch-yt').providerIdentifier = 'instagram';
     const svc = buildServices(env.prisma, {});
     env.trackedPosts.push({ organizationId:'org-a', integrationId:'ch-yt', id:'tracked-1' });
     const scope = {scopeType:'PUBLICATION',trackedPostId:'tracked-1',integrationId:'ch-yt',mode:'AUTOMATIC'};
@@ -622,24 +656,25 @@ describe('audience comments end-to-end acceptance scenarios', () => {
   });
   test('full lifecycle: manual, semi-auto, auto, escalation, dedup, stale invalidation, timeout reconcile, tenant isolation, budget, pause, learning, leads & ideas', async () => {
     const env = createMemoryEnv();
+    env.integrations.get('ch-yt').providerIdentifier = 'instagram';
     const sentCalls = [];
     let remoteList = [];
     let nextReplyShouldTimeout = false;
 
-    const ytAdapter = {
-      identifier: 'youtube',
+    const instagramAdapter = {
+      identifier: 'instagram',
       listComments: async () => ({ comments: remoteList, hasMore: false }),
       listThread: async () => ({ comments: remoteList, hasMore: false }),
       replyToComment: async (_auth, req) => {
         if (nextReplyShouldTimeout) {
           nextReplyShouldTimeout = false;
-          throw new svc.pTypes.CommentProviderError('temporary_failure', 'youtube', 'timeout', { uncertain: true, providerErrorCode: 'NETWORK_TIMEOUT' });
+          throw new svc.pTypes.CommentProviderError('temporary_failure', 'instagram', 'timeout', { uncertain: true, providerErrorCode: 'NETWORK_TIMEOUT' });
         }
         sentCalls.push(req);
-        return { externalReplyId: `yt-r-${sentCalls.length}`, externalReplyUrl: 'https://youtube.com/watch?v=v1' };
+        return { externalReplyId: `yt-r-${sentCalls.length}`, externalReplyUrl: 'https://instagram.com/watch?v=v1' };
       },
     };
-    const svc = buildServices(env.prisma, { youtube: ytAdapter });
+    const svc = buildServices(env.prisma, { instagram: instagramAdapter });
     const capturedPrompts = [];
     const modelRunner = {
       generate: async (p) => {
@@ -655,7 +690,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     ];
     const s1 = await svc.sync.syncChannel('org-a', 'ch-yt', {
       isBackfill: false,
-      posts: [{ externalPostId: 'v1', contentPieceId: 'piece-1', title: 'Сравнение ИИ', url: 'https://youtube.com/watch?v=v1' }],
+      posts: [{ externalPostId: 'v1', contentPieceId: 'piece-1', title: 'Сравнение ИИ', url: 'https://instagram.com/watch?v=v1' }],
       modelRunner,
     });
     expect(s1.ingestedCount).toBe(1);
@@ -728,7 +763,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     await svc.sync.syncChannel('org-a', 'ch-yt', { posts: [{ externalPostId: 'v1', title: 'Сравнение ИИ' }], modelRunner });
     const extThread = [...env.threads.values()].find((t) => t.externalThreadId === 'c-ext');
     // Switch to manual reply from platform
-    remoteList.push({ externalCommentId: 'owner-ext-99', externalThreadId: 'c-ext', parentExternalCommentId: 'c-ext', authorName: 'Owner', bodyText: 'Уже ответил на YouTube!', isChannelOwner: true, remoteState: 'VISIBLE', publishedAt: new Date(Date.now() + 16000) });
+    remoteList.push({ externalCommentId: 'owner-ext-99', externalThreadId: 'c-ext', parentExternalCommentId: 'c-ext', authorName: 'Owner', bodyText: 'Уже ответил на Instagram!', isChannelOwner: true, remoteState: 'VISIBLE', publishedAt: new Date(Date.now() + 16000) });
     const syncExt = await svc.sync.syncChannel('org-a', 'ch-yt', { posts: [{ externalPostId: 'v1', title: 'Сравнение ИИ' }], modelRunner });
     expect(syncExt.externallyAnsweredCount).toBe(1);
     expect([...env.threads.values()].find((t) => t.id === extThread.id).status).toBe('EXTERNALLY_ANSWERED');
@@ -743,17 +778,17 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     expect(timeoutRes.uncertain).toBe(true);
     expect(timeoutRes.delivery.status).toBe('UNCERTAIN');
     await expect(svc.delivery.sendManualReply('org-a', 'user-1', 'WEB_UI', { threadId: toThread.id, text: 'Повтор' })).rejects.toMatchObject({status:409});
-    const savedListThread = ytAdapter.listThread;
-    delete ytAdapter.listThread;
+    const savedListThread = instagramAdapter.listThread;
+    delete instagramAdapter.listThread;
     remoteList.push({ externalCommentId: 'other-owner', externalThreadId: 'another-thread', authorName: 'Owner', bodyText: 'Да, REST и MCP!', isChannelOwner: true, remoteState: 'VISIBLE', publishedAt: new Date() });
-    const previousList = ytAdapter.listComments;
-    ytAdapter.listComments = async () => ({comments:remoteList,hasMore:true});
+    const previousList = instagramAdapter.listComments;
+    instagramAdapter.listComments = async () => ({comments:remoteList,hasMore:true});
     expect(await svc.delivery.reconcileDelivery('org-a','user-1',timeoutRes.delivery.id)).toMatchObject({status:'UNCERTAIN',changed:false});
-    ytAdapter.listComments = previousList;
-    ytAdapter.listThread = savedListThread;
+    instagramAdapter.listComments = previousList;
+    instagramAdapter.listThread = savedListThread;
     // Simulate reply actually landed remotely despite timeout
     remoteList.push({ externalCommentId: 'landed-1', externalThreadId: 'c-to', authorName: 'Owner', bodyText: 'Да, REST и MCP!', isChannelOwner: true, remoteState: 'VISIBLE', publishedAt: new Date() });
-    ytAdapter.listThread = async () => ({ comments: remoteList, hasMore: true, nextCursor: 'another-page' });
+    instagramAdapter.listThread = async () => ({ comments: remoteList, hasMore: true, nextCursor: 'another-page' });
     const reconciled = await svc.delivery.reconcileDelivery('org-a', 'user-1', timeoutRes.delivery.id);
     expect(reconciled.status).toBe('RECONCILED_SENT');
     expect(reconciled.duplicatePrevented).toBe(true);
@@ -882,6 +917,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
     const replyToComment = jest.fn();
     const adapter = { identifier: 'youtube', replyToComment };
     const svc = buildServices(env.prisma, { youtube: adapter });
+    svc.repo.getYouTubeConsent.mockResolvedValue({ ai: true, aiGrantedAt: new Date(0), aiRecipient: 'OpenAI' });
     const post = { externalPostId: 'v1', title: 'Публикация' };
     const original = { externalCommentId: 'c1', externalThreadId: 'c1', authorName: 'Ольга', bodyText: 'Где скачать инструкцию?', isChannelOwner: false, remoteState: 'VISIBLE', publishedAt: new Date() };
     const initial = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', post, original, { isHistoricalBackfill: false });
@@ -910,6 +946,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
 
   test.each(['manual/manual', 'draft/draft', 'manual/draft'])('competing %s actions claim a viewer comment only once', async (pair) => {
     const env = createMemoryEnv();
+    env.integrations.get('ch-yt').providerIdentifier = 'instagram';
     let releaseProvider;
     let firstProviderCall;
     const waitForRelease = new Promise((resolve) => { releaseProvider = resolve; });
@@ -919,10 +956,10 @@ describe('audience comments end-to-end acceptance scenarios', () => {
       await waitForRelease;
       return { externalReplyId: `sent-${request.parentExternalCommentId}` };
     });
-    const svc = buildServices(env.prisma, { youtube: { identifier: 'youtube', replyToComment } });
+    const svc = buildServices(env.prisma, { instagram: { identifier: 'instagram', replyToComment } });
     const post = { externalPostId: 'v1', title: 'Публикация' };
     const comment = { externalCommentId: 'comment-1', externalThreadId: 'thread-1', bodyText: 'Первый вопрос?', authorName: 'Ольга', isChannelOwner: false, remoteState: 'VISIBLE', publishedAt: new Date('2030-01-01T10:00:00Z') };
-    const { threadId } = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', post, comment, { isHistoricalBackfill: false });
+    const { threadId } = await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'instagram', post, comment, { isHistoricalBackfill: false });
     const send = async (kind, index) => {
       const text = `Ответ ${index}`;
       if (kind === 'manual') return svc.delivery.sendManualReply('org-a', 'user-1', 'WEB_UI', { threadId, text, idempotencyKey: `manual-${index}` });
@@ -936,7 +973,7 @@ describe('audience comments end-to-end acceptance scenarios', () => {
 
     // A follow-up can arrive even while the first provider call is outstanding.
     const followup = { ...comment, externalCommentId: 'comment-2', bodyText: 'Второй вопрос?', publishedAt: new Date('2030-01-01T10:01:00Z') };
-    await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'youtube', post, followup, { isHistoricalBackfill: false });
+    await svc.sync.ingestRemoteComment('org-a', 'ch-yt', 'instagram', post, followup, { isHistoricalBackfill: false });
     await expect(svc.delivery.sendManualReply('org-a', 'user-1', 'WEB_UI', { threadId, text: 'Рано отвечать повторно.' })).rejects.toMatchObject({ status: 409, response: { code: 'COMMENT_REPLY_PENDING' } });
     releaseProvider();
     const results = await competing;
@@ -993,10 +1030,11 @@ describe('audience comments end-to-end acceptance scenarios', () => {
 
   test('emergency pause returns scheduled replies to human approval and resume cannot send them', async () => {
     const env = createMemoryEnv();
+    env.integrations.get('ch-yt').providerIdentifier = 'instagram';
     const svc = buildServices(env.prisma, {});
     await svc.policy.updatePolicy('org-a','admin','USER',{scopeType:'WORKSPACE_DEFAULT',mode:'AUTOMATIC'});
     await expect(svc.policy.pauseAutomation('org-a','admin','USER',{integrationId:'ch-b'})).rejects.toMatchObject({status:400});
-    const thread = await svc.repo.upsertThread({ organizationId:'org-a', integrationId:'ch-yt', platform:'youtube', externalPostId:'post', externalThreadId:'thread', latestCommentAt:new Date() });
+    const thread = await svc.repo.upsertThread({ organizationId:'org-a', integrationId:'ch-yt', platform:'instagram', externalPostId:'post', externalThreadId:'thread', latestCommentAt:new Date() });
     const draft = await svc.repo.createDraft({
       organizationId:'org-a',integrationId:'ch-yt',threadId:thread.id,targetExternalCommentId:'c1',
       targetCommentHash:'hash',source:'AI_AUTO',status:'APPROVED',approvedVia:'AUTO_WORKER',

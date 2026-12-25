@@ -13,7 +13,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const { MockLanguageModelV3 } = require('ai/test');
 const { convertArrayToReadableStream } = require('@ai-sdk/provider-utils/test');
-const { loadCapabilityModule } = require('./agent-capabilities.cjs');
+const { loadCapabilityModule, ordinaryWorkspace } = require('./agent-capabilities.cjs');
 const { loadTypeScriptModule } = require('./load-ts-module.cjs');
 const { helpFaqMarkdown } = loadTypeScriptModule('libraries/nestjs-libraries/src/help/help-faq.questions.ts');
 
@@ -344,8 +344,9 @@ async function createRuntime(options = {}) {
   const service = new MastraService(
     {
       get: (token) =>
-        token === PrismaService
+        token.name === 'PrismaService'
           ? {
+              ...ordinaryWorkspace,
               userOrganization: {
                 findUnique: async (query) => {
                   membershipReads.push(query);

@@ -231,6 +231,7 @@ describe('Audience inbox', () => {
     expect(model.restrictedScope([restricted])).toBe(true);
     const other = { ...restricted, provider: 'telegram' };
     expect(model.dataRestricted(other)).toBe(false);
+    expect(model.telegramAllowed(other)).toBe(true);
     expect(model.restrictedScope([restricted, other])).toBe(false);
     const request = jest.fn().mockResolvedValue({ delivery: { status: 'SENT' } });
     await expect(model.submitReply(request, old, 'Approve old', 'approve', 'token', restricted))
@@ -246,7 +247,7 @@ describe('Audience inbox', () => {
     const channelWithConsent = {
       ...channel, provider: 'youtube', dataRestricted: true,
       aiAllowed: true, aiGrantedAt: '2026-01-02T00:00:00Z',
-      telegramAllowed: false,
+      telegramAllowed: true,
     };
     const old = { ...draft, createdAt: '2026-01-01T00:00:00Z' };
     const current = { ...draft, createdAt: '2026-01-03T00:00:00Z' };

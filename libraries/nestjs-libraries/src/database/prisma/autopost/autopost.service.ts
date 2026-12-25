@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { isYouTubeDataRestricted } from '../../../integrations/youtube-data-policy';
 import { AutopostRepository } from '@contentfactory/nestjs-libraries/database/prisma/autopost/autopost.repository';
 import {
   AutopostDraftV2Dto,
@@ -47,6 +48,9 @@ import { BrandProfileContextService } from '@contentfactory/nestjs-libraries/con
 import type { ResolvedBrandProfileContextV1 } from '@contentfactory/nestjs-libraries/content-intelligence/contracts';
 import { PostsRepository } from '@contentfactory/nestjs-libraries/database/prisma/posts/posts.repository';
 const parser = new Parser();
+
+const eligibleForAutopost = (integration: Integration) =>
+  !isYouTubeDataRestricted(integration.providerIdentifier);
 
 interface WorkflowChannelsState {
   messages: BaseMessage[];
@@ -155,10 +159,48 @@ export class AutopostService {
     return this._autopostsRepository.getAutoposts(orgId);
   }
 
+  private async eligibleSettings<T extends AutopostDto>(
+    orgId: string,
+    body: T
+  ) {
+    if (!body.integrations?.length) {
+      return body;
+    }
+    const channels = await this._integrationService.getIntegrationsList(orgId);
+    const restrictedIds = new Set(
+      channels
+        .filter((channel) => !eligibleForAutopost(channel))
+        .map(({ id }) => id)
+    );
+    const integrations = body.integrations.filter(
+      ({ id }) => !restrictedIds.has(id)
+    );
+    // An empty selection means all channels for legacy RSS feeds.
+    if (!integrations.length) {
+      throw new BadRequestException('YouTube is unavailable for AutoPost.');
+    }
+    return { ...body, integrations };
+  }
+
+  private async resolveTargets(autoPost: AutoPost, allWhenEmpty: boolean) {
+    const channels = await this._integrationService.getIntegrationsList(
+      autoPost.organizationId
+    );
+    const requested: { id: string }[] =
+      JSON.parse(autoPost.integrations || '[]') || [];
+    const selectedIds = new Set(requested.map(({ id }) => id));
+    return channels.filter(
+      (channel) =>
+        eligibleForAutopost(channel) &&
+        ((allWhenEmpty && requested.length === 0) ||
+          selectedIds.has(channel.id))
+    );
+  }
+
   async createAutopost(orgId: string, body: AutopostDto, id?: string) {
     const data = await this._autopostsRepository.createAutopost(
       orgId,
-      body,
+      await this.eligibleSettings(orgId, body),
       id
     );
 
@@ -168,11 +210,12 @@ export class AutopostService {
   }
 
   async createAutopostDraftV2(orgId: string, body: AutopostDraftV2Dto) {
+    const settings = await this.eligibleSettings(orgId, body);
     const data = await this.brandProfiles.withPinnedPublishedVersionWrite(
       orgId,
       body.brandProfileVersionId,
       (client) =>
-        this._autopostsRepository.createAutopostDraftV2(client, orgId, body)
+        this._autopostsRepository.createAutopostDraftV2(client, orgId, settings)
     );
     try {
       await this.processCronV2(body.active, orgId, data.id);
@@ -483,19 +526,22 @@ export class AutopostService {
   }
 
   async schedulePost(state: WorkflowChannelsState) {
-    const nextTime = await this._postsService.findFreeDateTime(
-      state.integrations[0].organizationId
-    );
+    const integrations = state.integrations.filter(eligibleForAutopost);
+    if (!integrations.length) {
+      return;
+    }
+    const orgId = integrations[0].organizationId;
+    const nextTime = await this._postsService.findFreeDateTime(orgId);
 
     await this._postsService.createPost(
-      state.integrations[0].organizationId,
+      orgId,
       {
         date: nextTime + 'Z',
         order: makeId(10),
         shortLink: false,
         type: 'draft',
         tags: [],
-        posts: state.integrations.map((i) => ({
+        posts: integrations.map((i) => ({
           settings: {
             __type: i.providerIdentifier as any,
             title: '',
@@ -520,7 +566,7 @@ export class AutopostService {
                       id: makeId(10),
                       name: makeId(10),
                       path: state.image,
-                      organizationId: state.integrations[0].organizationId,
+                      organizationId: orgId,
                     },
                   ],
             },
@@ -629,6 +675,14 @@ export class AutopostService {
         errorCode: 'CONTENT_EVIDENCE_REQUIRED' as const,
       };
     }
+    const selected = await this.resolveTargets(autoPost, false);
+    if (!selected.length) {
+      await this._autopostsRepository.markDraftV2RequiresAttention(
+        organizationId,
+        id
+      );
+      return { type: 'draft' as const, created: false };
+    }
     let resolvedBrandProfile: ResolvedBrandProfileContextV1;
     try {
       resolvedBrandProfile = await this.brandProfileContexts.resolve(
@@ -714,20 +768,6 @@ export class AutopostService {
       };
     }
 
-    const integrations = await this._integrationService.getIntegrationsList(
-      organizationId
-    );
-    const requestedIntegrations = JSON.parse(autoPost.integrations || '[]');
-    const selected = integrations.filter((integration) =>
-      requestedIntegrations.some((item: any) => item.id === integration.id)
-    );
-    if (!selected.length) {
-      await this._autopostsRepository.markDraftV2RequiresAttention(
-        organizationId,
-        id
-      );
-      return { type: 'draft' as const, created: false };
-    }
     const nextTime = await this._postsService.findFreeDateTime(organizationId);
     const brandProfileVersionId =
       contentContext.profile.mode === 'resolved'
@@ -781,17 +821,7 @@ export class AutopostService {
       return;
     }
 
-    const integrations = await this._integrationService.getIntegrationsList(
-      getPost.organizationId
-    );
-
-    const parseIntegrations = JSON.parse(getPost.integrations || '[]') || [];
-    const neededIntegrations = integrations.filter((i) =>
-      parseIntegrations.some((ii: any) => ii.id === i.id)
-    );
-
-    const integrationsToSend =
-      parseIntegrations.length === 0 ? integrations : neededIntegrations;
+    const integrationsToSend = await this.resolveTargets(getPost, true);
     if (integrationsToSend.length === 0) {
       return;
     }

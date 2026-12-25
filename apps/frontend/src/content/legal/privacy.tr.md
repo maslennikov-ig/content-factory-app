@@ -1,6 +1,6 @@
 ---
 title: Gizlilik Bildirimi
-updated: 2026-12-21
+updated: 2026-12-25
 language: tr
 ---
 
@@ -151,13 +151,13 @@ Sonuç ve analiz özellikleri için video bilgilerini, kanal istatistiklerini ve
 
 Yayımlama sırasında hizmet YouTube'a videoyu, varsa küçük resmi, başlığı, açıklamayı, etiketleri, kategoriyi, görünürlük ve hedef kitle ayarlarını gönderir. Yorum veya yanıt yayımlamak için metni ve ilgili video veya yorum kimliğini gönderir. Bağlı YouTube kanallarında yorum toplama varsayılan olarak açıktır. Çalışma alanının varsayılan yanıt modu manueldir.
 
-İsteğe bağlı özellikler varsayılan olarak YouTube yorumlarını yapay zekâ sağlayıcılarına, Telegram'a veya haricî ajanlara göndermez. Yorumları almaya ve manuel olarak yanıtlamaya devam edebilirsiniz. Kanalı bağlayan kişi, kanalın yorum ayarlarında aşağıdaki izinlerin her birini ayrı ve açık şekilde vermelidir.
+YouTube kanallarınızı Content Factory web uygulamasında yönetirsiniz. Burada videoların yayınlanmasını planlayabilir, istatistikleri inceleyebilir ve yorumları yönetebilirsiniz. Content Factory, kanal verilerini arka planda eşitler ve videoları belirlediğiniz zamanlarda yayınlar. Daha önce izin verilmiş olsa bile Content Factory'nin hiçbir harici API'si, MCP istemcisi, ajan, Telegram onay süreci veya üçüncü taraf otomasyonu YouTube kanal verilerine erişemez ya da kanalda işlem yapamaz.
 
-- Yapay zekâ ile yanıt taslağı hazırlama. Yorum metni, yazar bilgileri, konuşma geçmişi, ilgili yayınlar ve çalışma alanı talimatları, insan incelemesine sunulacak taslakları hazırlamak için ayarlarda gösterilen alıcıya, doğrudan OpenAI'ye veya OpenRouter üzerinden OpenAI'ye gönderilebilir.
-- Telegram'da onay. Yorum metni, yazar, kanal ve yayın bilgileri ile yanıt taslakları inceleme için yalnızca kanalı bağlayan hesaba bağlı kişisel Telegram sohbetine gönderilebilir.
-- Haricî ajanlar. Kimliği doğrulanmış ve çalışma alanı tarafından yetkilendirilmiş MCP istemcileri, izin verilen araçlar üzerinden açıkça seçilmiş ve izin verilmiş bir YouTube kanalı veya konuşmanın yorumlarını, yazarlarını, konuşmalarını ve yayın bağlamını okuyabilir.
+YouTube yorumlarını elle yanıtlayabilirsiniz. Yapay zekâ ile taslak hazırlama varsayılan olarak kapalıdır. Bu özelliği açmak için kanalı bağlayan kişinin o kanalın yorum ayarlarında ayrıca açıkça onay vermesi gerekir. Yapay zekâ yarı otomatik modda bile yalnızca taslak hazırlar. Her yanıtı web uygulamasında bir kişi onaylayıp göndermelidir.
 
-Kanalı bağlayan kişi veya çalışma alanı yöneticisi, her izni aynı kanalın ayarlarında ayrı olarak geri alabilir. İzni geri almak bu özellik üzerinden gelecekteki erişimi ve veri aktarımını durdurur. Sağlayıcıların veya haricî istemcilerin önceden aldığı kopyalar geri alınamaz. Alıcı veya yetkilendirme değiştiğinde izin de devre dışı kalabilir.
+Yapay zekâ ile yanıt taslağı hazırlama. Yorum metni, yazar bilgileri, konuşma geçmişi, ilgili yayınlar ve çalışma alanı talimatları, insan incelemesine sunulacak taslakları hazırlamak için ayarlarda gösterilen alıcıya, doğrudan OpenAI'ye veya OpenRouter üzerinden OpenAI'ye gönderilebilir.
+
+Kanalı bağlayan kişi veya çalışma alanı yöneticisi, kanal ayarlarından onayı geri çekebilir. Bu durumda taslak hazırlamak için veri aktarımı durur. Sağlayıcıların daha önce aldığı kopyalar geri alınamaz. Alıcı veya yetkilendirme değiştiğinde de onay geçersiz hale gelebilir.
 
 YouTube yorumları potansiyel müşteri belirlemek veya puanlamak, içerik fikirleri çıkarmak ya da düzenlemelerden öğrenmek için kullanılmaz. Yorum işlemleri için yanıt taslakları ve gönderim kayıtları saklanır. Google'ın veri işleme uygulamaları için [Google Gizlilik Politikası](https://policies.google.com/privacy) belgesine bakın.
 

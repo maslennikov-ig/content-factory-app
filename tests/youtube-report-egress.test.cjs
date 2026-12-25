@@ -63,11 +63,13 @@ function fixture() {
   };
   return new ResultsDashboardService(repo, {}, undefined);
 }
-test('deployment opt-in cannot be overridden by a workspace argument',()=>{
+test('YouTube stays restricted with the old flag absent or disabled',()=>{
   expect(policy.isYouTubeDataRestricted('YouTube')).toBe(true);
   expect(policy.isYouTubeDataRestricted('telegram')).toBe(false);
   delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-  expect(policy.isYouTubeDataRestricted('youtube')).toBe(false);
+  expect(policy.isYouTubeDataRestricted('youtube')).toBe(true);
+  process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'false';
+  expect(policy.isYouTubeDataRestricted('youtube')).toBe(true);
 });
 test('filter source records before health counters, including unresolved channels',async()=>{
   const service=fixture();

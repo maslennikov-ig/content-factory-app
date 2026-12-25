@@ -221,7 +221,7 @@ export const analyticsPosts = defineCapability({
       .max(64)
       .optional()
       .describe(
-        'Filter by platform identifier (e.g. telegram, instagram, youtube, tiktok, threads, vk, linkedin-page, linkedin)'
+        'Filter by platform identifier (e.g. telegram, instagram, tiktok, threads, vk, linkedin-page, linkedin)'
       ),
     format: z
       .enum([

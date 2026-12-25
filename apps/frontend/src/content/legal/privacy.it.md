@@ -1,6 +1,6 @@
 ---
 title: Informativa sulla privacy
-updated: 2026-12-21
+updated: 2026-12-25
 language: it
 ---
 
@@ -160,13 +160,13 @@ Per le funzioni di risultati e analisi acquisiamo informazioni sui video, statis
 
 Al momento della pubblicazione il servizio trasmette a YouTube il video, la miniatura se fornita, il titolo, la descrizione, i tag, la categoria e le impostazioni di visibilità e pubblico. Per pubblicare commenti o risposte trasmette il testo e l'identificativo del video o commento interessato. La raccolta dei commenti è attiva per impostazione predefinita per i canali YouTube collegati. La modalità di risposta predefinita nello spazio di lavoro è manuale.
 
-Per impostazione predefinita, le funzionalità facoltative non inviano i commenti di YouTube a fornitori di IA, a Telegram o ad agenti esterni. Rimane possibile ricevere commenti e rispondere manualmente. La persona che ha collegato il canale deve concedere ciascuna delle seguenti autorizzazioni separatamente ed esplicitamente nelle impostazioni dei commenti del canale.
+Puoi gestire i canali YouTube nell’applicazione web di Content Factory, dove puoi programmare la pubblicazione dei video, consultare le statistiche e gestire i commenti. Content Factory sincronizza i dati del canale e pubblica i video secondo il tuo calendario in background. Nessuna API esterna di Content Factory, nessun client MCP, agente, sistema di approvazione su Telegram o strumento di automazione di terze parti può accedere ai dati del canale YouTube o eseguire azioni sul canale, anche in presenza di autorizzazioni precedenti.
 
-- Preparazione delle risposte tramite IA. I testi dei commenti, i dati degli autori, la cronologia delle discussioni, le pubblicazioni correlate e le istruzioni dello spazio di lavoro possono essere inviati al destinatario indicato nelle impostazioni, direttamente a OpenAI o a OpenAI tramite OpenRouter, per preparare bozze sottoposte a revisione umana.
-- Approvazioni in Telegram. I testi dei commenti, i dati degli autori, del canale e delle pubblicazioni e le bozze di risposta possono essere inviati per la revisione soltanto alla chat Telegram personale collegata all’account che ha collegato il canale.
-- Agenti esterni. I client MCP autenticati e autorizzati dallo spazio di lavoro possono leggere, tramite gli strumenti a cui hanno accesso, commenti, autori, discussioni e contesto delle pubblicazioni di un canale YouTube o di una discussione esplicitamente selezionati e autorizzati.
+Puoi rispondere manualmente ai commenti su YouTube. La preparazione di bozze con l’IA è disattivata per impostazione predefinita. Per attivarla, la persona che ha collegato il canale deve fornire un consenso esplicito e separato nelle impostazioni dei commenti del canale. Anche in modalità semiautomatica, l’IA prepara solo bozze. Una persona deve approvare e inviare ogni risposta nell’applicazione web.
 
-La persona che ha collegato il canale o un amministratore dello spazio di lavoro può revocare ogni autorizzazione separatamente nelle impostazioni dello stesso canale. La revoca interrompe accessi e trasferimenti futuri tramite tale funzionalità. Non permette di recuperare le copie già ricevute da fornitori o client esterni. Un cambiamento del destinatario o dell’autorizzazione di accesso può rendere inattiva l’autorizzazione.
+Preparazione delle risposte tramite IA. I testi dei commenti, i dati degli autori, la cronologia delle discussioni, le pubblicazioni correlate e le istruzioni dello spazio di lavoro possono essere inviati al destinatario indicato nelle impostazioni, direttamente a OpenAI o a OpenAI tramite OpenRouter, per preparare bozze sottoposte a revisione umana.
+
+La persona che ha collegato il canale o un amministratore dello spazio di lavoro può revocare il consenso nelle impostazioni del canale. La revoca interrompe l’invio di dati per la preparazione delle bozze. Le copie già ricevute dai fornitori non possono essere recuperate. Anche una modifica del destinatario o dell’autorizzazione può invalidare il consenso.
 
 I commenti di YouTube non vengono utilizzati per individuare o valutare potenziali clienti, ricavare idee di contenuto o apprendere dalle modifiche. Conserviamo le bozze di risposta e i registri di invio per la gestione dei commenti. Per il trattamento dei dati da parte di Google si veda la [Normativa sulla privacy di Google](https://policies.google.com/privacy).
 

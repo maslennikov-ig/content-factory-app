@@ -1,10 +1,6 @@
 export interface CommentConsent {
   ai: boolean;
-  telegram: boolean;
-  agents: boolean;
   aiGrantedAt?: Date | null;
-  telegramGrantedAt?: Date | null;
-  agentsGrantedAt?: Date | null;
 }
 
 export function isCurrentGrant(createdAt: Date | null | undefined, grantedAt: Date | null | undefined): boolean {
@@ -17,13 +13,6 @@ export function commentDraftAllowed(draft: { source: string; createdAt?: Date },
   );
 }
 
-export function commentViaAllowed(via: string | null | undefined, consent: CommentConsent): boolean {
-  if (via === 'WEB_UI') return true;
-  if (via === 'TELEGRAM') return consent.telegram;
-  return false;
-}
-
-export function commentApprovalAllowed(draft: { approvedVia?: string | null; approvedAt?: Date | null }, consent: CommentConsent): boolean {
-  if (draft.approvedVia === 'TELEGRAM') return consent.telegram && isCurrentGrant(draft.approvedAt, consent.telegramGrantedAt);
-  return draft.approvedVia === 'WEB_UI';
+export function commentViaAllowed(via: string | null | undefined): boolean {
+  return via === 'WEB_UI';
 }

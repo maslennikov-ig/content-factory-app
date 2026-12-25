@@ -28,7 +28,7 @@ function fixture() {
     findSyncStates: async () => [],
     writeAuditLog: async () => undefined,
   };
-  const integration = { id: 'channel', organizationId: 'org', providerIdentifier: 'youtube', name: 'Channel' };
+  const integration = { id: 'channel', organizationId: 'org', providerIdentifier: 'instagram', name: 'Channel' };
   const prisma = {
     integration: {
       findFirst: async ({ where }) => where.id === integration.id && where.organizationId === integration.organizationId ? integration : null,

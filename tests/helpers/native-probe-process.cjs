@@ -2,13 +2,28 @@
 
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { recoverProbe } = require('./disposable-docker.cjs');
+
+const fixtures = new Map([
+  ['agent-operation-postgres', ['postgres:17-alpine']],
+  ['agent-durable-recovery', ['postgres:17-alpine']],
+  ['agent-native-history-a25-a26', ['postgres:17-alpine']],
+  ['agent-research-efficiency', ['postgres:16-alpine', 'redis:7-alpine']],
+]);
 
 /** Keep native child failures readable by Jest's worker JSON transport. */
-const runProbeProcess = (file, args = [], { timeout = 200_000, env = {} } = {}) => {
+const runProbeProcess = (file, args = [], { timeout = 200_000, env = {}, execute = execFileSync, run } = {}) => {
+  const producer = path.basename(file, '.probe.cjs');
+  const images = fixtures.get(producer);
+  const childEnv = { ...process.env, ...env };
+  const ownsFixtures = images && (images.length > 1 || !childEnv.CF_TEST_PG_URL);
+  const owner = ownsFixtures ? randomUUID() : null;
+  if (owner) childEnv.CF_PROBE_OWNER = owner;
   try {
-    return execFileSync(process.execPath, [file, ...args], {
+    return execute(process.execPath, [file, ...args], {
       cwd: path.resolve(__dirname, '../..'),
-      encoding: 'utf8', timeout, env: { ...process.env, ...env },
+      encoding: 'utf8', timeout, env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
@@ -24,6 +39,13 @@ const runProbeProcess = (file, args = [], { timeout = 200_000, env = {} } = {}) 
     failure.code = error.code ?? 'PROBE_EXIT_FAILED';
     failure.status = error.status ?? null;
     failure.signal = error.signal ?? null;
+    if (owner) {
+      try {
+        recoverProbe(owner, producer, images, run);
+      } catch (cleanupError) {
+        failure.message += `\nFixture cleanup failed for owner ${owner}: ${cleanupError.message}`;
+      }
+    }
     throw failure;
   }
 };

@@ -4,15 +4,13 @@ const {
   IDENTITY, executeTool, loadRegistry, permissionsService, requestContextFor, servicesFrom,
 } = require('./helpers/agent-capabilities.cjs');
 
-const consent = jest.fn(async () => ({ai: false, telegram: false, agents: false}));
-const registry = loadRegistry({mocks: {'../../integrations/youtube-data-consent': {readYouTubeConsent: consent}}});
+const registry = loadRegistry();
 const find = id => registry.CAPABILITY_CATALOGUE.find(capability => capability.id === id);
 const yt = {id: 'yt', providerIdentifier: 'youtube', name: 'SYNTHETIC_PROTECTED_CHANNEL', profile: '@synthetic-private'};
 const tg = {id: 'tg', providerIdentifier: 'telegram', name: 'Synthetic other channel', profile: 'synthetic-public'};
 const before = process.env.CF_YOUTUBE_RESTRICT_API_DATA;
 
 afterEach(() => {
-  consent.mockImplementation(async () => ({ai: false, telegram: false, agents: false}));
   if (before === undefined) delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
   else process.env.CF_YOUTUBE_RESTRICT_API_DATA = before;
 });
@@ -74,11 +72,11 @@ test.each(['chat', 'mcp'])('%s requests a source-filtered list before determinin
   expect(JSON.stringify(output)).toContain('safe-thread');
 });
 
-test('flag may be turned on or off without rebuilding adapters', async () => {
+test('a missing or disabled deployment flag cannot expose YouTube', async () => {
   const services = {IntegrationService: {getIntegrationsForChannelList: async () => [yt, tg]}};
   delete process.env.CF_YOUTUBE_RESTRICT_API_DATA;
-  expect(JSON.stringify(await call('channels.list', 'chat', {}, services))).toContain('SYNTHETIC_PROTECTED_CHANNEL');
-  process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
+  expect(JSON.stringify(await call('channels.list', 'chat', {}, services))).not.toContain('SYNTHETIC_PROTECTED_CHANNEL');
+  process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'false';
   expect(JSON.stringify(await call('channels.list', 'chat', {}, services))).not.toContain('SYNTHETIC_PROTECTED_CHANNEL');
 });
 
@@ -101,51 +99,49 @@ test('last-mile refusal prevents a raw provider link leaking through a result', 
   expect(JSON.stringify(output)).not.toContain('SYNTHETIC_SECRET_ID');
 });
 
-test('active scoped consent enables a direct MCP read, never chat or a workspace aggregate', async () => {
+test.each(['chat', 'mcp'])('%s refuses scoped reads and bulk actions even with legacy consent', async entrance => {
   process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
-  consent.mockImplementation(async (_db, organizationId, integrationId) => ({agents: organizationId === IDENTITY.organizationId && integrationId === 'yt'}));
-  const protectedThread = {id: 'secret-thread', integrationId: 'yt', platform: 'youtube', messages: [{text: 'SYNTHETIC_PROTECTED_TEXT'}], drafts: [], externalPostUrl: 'https://youtu.be/SYNTHETIC_SECRET_ID'};
-  const findThreadById = jest.fn(async () => protectedThread);
-  const listThreads = jest.fn(async (_org, filter) => filter.excludeRestricted
-    ? {items: [{id: 'safe-thread', platform: 'telegram'}], total: 1}
-    : {items: [protectedThread], total: 1});
-  const repo = {findThreadById, listThreads};
-  expect(JSON.stringify(await call('comments.thread', 'mcp', {threadId: 'secret-thread'}, {AudienceCommentsRepository: repo}))).toContain('SYNTHETIC_PROTECTED_TEXT');
-  expect(await call('comments.thread', 'chat', {threadId: 'secret-thread'}, {AudienceCommentsRepository: repo})).toMatchObject({ok: false, code: 'YOUTUBE_DATA_RESTRICTED'});
-  expect(JSON.stringify(await call('comments.list', 'mcp', {integrationId: 'yt'}, {AudienceCommentsRepository: repo}))).toContain('SYNTHETIC_PROTECTED_TEXT');
-  expect(JSON.stringify(await call('comments.list', 'mcp', {}, {AudienceCommentsRepository: repo}))).not.toContain('SYNTHETIC_PROTECTED_TEXT');
-  expect(listThreads.mock.calls.at(-1)[1]).toMatchObject({excludeRestricted: true});
-  consent.mockImplementation(async () => ({agents: false}));
-  expect(await call('comments.thread', 'mcp', {threadId: 'secret-thread'}, {AudienceCommentsRepository: repo})).toMatchObject({ok: false, code: 'YOUTUBE_DATA_RESTRICTED'});
+  const repo = {listThreads: jest.fn(), findThreadById: jest.fn()};
+  const services = {AudienceCommentsRepository: repo};
+  for (const [id, input] of [
+    ['comments.list', {integrationId: 'yt'}],
+    ['comments.get', {threadId: 'secret-thread'}],
+    ['comments.thread', {threadId: 'secret-thread'}],
+    ['comments.ideas', {threadIds: ['safe-thread', 'secret-thread']}],
+    ['comments.sync', {}],
+    ['comments.settings_update', {scopeType: 'WORKSPACE_DEFAULT', mode: 'AUTOMATIC'}],
+    ['channel.connect', {provider: 'youtube'}],
+    ['ideas.feed.add', {url: 'https://www.youtube.com/feeds/videos.xml?channel_id=private'}],
+  ]) {
+    expect(await call(id, entrance, input, services)).toMatchObject({ok: false, code: 'YOUTUBE_DATA_RESTRICTED'});
+  }
+  expect(repo.findThreadById).not.toHaveBeenCalled();
+  expect(repo.listThreads).not.toHaveBeenCalled();
 });
 
-test('revocation while a scoped MCP read is in flight blocks its output', async () => {
-  process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
-  consent.mockImplementation(async () => ({agents: true}));
-  const listThreads = async () => {
-    consent.mockImplementation(async () => ({agents: false}));
-    return {items: [{id: 'secret-thread', integrationId: 'yt', platform: 'youtube', latestCommentText: 'SYNTHETIC_PROTECTED_TEXT'}], total: 1};
-  };
-  const output = await call('comments.list', 'mcp', {integrationId: 'yt'}, {AudienceCommentsRepository: {listThreads}});
-  expect(output).toMatchObject({ok: false, code: 'YOUTUBE_DATA_RESTRICTED'});
-  expect(JSON.stringify(output)).not.toContain('SYNTHETIC_PROTECTED_TEXT');
+test('raw tool calls refuse YouTube before reading data or acting', async () => {
+  const repo = {listThreads: jest.fn(), findThreadById: jest.fn()};
+  const ctx = {...IDENTITY, entrance: 'mcp', service: servicesFrom({
+    PrismaService: prismaMock(), AudienceCommentsRepository: repo,
+  })};
+  const refusal = {code: 'YOUTUBE_DATA_RESTRICTED'};
+  await expect(find('comments.list').run(ctx, {integrationId: 'yt'})).rejects.toMatchObject(refusal);
+  await expect(find('ideas.feed.add').run(ctx, {url: 'https://youtube.com/feeds/videos.xml'})).rejects.toMatchObject(refusal);
+  await expect(find('comments.send').run(ctx, {draftId: 'secret-draft'})).rejects.toMatchObject(refusal);
+  await expect(find('comments.ideas').run(ctx, {threadIds: ['safe-thread', 'secret-thread']})).rejects.toMatchObject(refusal);
+  await expect(find('comments.history').run(ctx, {})).rejects.toMatchObject(refusal);
+  expect(repo.listThreads).not.toHaveBeenCalled();
 });
 
-test('consented MCP get returns only current selected publication and thread context', async () => {
-  process.env.CF_YOUTUBE_RESTRICT_API_DATA = 'true';
-  consent.mockImplementation(async () => ({agents: true}));
-  const thread = {id: 'secret-thread', integrationId: 'yt', platform: 'youtube', contextSnapshotJson: {mixed: 'SYNTHETIC_OLD_CONTEXT'}};
+test('a stale platform label cannot expose a thread belonging to a YouTube integration', async () => {
+  const prisma = prismaMock();
+  prisma.audienceCommentThread.findMany.mockResolvedValue([{platform: 'telegram', integrationId: 'yt'}]);
+  const repo = {findThreadById: jest.fn()};
   const output = await call('comments.get', 'mcp', {threadId: 'secret-thread'}, {
-    AudienceCommentsRepository: {findThreadById: async () => thread},
-    AudienceCommentsPolicyService: {resolveEffectivePolicy: async () => ({mode: 'MANUAL'})},
-    AudienceCommentsContextService: {buildThreadContext: async () => ({snapshot: {
-      publication: {title: 'SELECTED_PUBLICATION'}, threadHistory: [], previousOwnerReplies: [],
-      voice: {styleSummary: 'SYNTHETIC_MIXED_CONTEXT'}, verifiedFacts: [{statement: 'SYNTHETIC_MIXED_FACT'}],
-    }})},
+    PrismaService: prisma, AudienceCommentsRepository: repo,
   });
-  expect(output.ok).toBe(true);
-  expect(JSON.stringify(output)).toContain('SELECTED_PUBLICATION');
-  expect(JSON.stringify(output)).not.toMatch(/SYNTHETIC_(OLD|MIXED)/);
+  expect(output).toMatchObject({ok: false, code: 'YOUTUBE_DATA_RESTRICTED'});
+  expect(repo.findThreadById).not.toHaveBeenCalled();
 });
 
 test('the automatic workspace context omits mixed totals and restricted channel rows', async () => {
@@ -160,4 +156,18 @@ test('the automatic workspace context omits mixed totals and restricted channel 
   expect(serialized).toContain('Synthetic other channel');
   expect(serialized).not.toContain('SYNTHETIC_PROTECTED_CHANNEL');
   expect(serialized).not.toMatch(/"(?:drafts|adaptations|scheduled|planModes)"/);
+});
+
+test('idea subscriptions hide unfiltered monthly totals in mixed workspaces', async () => {
+  const result = await find('ideas.list').run({...IDENTITY, service: servicesFrom({
+    PrismaService: prismaMock(),
+    ContentLeadService: {listSubscriptions: async () => ({
+      capabilities: {feedCheck: true, topicCheck: false},
+      subscriptions: [{id: 'feed', kind: 'RSS', displayName: 'Safe', canonicalUrl: 'https://example.org/rss',
+        state: 'ACTIVE', leadsThisMonth: 13, acceptedThisMonth: 4}],
+    })},
+  })}, {});
+  expect(result.subscriptions).toEqual([expect.objectContaining({id: 'feed'})]);
+  expect(result.subscriptions[0]).not.toHaveProperty('leadsThisMonth');
+  expect(result.subscriptions[0]).not.toHaveProperty('takenThisMonth');
 });

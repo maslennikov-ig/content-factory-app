@@ -1,6 +1,6 @@
 ---
 title: Aviso de privacidade
-updated: 2026-12-21
+updated: 2026-12-25
 language: pt
 ---
 
@@ -158,13 +158,13 @@ Para as funções de resultados e análise, obtemos informações sobre vídeos,
 
 Ao publicar, o serviço envia ao YouTube o vídeo, a miniatura se fornecida, título, descrição, tags, categoria e configurações de visibilidade e público. Para publicar comentários ou respostas, envia o texto e o identificador do vídeo ou comentário correspondente. A coleta de comentários é ativada por padrão para os canais do YouTube conectados. O modo padrão de resposta do espaço de trabalho é manual.
 
-Por predefinição, as funcionalidades opcionais não enviam comentários do YouTube a fornecedores de IA, ao Telegram ou a agentes externos. Continua a ser possível receber comentários e responder manualmente. A pessoa que ligou o canal tem de conceder cada uma das permissões seguintes de forma explícita e separada nas definições de comentários desse canal.
+Pode gerir os canais do YouTube na aplicação web do Content Factory. Aí pode agendar a publicação de vídeos, consultar estatísticas e gerir comentários. O Content Factory sincroniza os dados do canal e publica os vídeos em segundo plano de acordo com o seu agendamento. Nenhuma API externa do Content Factory, cliente MCP, agente, sistema de aprovação no Telegram ou ferramenta de automatização de terceiros pode aceder aos dados do canal do YouTube ou executar ações no canal, mesmo com autorização anterior.
 
-- Preparação de rascunhos com IA. Os textos dos comentários, os dados dos autores, o histórico da conversa, as publicações relacionadas e as instruções do espaço de trabalho podem ser enviados ao destinatário apresentado nas definições, diretamente à OpenAI ou à OpenAI através da OpenRouter, para preparar rascunhos sujeitos a revisão humana.
-- Aprovações no Telegram. Os textos dos comentários, os dados dos autores, do canal e das publicações e os rascunhos de respostas podem ser enviados para revisão apenas à conversa pessoal do Telegram associada à conta que ligou o canal.
-- Agentes externos. Os clientes MCP autenticados e autorizados pelo espaço de trabalho podem ler, através das ferramentas autorizadas, comentários, autores, conversas e contexto das publicações de um canal do YouTube ou conversa explicitamente selecionados e permitidos.
+Pode responder manualmente aos comentários do YouTube. A preparação de rascunhos com IA está desativada por predefinição. Para a ativar, a pessoa que ligou o canal tem de dar o seu consentimento explícito e separado nas definições dos comentários desse canal. Mesmo no modo semiautomático, a IA apenas prepara rascunhos. Uma pessoa tem de aprovar e enviar cada resposta na aplicação web.
 
-A pessoa que ligou o canal ou um administrador do espaço de trabalho pode revogar cada permissão separadamente nas definições do mesmo canal. A revogação interrompe acessos e transferências futuros através dessa funcionalidade. Não permite recuperar cópias já recebidas por fornecedores ou clientes externos. Uma alteração do destinatário ou da autorização também pode tornar a permissão inativa.
+Preparação de rascunhos com IA. Os textos dos comentários, os dados dos autores, o histórico da conversa, as publicações relacionadas e as instruções do espaço de trabalho podem ser enviados ao destinatário apresentado nas definições, diretamente à OpenAI ou à OpenAI através da OpenRouter, para preparar rascunhos sujeitos a revisão humana.
+
+A pessoa que ligou o canal ou um administrador do espaço de trabalho pode retirar o consentimento nas definições do canal. A partir desse momento, cessa o envio de dados para a preparação de rascunhos. Não é possível recuperar as cópias já recebidas pelos fornecedores. Uma alteração do destinatário ou da autorização também pode invalidar o consentimento.
 
 Os comentários do YouTube não são utilizados para identificar ou avaliar potenciais clientes, obter ideias de conteúdo ou aprender com alterações. Guardamos os rascunhos de respostas e os registos de envio para gerir os comentários. Veja a [Política de Privacidade do Google](https://policies.google.com/privacy) para saber como o Google trata os dados.
 

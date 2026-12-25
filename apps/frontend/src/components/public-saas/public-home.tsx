@@ -294,6 +294,13 @@ export function PublicHome() {
         <p className="mt-[24px] max-w-[70ch] cf-body-md text-cf-ink-muted [text-wrap:pretty]">
           {copy('platformsNote')}
         </p>
+        <p className="mt-[16px] max-w-[70ch] cf-body-md text-cf-ink-muted [text-wrap:pretty]">
+          {t('youtube_web_only')}
+          {' '}
+          {t('youtube_web_features')}
+          {' '}
+          {t('youtube_web_reply_drafts')}
+        </p>
       </Scene>
 
       <Scene id="analytics" tone="canvas" labelledBy="home-analytics-title">

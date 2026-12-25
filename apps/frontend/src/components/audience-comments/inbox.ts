@@ -31,7 +31,6 @@ export type Channel = {
   dataRestricted?: boolean;
   aiAllowed?: boolean;
   aiGrantedAt?: string | Date;
-  telegramAllowed?: boolean;
   intakeEnabled: boolean;
   capabilities: ResolvedChannelCommentCapabilities;
   syncHealth: {
@@ -67,10 +66,7 @@ export function aiAllowed(channel?: Channel) {
 }
 
 export function telegramAllowed(channel?: Channel) {
-  return (
-    !dataRestricted(channel) ||
-    (channel?.telegramAllowed ?? channel?.capabilities.telegramAllowed) === true
-  );
+  return channel?.provider !== 'youtube';
 }
 
 export function restrictedScope(channels: Channel[], integrationId?: string) {

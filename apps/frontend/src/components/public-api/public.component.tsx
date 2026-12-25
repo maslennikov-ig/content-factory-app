@@ -109,6 +109,8 @@ const PublicApiContent = () => {
           'api_auth_note_line1',
           'Use your API Key to automate your own account.'
         )}
+        {' '}
+        {t('youtube_web_only')}
         <br />
         {t(
           'api_auth_note_line2',

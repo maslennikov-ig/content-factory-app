@@ -32,6 +32,7 @@ const {
   loadCapabilityModule,
   permissionsService,
   providerConfig,
+  ordinaryWorkspace,
   services: serviceTokens,
   SERVICE_MODULES,
 } = require('./agent-capabilities.cjs');
@@ -363,6 +364,7 @@ const stand = (scenario) => {
   // `outsideTurn`: what runs on the worker, not in the turn — the periodic
   // idea check (review W4-23 F5) — admits its own operation, as there.
   const services = {
+    PrismaService: ordinaryWorkspace,
     ...world.servicesFor({ usage: aiUsage, outsideTurn: aiConfig.withoutActiveAiConfig }),
     ...scenario.services?.(),
   };

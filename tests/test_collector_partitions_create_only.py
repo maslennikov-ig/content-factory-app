@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -50,6 +51,44 @@ def recorded_native_creator(**kwargs):
 
 
 class InputGuards(unittest.TestCase):
+    def test_partial_start_only_removes_the_verified_container(self):
+        for interrupted in [False, True]:
+            with self.subTest(interrupted=interrupted):
+                self.check_partial_start(interrupted)
+
+    def check_partial_start(self, interrupted):
+        cid = "a" * 64
+        removed = []
+
+        def command(args, **kwargs):
+            if args[0] == "run":
+                self.assertIn("--rm", args)
+                if interrupted:
+                    signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+                raise subprocess.TimeoutExpired("docker", 45)
+            if args[0] == "container":
+                self.assertIn("label=cf.collector-partitions-test-owner=" + fixture.owner, args)
+                return SimpleNamespace(stdout=cid)
+            if args[0] == "rm":
+                removed.append(args)
+            if args[0] == "inspect":
+                self.assertEqual(args[1], cid)
+                if removed:
+                    return SimpleNamespace(returncode=1, stderr="No such container")
+                container = {"Id": cid, "Config": {"Image": "postgres:18", "Labels": {
+                    "cf.collector-partitions-test-owner": fixture.owner}}, "Mounts": []}
+                return SimpleNamespace(returncode=0, stdout=json.dumps([container]))
+
+        fixture = type("Fixture", (PostgreSQL18Execution,), {})
+        with mock.patch.dict("sys.modules", {"psycopg": SimpleNamespace(__version__="stub")}), \
+                mock.patch.object(atexit, "register"), \
+                mock.patch.object(fixture, "command", side_effect=command):
+            previous = signal.getsignal(signal.SIGTERM)
+            with self.assertRaises(SystemExit if interrupted else subprocess.TimeoutExpired):
+                fixture.setUpClass()
+            self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+        self.assertEqual(removed, [["rm", "-f", "-v", cid]])
+
     def test_clock_is_caller_pinnable_without_the_real_calendar(self):
         for year in [2026, 2099]:
             value = f"{year}-10-01T23:59:59Z"
@@ -158,21 +197,25 @@ class PostgreSQL18Execution(unittest.TestCase):
         import psycopg
         cls.psycopg = psycopg
         cls.cid = None
-        cls.owner = "cf-collector-partitions-" + uuid4().hex[:12]
+        cls.owner = "cf-collector-partitions-" + uuid4().hex
         cls.report = {"format": "cf-collector-partitions-pg18-execution/v1", "checks": [],
                       "scope": "new disposable local synthetic database only", "driver": psycopg.__version__}
         cls.command(["image", "inspect", "postgres:18"])
+        cls.previous_sigterm = signal.signal(signal.SIGTERM, cls.terminate)
+        atexit.register(cls.cleanup)
         try:
             cls.cid = cls.command([
-                "run", "-d", "--name", cls.owner, "--label", "cf.collector-partitions-test-owner=" + cls.owner,
+                "run", "-d", "--rm", "--name", cls.owner, "--label", "cf.collector-partitions-test-owner=" + cls.owner,
                 "--memory", "512m", "--cpus", "1", "--pids-limit", "128",
                 "--tmpfs", "/var/lib/postgresql:rw,size=268435456",
                 "--publish", "127.0.0.1::5432", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
                 "postgres:18", "-c", "max_connections=12", "-c", "shared_buffers=32MB",
             ]).stdout.strip()
-            # unittest can be interrupted while a lock case is running; the
-            # exact labelled disposable container still needs process cleanup.
-            atexit.register(cls.cleanup)
+            if not re.fullmatch(r"[a-f0-9]{64}", cls.cid):
+                cls.cid = None
+                raise AssertionError("Expected complete disposable container ID")
+            if cls.inspect_owned() is None:
+                raise AssertionError("Disposable container disappeared during startup")
             deadline = time.monotonic() + 40
             while cls.command(["exec", cls.cid, "pg_isready", "-U", "postgres"], check=False).returncode:
                 if time.monotonic() >= deadline:
@@ -188,8 +231,25 @@ class PostgreSQL18Execution(unittest.TestCase):
             if not version.startswith("PostgreSQL 18."):
                 raise AssertionError("Actual PostgreSQL 18 is required")
         except BaseException:
-            cls.cleanup()
+            try:
+                if not cls.cid:
+                    found = cls.command(["container", "ls", "--all", "--quiet", "--no-trunc",
+                                         "--filter", "label=cf.collector-partitions-test-owner=" + cls.owner])
+                    ids = found.stdout.split()
+                    if len(ids) > 1 or (ids and not re.fullmatch(r"[a-f0-9]{64}", ids[0])):
+                        raise AssertionError("Ambiguous disposable PostgreSQL identity")
+                    cls.cid = ids[0] if ids else None
+                cls.cleanup()
+            finally:
+                signal.signal(signal.SIGTERM, cls.previous_sigterm)
             raise
+
+    @classmethod
+    def terminate(cls, signum, frame):
+        # During startup, the exception path recovers an ID by label.
+        if cls.cid:
+            cls.cleanup()
+        raise SystemExit(128 + signum)
 
     @classmethod
     def connect(cls, database):
@@ -197,25 +257,45 @@ class PostgreSQL18Execution(unittest.TestCase):
                                   user="postgres", connect_timeout=5, autocommit=True)
 
     @classmethod
+    def inspect_owned(cls):
+        if not re.fullmatch(r"[a-f0-9]{64}", cls.cid):
+            raise AssertionError("Expected complete disposable container ID")
+        result = cls.command(["inspect", cls.cid], check=False)
+        if result.returncode:
+            if re.search(r"No such (object|container)", result.stderr, re.I):
+                return None
+            raise AssertionError("Disposable container inspection failed")
+        container, = json.loads(result.stdout)
+        config = container["Config"]
+        if (container["Id"] != cls.cid or config["Image"] != "postgres:18"
+                or config["Labels"].get("cf.collector-partitions-test-owner") != cls.owner
+                or any(mount["Type"] != "tmpfs" or mount["Destination"] != "/var/lib/postgresql"
+                       for mount in container["Mounts"])):
+            raise AssertionError("Disposable PostgreSQL ownership or mount mismatch")
+        return container
+
+    @classmethod
     def cleanup(cls):
-        if getattr(cls, "admin", None) is not None:
-            cls.admin.close()
-        if cls.cid:
-            actual_owner = cls.command(["inspect", "--format", '{{index .Config.Labels "cf.collector-partitions-test-owner"}}', cls.cid]).stdout.strip()
-            if actual_owner != cls.owner:
-                raise AssertionError("Do not remove a container whose exact owner label changed")
-            volumes = cls.command(["inspect", "--format", '{{range .Mounts}}{{.Type}} {{end}}', cls.cid]).stdout.split()
-            cls.command(["rm", "-f", cls.cid])
-            absent = cls.command(["inspect", cls.cid], check=False).returncode != 0
-            cls.report["cleanup"] = {"exact_container_absent": absent, "docker_volumes_created": volumes.count("volume"),
-                                     "only_loopback_port": True}
-            cls.cid = None
-            if not absent or "volume" in volumes:
-                raise AssertionError("Disposable test must leave no container or Docker volume")
+        try:
+            if getattr(cls, "admin", None) is not None:
+                cls.admin.close()
+                cls.admin = None
+        finally:
+            if cls.cid:
+                if cls.inspect_owned() is not None:
+                    cls.command(["rm", "-f", "-v", cls.cid])
+                    if cls.inspect_owned() is not None:
+                        raise AssertionError("Disposable PostgreSQL container remains")
+                cls.report["cleanup"] = {"exact_container_absent": True, "docker_volumes_created": 0,
+                                         "only_loopback_port": True}
+                cls.cid = None
 
     @classmethod
     def tearDownClass(cls):
-        cls.cleanup()
+        try:
+            cls.cleanup()
+        finally:
+            signal.signal(signal.SIGTERM, cls.previous_sigterm)
         report_path = os.environ.get("CF_COLLECTOR_PARTITIONS_TEST_REPORT")
         if report_path:
             Path(report_path).write_text(json.dumps(cls.report, sort_keys=True, indent=2) + "\n")

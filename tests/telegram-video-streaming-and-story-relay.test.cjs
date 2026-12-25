@@ -14,6 +14,7 @@ const {
   IDENTITY,
   permissionsService,
   requestContextFor,
+  ordinaryWorkspace,
   services: serviceTokens,
 } = require('./helpers/agent-capabilities.cjs');
 
@@ -736,7 +737,7 @@ describe('Part 2: External Telegram Business Story Relay, encryption, SSRF, and 
     const tools = registry.buildMcpCapabilityTools(
       [findCapability('post.publish_ready')],
       {
-        services: (t) => tokenMap.get(t),
+        services: (t) => t.name === 'PrismaService' ? ordinaryWorkspace : tokenMap.get(t),
         gate: new registry.DoorPolicyGate(permissionsService()),
         language: 'en',
         role: 'EDITOR',
@@ -828,7 +829,7 @@ describe('Part 3: MCP capabilities for Telegram Business Stories (bot & relay)',
 
     // EDITOR cannot see or run admin-only Telegram Business tools
     const editorTools = registry.buildMcpCapabilityTools(caps, {
-      services: (t) => tokenMap.get(t),
+      services: (t) => t.name === 'PrismaService' ? ordinaryWorkspace : tokenMap.get(t),
       gate,
       language: 'en',
       role: 'EDITOR',
@@ -837,7 +838,7 @@ describe('Part 3: MCP capabilities for Telegram Business Stories (bot & relay)',
 
     // ADMIN gets both tools
     const adminTools = registry.buildMcpCapabilityTools(caps, {
-      services: (t) => tokenMap.get(t),
+      services: (t) => t.name === 'PrismaService' ? ordinaryWorkspace : tokenMap.get(t),
       gate,
       language: 'en',
       role: 'ADMIN',

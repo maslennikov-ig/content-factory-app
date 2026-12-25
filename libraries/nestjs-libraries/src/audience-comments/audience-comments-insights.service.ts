@@ -10,7 +10,6 @@ import {
 } from '../content-intelligence/leads/lead-source-refs';
 import { AudienceCommentsRepository } from './audience-comments.repository';
 import { sha256Hex } from './audience-comments-security';
-import { YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
 import type {
   AudienceInsightsReport,
   CommentCategory,
@@ -218,7 +217,16 @@ export class AudienceCommentsInsightsService {
       throw new NotFoundException('Указанные комментарии не найдены.');
     }
     if (threads.some(t => isYouTubeDataRestricted(t.platform))) {
-      throw new ConflictException(YOUTUBE_COMMENT_RESTRICTION_REASON);
+      throw new ConflictException('Комментарии YouTube нельзя переносить в идеи.');
+    }
+    const channelIds = [...new Set(threads.map(t => t.integrationId))];
+    const channels = await this.prisma.integration.findMany({
+      where: { organizationId, id: { in: channelIds } },
+      select: { id: true, providerIdentifier: true },
+    });
+    const eligibleIds = new Set(channels.filter(c => !isYouTubeDataRestricted(c.providerIdentifier)).map(c => c.id));
+    if (channelIds.some(id => !eligibleIds.has(id))) {
+      throw new ConflictException('Проверьте подключение выбранных каналов. Комментарии YouTube нельзя переносить в идеи.');
     }
 
     const youtubeIds = [...new Set(threads.filter(t => t.platform === 'youtube').map(t => t.integrationId))].sort();

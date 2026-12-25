@@ -9,7 +9,7 @@ const { InMemoryStore } = require('@mastra/core/storage');
 const { MockLanguageModelV3 } = require('ai/test');
 const { convertArrayToReadableStream } = require('@ai-sdk/provider-utils/test');
 const { RequestContext } = require('@mastra/core/request-context');
-const { loadCapabilityModule } = require('./agent-capabilities.cjs');
+const { loadCapabilityModule, ordinaryWorkspace } = require('./agent-capabilities.cjs');
 const { loadTypeScriptModule } = require('./load-ts-module.cjs');
 const { Response, AgentThreadsService, until, mocks } = require('./agent-native-session-http.probe.cjs');
 const registry = loadCapabilityModule('capability.registry.ts');
@@ -60,7 +60,7 @@ async function fixture({ questionCount = 1, script, membershipRole = 'ADMIN', me
     const entry = { finishes: [], checkpoints: 0 }; admissions.push(entry); return { run: work => work(),
       checkpoint: async () => { entry.checkpoints++; return true; }, finish: async completed => entry.finishes.push(completed) };
   } };
-  const service = new MastraService({ get: token => token === PrismaService ? { userOrganization: { findUnique: async () => ({ role: membershipRole, disabled: false,
+  const service = new MastraService({ get: token => token.name === 'PrismaService' ? { ...ordinaryWorkspace, userOrganization: { findUnique: async () => ({ role: membershipRole, disabled: false,
     user: { activated: membershipActive, blockedAt: null }, organization: { createdAt: new Date(identity.organizationCreatedAt) } }) } } : serviceOverrides[token.name] ?? {} }, aiUsage);
   const mastra = await service.mastra(), agent = await service.conductor(), memory = await agent.getMemory();
   const { AgentController } = loadTypeScriptModule('apps/backend/src/api/routes/agent.controller.ts', {

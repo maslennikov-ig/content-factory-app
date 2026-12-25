@@ -48,7 +48,7 @@ function sourceFiles(directory) {
       if (entry.isDirectory()) {
         walk(next);
       } else if (/\.(tsx?|jsx?)$/.test(entry.name)) {
-        found.push(path.relative(root, next));
+        found.push(path.relative(root, next).split(path.sep).join('/'));
       }
     }
   };

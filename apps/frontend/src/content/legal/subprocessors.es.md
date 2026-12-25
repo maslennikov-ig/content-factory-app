@@ -1,6 +1,6 @@
 ---
 title: Destinatarios de los datos
-updated: 2026-12-21
+updated: 2026-12-25
 language: es
 ---
 
@@ -134,13 +134,13 @@ contenido, el servidor lo consulta en su propio nombre.
 
 Google ofrece servicios externos de inicio de sesión y de la API de YouTube. Google trata los datos conforme a sus propias políticas. Al iniciar sesión con Google se intercambian solicitudes de autenticación con Google. Al conectar YouTube, Google recibe solicitudes de acceso y actualización de tokens, información de canales y vídeos, consultas de estadísticas y comentarios, así como vídeos, ajustes de publicación y datos de comentarios o respuestas descritos en el apartado 2.7 del [Aviso de privacidad](/privacy). Puede revocar el acceso en los [ajustes de aplicaciones conectadas de Google](https://security.google.com/settings/security/permissions).
 
-Las funciones opcionales no envían comentarios de YouTube a proveedores de IA, Telegram ni agentes externos de forma predeterminada. Se pueden seguir recibiendo comentarios y responder manualmente. La persona que conectó el canal debe otorgar cada uno de los siguientes permisos por separado y de forma expresa en los ajustes de comentarios de ese canal.
+En la aplicación web de Content Factory puedes gestionar tus canales de YouTube, programar vídeos, consultar estadísticas y gestionar comentarios. Content Factory sincroniza los datos del canal y publica los vídeos según tu programación en segundo plano. Ninguna API externa de Content Factory, cliente MCP, agente, sistema de aprobación por Telegram ni automatización de terceros puede acceder a los datos del canal de YouTube ni realizar acciones en él, aunque se haya concedido permiso anteriormente.
 
-- Borradores de respuestas con IA. Se pueden enviar los textos de los comentarios, datos de sus autores, historial de las conversaciones, publicaciones relacionadas e instrucciones del espacio de trabajo al destinatario que aparece en los ajustes, OpenAI directamente u OpenAI a través de OpenRouter, para preparar borradores que revisa una persona.
-- Aprobaciones en Telegram. Los textos de los comentarios, datos de autores, canales y publicaciones y borradores de respuesta solo pueden enviarse para revisión al chat personal de Telegram vinculado a la cuenta que conectó el canal.
-- Agentes externos. Los clientes MCP autenticados y autorizados por el espacio de trabajo pueden utilizar sus herramientas autorizadas para leer los comentarios, autores, hilos y contexto de publicaciones de un canal de YouTube o hilo seleccionado explícitamente y con permiso.
+Puedes responder manualmente a los comentarios de YouTube. La preparación de borradores con IA está desactivada de forma predeterminada. Para activarla, la persona que conectó el canal debe dar su consentimiento expreso por separado en los ajustes de comentarios de ese canal. Incluso en el modo semiautomático, la IA solo prepara borradores. Una persona debe aprobar y enviar cada respuesta en la aplicación web.
 
-La persona que conectó el canal o un administrador del espacio de trabajo puede revocar cada permiso por separado en los ajustes de ese mismo canal. La revocación interrumpe el acceso y las transferencias futuras a través de esa función. No permite recuperar las copias ya recibidas por los proveedores o clientes externos. Si cambia el destinatario o la autorización, el permiso también puede quedar inactivo.
+Borradores de respuestas con IA. Se pueden enviar los textos de los comentarios, datos de sus autores, historial de las conversaciones, publicaciones relacionadas e instrucciones del espacio de trabajo al destinatario que aparece en los ajustes, OpenAI directamente u OpenAI a través de OpenRouter, para preparar borradores que revisa una persona.
+
+La persona que conectó el canal o un administrador del espacio de trabajo puede retirar el consentimiento en los ajustes del canal. Así se interrumpe el envío de datos para preparar borradores. No se pueden recuperar las copias que ya hayan recibido los proveedores. Un cambio de destinatario o de autorización también puede invalidar el consentimiento.
 
 Los comentarios de YouTube no se utilizan para identificar o evaluar clientes potenciales, obtener ideas de contenido ni aprender de las ediciones. Guardamos los borradores de respuesta y registros de envío para gestionar los comentarios. Consulte la [Política de Privacidad de Google](https://policies.google.com/privacy) para conocer cómo Google trata los datos.
 

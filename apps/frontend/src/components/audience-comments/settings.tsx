@@ -522,7 +522,6 @@ function RulesDetails({ rules }: { rules: CommentPolicyRules }) {
   );
 }
 
-type ConsentPurpose = 'ai' | 'telegram' | 'agents';
 type ChannelConsent =
   | { enabled: false }
   | {
@@ -532,12 +531,8 @@ type ChannelConsent =
       needsReconnect: boolean;
       revision: string;
       ai: boolean;
-      telegram: boolean;
-      agents: boolean;
       aiRecipient: string;
-      telegramReady: boolean;
-      agentsReady: boolean;
-      pendingWithdrawal?: ConsentPurpose[];
+      pendingWithdrawal?: 'ai'[];
     };
 
 function ChannelDataConsent({
@@ -572,7 +567,7 @@ function ChannelDataConsent({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<'saved' | 'changed' | 'failed'>();
   const data = consent.data;
-  async function change(purpose: ConsentPurpose, granted: boolean) {
+  async function change(granted: boolean) {
     if (
       !data?.enabled ||
       lock.current ||
@@ -585,7 +580,7 @@ function ChannelDataConsent({
     try {
       const response = await fetch(path, {
         method: 'PUT',
-        body: JSON.stringify({ purpose, granted, revision: data.revision }),
+        body: JSON.stringify({ purpose: 'ai', granted, revision: data.revision }),
       });
       if (response.status === 409) {
         setStatus('changed');
@@ -616,39 +611,8 @@ function ChannelDataConsent({
     );
   if (!data) return <SkeletonRows rows={2} label={t('loading')} />;
   if (!data.enabled) return null;
-  const purposes: {
-    purpose: ConsentPurpose;
-    label: string;
-    description: string;
-    ready: boolean;
-    unavailable: string;
-  }[] = [
-    {
-      purpose: 'ai',
-      label: t('audience_comments_consent_ai'),
-      description: data.aiRecipient
-        ? t('audience_comments_consent_ai_description', {
-            recipient: data.aiRecipient,
-          })
-        : '',
-      ready: Boolean(data.aiRecipient),
-      unavailable: t('audience_comments_consent_ai_setup'),
-    },
-    {
-      purpose: 'telegram',
-      label: t('audience_comments_consent_telegram'),
-      description: t('audience_comments_consent_telegram_description'),
-      ready: data.telegramReady,
-      unavailable: t('audience_comments_consent_telegram_setup'),
-    },
-    {
-      purpose: 'agents',
-      label: t('audience_comments_consent_agents'),
-      description: t('audience_comments_consent_agents_description'),
-      ready: data.agentsReady,
-      unavailable: t('audience_comments_consent_agents_setup'),
-    },
-  ];
+  const inactive = data.pendingWithdrawal?.includes('ai') === true;
+  const label = t('audience_comments_consent_ai');
   return (
     <div className="flex flex-col gap-3 border-t border-cf-border pt-3">
       <p className="cf-label-md">{t('audience_comments_consent_title')}</p>
@@ -678,49 +642,45 @@ function ChannelDataConsent({
           {t('audience_comments_consent_cannot_revoke')}
         </p>
       )}
-      {purposes.map(({ purpose, label, description, ready, unavailable }) => {
-        const inactive = data.pendingWithdrawal?.includes(purpose) === true;
-        return (
-          <div key={purpose}>
-            <p className="cf-body-sm text-cf-ink-muted" id={id + '-' + purpose}>
-              {description}
-              {!ready && <> {unavailable}</>}
+      <div>
+        <p className="cf-body-sm text-cf-ink-muted" id={id + '-ai'}>
+          {data.aiRecipient
+            ? t('audience_comments_consent_ai_description', {
+                recipient: data.aiRecipient,
+              })
+            : t('audience_comments_consent_ai_setup')}
+        </p>
+        <CheckboxField
+          label={label}
+          checked={!inactive && data.ai}
+          disabled={
+            busy ||
+            inactive ||
+            (data.ai
+              ? !data.canRevoke
+              : !data.canGrant || data.needsReconnect || !data.aiRecipient)
+          }
+          aria-describedby={id + ' ' + id + '-ai'}
+          onChange={(event) => void change(event.target.checked)}
+        />
+        {inactive && (
+          <div className="flex flex-col items-start gap-2">
+            <p className="cf-body-sm text-cf-ink-muted">
+              {t('audience_comments_consent_inactive')}
             </p>
-            <CheckboxField
-              label={label}
-              checked={!inactive && data[purpose]}
-              disabled={
-                busy ||
-                inactive ||
-                (data[purpose]
-                  ? !data.canRevoke
-                  : !data.canGrant || data.needsReconnect || !ready)
+            <Button
+              variant="secondary"
+              disabled={busy || !data.canRevoke}
+              aria-label={
+                t('audience_comments_consent_withdraw_previous') + ' · ' + label
               }
-              aria-describedby={id + ' ' + id + '-' + purpose}
-              onChange={(event) => void change(purpose, event.target.checked)}
-            />
-            {inactive && (
-              <div className="flex flex-col items-start gap-2">
-                <p className="cf-body-sm text-cf-ink-muted">
-                  {t('audience_comments_consent_inactive')}
-                </p>
-                <Button
-                  variant="secondary"
-                  disabled={busy || !data.canRevoke}
-                  aria-label={
-                    t('audience_comments_consent_withdraw_previous') +
-                    ' · ' +
-                    label
-                  }
-                  onClick={() => void change(purpose, false)}
-                >
-                  {t('audience_comments_consent_withdraw_previous')}
-                </Button>
-              </div>
-            )}
+              onClick={() => void change(false)}
+            >
+              {t('audience_comments_consent_withdraw_previous')}
+            </Button>
           </div>
-        );
-      })}
+        )}
+      </div>
       {busy ? (
         <p role="status" className="cf-body-sm text-cf-ink-muted">
           {t('audience_comments_settings_updating')}

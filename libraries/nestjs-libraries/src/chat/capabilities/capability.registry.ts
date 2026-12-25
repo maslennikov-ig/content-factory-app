@@ -1,3 +1,4 @@
+import { assertYoutubeToolInput, containsRestrictedYoutubeData, youtubeEgressFailure } from './youtube-tool-egress';
 import { NATIVE_CLIP_PREPRODUCTION_CAPABILITIES_V1 } from './catalogue/native-clip-preproduction.capabilities.v1';
 import { NATIVE_CLIP_PRODUCTION_CAPABILITIES_V1 } from './catalogue/native-clip-production.capabilities.v1';
 import { SOCIAL_FACTORY_CAPABILITIES } from './catalogue/social-factory.capabilities';
@@ -265,7 +266,19 @@ export const CAPABILITY_CATALOGUE: readonly CapabilityDeclaration[] = [
   mediaLibrary as CapabilityDeclaration,
   mediaGenerate as CapabilityDeclaration,
   mediaKeep as CapabilityDeclaration,
-];
+].map((capability): CapabilityDeclaration => ({
+  ...capability,
+  // Legacy consumers may call run directly, outside the Mastra admission and output hooks.
+  run: async (ctx, input, emit) => {
+    await assertYoutubeToolInput(ctx, capability.id, input);
+    const output = await capability.run(ctx, input, async part => {
+      if (containsRestrictedYoutubeData(part.data)) throw youtubeEgressFailure(false);
+      await emit(part);
+    });
+    if (containsRestrictedYoutubeData(output)) throw youtubeEgressFailure(false);
+    return output;
+  },
+}));
 
 /**
  * Refuses a catalogue that breaks a rule of the registry. Run when the agent

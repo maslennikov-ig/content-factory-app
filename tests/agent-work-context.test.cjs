@@ -52,7 +52,7 @@ describe('assistant work context is a bounded identity, never client instruction
   });
 });
 
-const { loadCapabilityModule, services, SERVICE_MODULES } = require('./helpers/agent-capabilities.cjs');
+const { loadCapabilityModule, services, ordinaryWorkspace, SERVICE_MODULES } = require('./helpers/agent-capabilities.cjs');
 const catalogue = loadCapabilityModule('capability.registry.ts').CAPABILITY_CATALOGUE;
 const identity = { organizationId: 'org-1', organizationCreatedAt: '2026-01-01T00:00:00Z', userId: 'user-1', role: 'EDITOR', language: 'ru', timeZone: 'Europe/Moscow' };
 
@@ -61,6 +61,7 @@ const setup = () => {
   let missing = false;
   const reads = [];
   const rows = {
+    PrismaService: ordinaryWorkspace,
     PieceService: { detail: jest.fn(async (org, id) => {
       reads.push([org, id]);
       if (org !== 'org-1' || id !== 'piece-1' || missing) {

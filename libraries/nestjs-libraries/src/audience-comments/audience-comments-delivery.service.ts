@@ -13,7 +13,7 @@ import { AudienceCommentsPolicyService } from './audience-comments-policy.servic
 import { AudienceCommentsLearningService } from './audience-comments-learning.service';
 import { CommentProviderRegistry } from './providers/comment-provider.registry';
 import { YOUTUBE_COMMENT_RESTRICTION_REASON } from './providers/comment-provider.matrix';
-import { commentApprovalAllowed, commentDraftAllowed, commentViaAllowed } from './audience-comments-consent';
+import { commentDraftAllowed, commentViaAllowed } from './audience-comments-consent';
 import {
   CommentProviderError,
   type CommentAdapterAuthContext,
@@ -198,7 +198,7 @@ export class AudienceCommentsDeliveryService {
     if (!thread) throw new NotFoundException('Ветка комментария не найдена.');
     if (isYouTubeDataRestricted(thread.platform)) {
       const consent = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
-      if (!commentViaAllowed(via, consent) || !commentDraftAllowed(draft, consent)) {
+      if (!actorUserId || !commentViaAllowed(via) || !commentDraftAllowed(draft, consent)) {
         throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
       }
     }
@@ -321,11 +321,10 @@ export class AudienceCommentsDeliveryService {
   ) {
     const draft = await this.repo.findDraftById(organizationId, draftId);
     if (!draft) throw new NotFoundException('Черновик не найден.');
-    if (isYouTubeDataRestricted('youtube') && via !== 'WEB_UI') {
+    if (isYouTubeDataRestricted('youtube') && (!actorUserId || !commentViaAllowed(via))) {
       const thread = await this.repo.findThreadById(organizationId, draft.threadId);
       if (isYouTubeDataRestricted(thread?.platform)) {
-        const consent = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
-        if (!commentViaAllowed(via, consent)) throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+        throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
       }
     }
     if (draft.status === 'SENT' || draft.status === 'SENDING') {
@@ -400,9 +399,8 @@ export class AudienceCommentsDeliveryService {
       params.threadId
     );
     if (!thread) throw new NotFoundException('Ветка не найдена.');
-    if (isYouTubeDataRestricted(thread.platform) && via !== 'WEB_UI') {
-      const consent = await this.repo.getYouTubeConsent(organizationId, thread.integrationId);
-      if (!commentViaAllowed(via, consent)) throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+    if (isYouTubeDataRestricted(thread.platform) && (!actorUserId || !commentViaAllowed(via))) {
+      throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
     }
 
     const cleaned = normalizeCommentText(params.text);
@@ -523,9 +521,12 @@ export class AudienceCommentsDeliveryService {
     const restricted = isYouTubeDataRestricted(policyThread?.platform);
     const verifyConsent = async () => {
       if (!restricted) return;
-      if (via === 'WEB_UI' && draft.source === 'MANUAL_OWNER' && draft.approvedVia === 'WEB_UI') return;
+      if (!actorUserId || !commentViaAllowed(via) || !commentViaAllowed(draft.approvedVia)) {
+        throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
+      }
+      if (draft.source === 'MANUAL_OWNER') return;
       const consent = await this.repo.getYouTubeConsent(organizationId, draft.integrationId);
-      if (!commentViaAllowed(via, consent) || !commentDraftAllowed(draft, consent) || !commentApprovalAllowed(draft, consent)) {
+      if (!commentDraftAllowed(draft, consent)) {
         throw deliveryConflict('COMMENT_DATA_RESTRICTED', YOUTUBE_COMMENT_RESTRICTION_REASON);
       }
     };
@@ -602,7 +603,7 @@ export class AudienceCommentsDeliveryService {
 
     if (
       draft.approvedDigest !== recomputedDigest ||
-      (params.expectedDigest && params.expectedDigest !== recomputedDigest)
+      ((restricted || params.expectedDigest) && params.expectedDigest !== recomputedDigest)
     ) {
       throw deliveryConflict('COMMENT_DRAFT_CHANGED',
         'Контрольная сумма утверждённой версии не совпадает — отправка отменена.'

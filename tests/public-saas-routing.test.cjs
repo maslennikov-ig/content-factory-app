@@ -141,6 +141,15 @@ describe('public SaaS route boundary', () => {
     });
   });
 
+  test('serves the public homepage on the production origin without a session', async () => {
+    process.env.FRONTEND_URL = 'https://factory.aidevteam.ru';
+    const { proxy } = loadProxy();
+    const request = requestFor('/');
+    request.nextUrl = new URL('/', process.env.FRONTEND_URL);
+    await expect(proxy(request)).resolves.toMatchObject({ type: 'next' });
+    expect(homeMarkup()).toContain(enBundle.youtube_web_only);
+  });
+
   test('publishes only the explicit public allowlist without a session', async () => {
     const { proxy, PUBLIC_PATHS } = loadProxy();
     expect(PUBLIC_PATHS).toEqual([
@@ -441,9 +450,15 @@ describe('public SaaS route boundary', () => {
 let publicHome;
 const homeMarkup = () => {
   publicHome ??= loadComponent(
-    'apps/frontend/src/components/public-saas/public-home.tsx',
-    componentMocks
-  ).PublicHome;
+    'apps/frontend/src/app/(public)/page.tsx',
+    {
+      ...componentMocks,
+      '@contentfactory/frontend/components/public-saas/public-home': loadComponent(
+        'apps/frontend/src/components/public-saas/public-home.tsx',
+        componentMocks
+      ),
+    }
+  ).default;
   return renderToStaticMarkup(h(publicHome));
 };
 
@@ -579,6 +594,12 @@ describe('public home page', () => {
     expect(enBundle.public_saas_platforms_body).toMatch(/more than 30/i);
     expect(enBundle.public_saas_platforms_note).toMatch(/differs|not the same/i);
     expect(markup).toContain(enBundle.public_saas_platforms_note);
+    expect(enBundle.youtube_web_only).toMatch(/YouTube.*web.*agents.*MCP.*API.*Telegram/i);
+    expect(markup).toContain(enBundle.youtube_web_only);
+    expect(enBundle.youtube_web_features).toMatch(/schedule.*analytics.*background/i);
+    expect(markup).toContain(enBundle.youtube_web_features);
+    expect(enBundle.youtube_web_reply_drafts).toMatch(/permission.*draft.*review.*send/i);
+    expect(markup).toContain(enBundle.youtube_web_reply_drafts);
   });
 
   test('labels the analytics figures as demo data and promises no growth', () => {

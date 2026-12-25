@@ -218,7 +218,7 @@ test('selected adaptation context uses the shared reader and keeps browser revis
   const f = fixture(), identity = { organizationId: f.ids.org, userId: f.ids.actor, role: 'EDITOR', language: 'ru' };
   const services = { SourceArtifactServiceV1: f.service, PieceService: { detail: async () => ({ piece: { id: f.ids.piece, title: f.piece.title }, legacyBody: f.piece.body,
     adaptations: [{ id: f.ids.adaptation, integrationId: null, body: f.adaptation.body, state: 'draft' }] }) } };
-  const resolver = new AgentWorkContextResolver({ services: token => services[token.name], gate: { check: async () => ({ allowed: true }) }, capabilities: [{ id: 'piece.open', door: {} }] });
+  const resolver = new AgentWorkContextResolver({ services: servicesFrom(services), gate: { check: async () => ({ allowed: true }) }, capabilities: [{ id: 'piece.open', door: {} }] });
   const target = { version: 'assistant-work-context/v1', kind: 'adaptation', pieceId: f.ids.piece, adaptationId: f.ids.adaptation };
   const first = await resolver.resolve(identity, target);
   expect(first.data.currentText).toBe(f.post.content); expect(first.data.sourceArtifact.postId).toBe(f.ids.post);
@@ -233,7 +233,7 @@ test('bounded long selected text cannot consume or truncate the authoritative so
   const identity = { organizationId: f.ids.org, userId: f.ids.actor, role: 'EDITOR', language: 'ru' };
   const services = { SourceArtifactServiceV1: f.service, PieceService: { detail: async () => ({ piece: { id: f.ids.piece, title: f.piece.title }, legacyBody: f.piece.body,
     adaptations: [{ id: f.ids.adaptation, integrationId: null, body: f.adaptation.body, state: 'draft' }] }) } };
-  const resolver = new AgentWorkContextResolver({ services: token => services[token.name], gate: { check: async () => ({ allowed: true }) }, capabilities: [{ id: 'piece.open', door: {} }] });
+  const resolver = new AgentWorkContextResolver({ services: servicesFrom(services), gate: { check: async () => ({ allowed: true }) }, capabilities: [{ id: 'piece.open', door: {} }] });
   const result = await resolver.resolve(identity, { version: 'assistant-work-context/v1', kind: 'adaptation', pieceId: f.ids.piece, adaptationId: f.ids.adaptation });
   const actual = await f.service.resolve(f.ids.org, f.ids.actor, f.selection);
   expect(result.truncated).toBe(true); expect(result.data.sourceArtifact).toEqual(actual.ref);

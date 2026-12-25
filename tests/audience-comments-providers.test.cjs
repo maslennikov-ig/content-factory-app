@@ -180,19 +180,29 @@ describe('34-provider audience comment matrix & official API adapters', () => {
     const adapter = map.get(id);
     expect(reg.getAdapter(id).constructor.name).toBe(adapter.constructor.name);
     expect(adapter.identifier).toBe(id);
-    expect(adapter.matrix).toEqual(caps.matrix);
+    if (id === 'youtube') {
+      expect(caps).toMatchObject({
+        dataRestricted: true, telegramAllowed: false, agentsAllowed: false,
+        availableModes: { MANUAL: { available: true }, SEMI_AUTOMATIC: { available: false }, AUTOMATIC: { available: false } },
+      });
+      expect(reg.resolveChannelCapabilities(channel, { ai: true, telegram: true, agents: true })).toMatchObject({
+        telegramAllowed: false, agentsAllowed: false,
+        availableModes: { SEMI_AUTOMATIC: { available: true }, AUTOMATIC: { available: false } },
+      });
+    }
+    expect(adapter.matrix).toEqual(id === 'youtube' ? COMMENT_PROVIDER_MATRIX.youtube : caps.matrix);
     expect(caps).toMatchObject({
       integrationId: channel.id, provider: id, displayName: name, channelName: channel.name,
       connected: true, readiness,
       availableModes: {
         MANUAL: { available: applicable },
-        SEMI_AUTOMATIC: { available: isSemi },
-        AUTOMATIC: { available: isAuto },
+        SEMI_AUTOMATIC: { available: isSemi && id !== 'youtube' },
+        AUTOMATIC: { available: isAuto && id !== 'youtube' },
       },
       matrix: {
         provider: id, displayName: name, applicable, supportsRead: canRead, supportsReply: canReply,
         defaultBlocker: readiness, supportsManualMode: applicable,
-        supportsSemiAutoMode: isSemi, supportsAutoMode: isAuto,
+        supportsSemiAutoMode: isSemi && id !== 'youtube', supportsAutoMode: isAuto && id !== 'youtube',
       },
     });
     expect(caps.readinessReasonRu).toEqual(expect.any(String));

@@ -653,7 +653,7 @@ export const channelConnect = defineCapability({
   group: 'channels',
   label: { ru: 'Подключить канал', en: 'Connect a channel' },
   description:
-    'Connect a new channel, after the person’s «Да» on a card. `provider` is the platform id: `telegram` shows the three Telegram steps (the bot as an admin, the `/connect` command, the channel appearing by itself); a platform with a sign-in window (`linkedin`, `x`, `facebook`, `instagram`, `threads`, `youtube`…) shows a button that opens it. The person does the rest on the card; nothing about the connection reaches you. When they say it is done, read the snapshot or channels.list for the new channel. Platforms that need their own form are connected on «Каналы»: the result says so.',
+    'Connect a new channel, after the person’s «Да» on a card. `provider` is the platform id: `telegram` shows the three Telegram steps (the bot as an admin, the `/connect` command, the channel appearing by itself); a platform with a sign-in window (`linkedin`, `x`, `facebook`, `instagram`, `threads`…) shows a button that opens it. The person does the rest on the card; nothing about the connection reaches you. When they say it is done, read the snapshot or channels.list for the new channel. Platforms that need their own form are connected on «Каналы»: the result says so.',
   input: z.object({
     provider: z
       .string()
@@ -668,6 +668,7 @@ export const channelConnect = defineCapability({
   untrusted: [],
   describeApproval: async (ctx, input) => {
     const ru = ctx.language === 'ru';
+    if (isYouTubeDataRestricted(input.provider)) throw youtubeEgressFailure();
     const platform = (await platformsOf(ctx).catch(() => [])).find(
       (one) => one.identifier === input.provider
     );
@@ -693,6 +694,7 @@ export const channelConnect = defineCapability({
       : `${name} is connected on the Channels screen — nothing will be connected here`;
   },
   run: async (ctx, input) => {
+    if (isYouTubeDataRestricted(input.provider)) throw youtubeEgressFailure();
     const platform = (await platformsOf(ctx)).find((one) => one.identifier === input.provider);
     if (!platform) {
       throw codedFailure(

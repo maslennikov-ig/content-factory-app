@@ -92,6 +92,8 @@ suite checks rather than something to remember.
 
 ## Verification
 
+- Use `tests/helpers/disposable-docker.cjs` for temporary agent PostgreSQL and Redis containers. Set `--rm` at startup and remove by full owned ID with `--force --volumes` in cleanup. If startup is interrupted, recover only by unique run labels and verify ownership before removal. Preserve borrowed services, external mounts and intentional retention.
+
 - Focused work uses exact affected checks. Release acceptance uses the public Build and CodeQL, `git diff --check`, and `scripts/orchestration/run_process_verification.sh`. The Build proves `pnpm run build` and the complete test chain.
 - `pnpm test` is three runs in sequence — jest, then `node --test`, then python `unittest`. A green jest summary says nothing about the other two; read all three. Between 25.08.2026 and 30.08.2026 fourteen tests in the second run were red and five releases shipped anyway.
 - Building or publishing a release image requires `python3 scripts/release/hosted-suite-receipt.py import <Build run id>` in the public checkout. It verifies the successful public main Build, exact public commit, complete 8-shard suite, required Docker proofs, and artifact digest. Both image gates recheck the stored archive. The optional private `scripts/release/record-suite-receipt.sh` runs four local native Jest shards with separate disposable PostgreSQL/Redis pairs, then runs Node and Python once. Its receipt is for local verification. Hosted Build/CodeQL run only in `maslennikov-ig/content-factory-app`, the copied public tree. Private `content-factory-next` keeps history and PRs; its jobs are deliberately skipped before runner allocation. Do not rerun old private failures to obtain release evidence or enable paid/private CI.

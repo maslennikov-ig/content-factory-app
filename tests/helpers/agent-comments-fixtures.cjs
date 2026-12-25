@@ -4,10 +4,10 @@ module.exports = (INJECTION) => {
   const sampleThread = {
     id: 't1',
     integrationId: 'c1',
-    platform: 'youtube',
+    platform: 'telegram',
     trackedPostId: 'tp1',
     externalPostId: 'vid1',
-    externalPostUrl: 'https://youtube.com/watch?v=vid1',
+    externalPostUrl: 'https://t.me/example/1',
     postTitle: INJECTION,
     latestCommentText: INJECTION,
     status: 'NEW',
@@ -43,7 +43,7 @@ module.exports = (INJECTION) => {
         workspaceDefaults: { mode: 'MANUAL', paused: false },
         globalPaused: false,
         channels: [{
-          integrationId: 'c1', name: 'YouTube', provider: 'youtube', mode: 'MANUAL', paused: false,
+          integrationId: 'c1', name: 'Telegram', provider: 'telegram', mode: 'MANUAL', paused: false,
           intakeEnabled: true, capabilities: { readiness: 'supported' },
           syncHealth: {
             status: 'PARTIAL', lastErrorCode: 'post_unavailable', lastSyncSucceededAt: null,
@@ -73,7 +73,7 @@ module.exports = (INJECTION) => {
       convertThreadsToIdea: async () => ({ leadId: 'lead1', title: 'Идея', status: 'NEW' }),
     },
     CommentProviderRegistry: {
-      getMatrix: () => [{ provider: 'youtube', displayName: 'YouTube', supportsRead: true, supportsReply: true }],
+      getMatrix: () => [{ provider: 'telegram', displayName: 'Telegram', supportsRead: true, supportsReply: true }],
     },
   };
 

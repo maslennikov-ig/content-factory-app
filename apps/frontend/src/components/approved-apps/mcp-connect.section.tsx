@@ -106,6 +106,8 @@ export const McpConnectSection = () => {
               'mcp_connect_description',
               'The assistant signs in as you, in this workspace. Deleting, channels, publishing right away and AI keys stay here.'
             )}
+            {' '}
+            {t('youtube_web_only')}
           </p>
         </div>
         <DocsLink path="/operations/mcp-connect" />
