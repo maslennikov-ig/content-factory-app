@@ -862,6 +862,7 @@ export const channelDelete = defineCapability({
       {
         integrations: ctx.service(IntegrationService),
         posts: ctx.service(PostsService),
+        excludeProvider: isYouTubeDataRestricted,
       },
       ctx.organizationId,
       input.channelId

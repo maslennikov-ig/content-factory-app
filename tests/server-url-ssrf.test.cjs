@@ -111,6 +111,9 @@ const voiceDirectives = loadTypeScriptModule(
 const { AutopostService } = loadTypeScriptModule(
   'libraries/nestjs-libraries/src/database/prisma/autopost/autopost.service.ts',
   {
+    '../../../integrations/youtube-data-policy': loadTypeScriptModule(
+      'libraries/nestjs-libraries/src/integrations/youtube-data-policy.ts'
+    ),
     '@contentfactory/nestjs-libraries/agent/voice-directives': voiceDirectives,
     '@contentfactory/nestjs-libraries/database/prisma/autopost/autopost.repository': {
       AutopostRepository: class {},

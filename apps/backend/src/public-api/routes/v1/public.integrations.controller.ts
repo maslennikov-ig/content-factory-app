@@ -493,13 +493,12 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    await this.assertPublicIntegration(org.id, id);
     // The step the screen and the chat share (`content-factory-next-kcxz.41`):
     // the channel is looked up first, and only its own posts go — a post
     // group spans every channel it was written for, so deleting by group
     // took the copies on other channels with it.
     const deleted = await deleteChannelWithPosts(
-      { integrations: this._integrationService, posts: this._postsService },
+      { integrations: this._integrationService, posts: this._postsService, excludeProvider: isYouTubeDataRestricted },
       org.id,
       id
     );

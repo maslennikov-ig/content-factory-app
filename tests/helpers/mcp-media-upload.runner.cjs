@@ -13,7 +13,7 @@ const { NestFactory } = require('@nestjs/core');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { loadTypeScriptModule } = require('./load-ts-module.cjs');
-const { loadRegistry, IDENTITY, permissionsService, exceptions } = require('./agent-capabilities.cjs');
+const { loadRegistry, IDENTITY, permissionsService, exceptions, ordinaryWorkspace } = require('./agent-capabilities.cjs');
 
 const registry = loadRegistry();
 const { MockRedis } = loadTypeScriptModule('libraries/nestjs-libraries/src/redis/redis.service.ts');
@@ -67,7 +67,7 @@ let app, client;
     {provide:serviceModule.McpMediaUploadServiceV1,useValue:uploads},controller.McpMediaTicketInterceptorV1,
   ]})(TestModule);
   app = await NestFactory.create(TestModule,{logger:false});
-  const servers = new McpServers({get: token => token.name === 'PermissionsService' ? permissions : token.name === 'McpMediaUploadServiceV1' ? uploads : token.name === 'PieceService' ? {async editAdaptation(...args){report.attached = args;return {adaptation:{postId:'post-1'}};}} : media});
+  const servers = new McpServers({get: token => token.name === 'PrismaService' ? ordinaryWorkspace : token.name === 'PermissionsService' ? permissions : token.name === 'McpMediaUploadServiceV1' ? uploads : token.name === 'PieceService' ? {async editAdaptation(...args){report.attached = args;return {adaptation:{postId:'post-1'}};}} : media});
   app.use(async(req,res,next)=>{
     if(req.path !== '/mcp')return next();
     if(req.method !== 'POST')return res.status(405).end();

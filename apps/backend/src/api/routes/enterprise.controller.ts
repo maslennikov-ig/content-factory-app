@@ -1,5 +1,6 @@
 import { Body, Controller, Param, Post, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { isYouTubeDataRestricted } from '@contentfactory/nestjs-libraries/integrations/youtube-data-policy';
 import { AuthService } from '@contentfactory/helpers/auth/auth.service';
 import { ioRedis } from '@contentfactory/nestjs-libraries/redis/redis.service';
 import { IntegrationManager } from '@contentfactory/nestjs-libraries/integrations/integration.manager';
@@ -68,6 +69,7 @@ export class EnterpriseController {
       }
 
       if (
+        isYouTubeDataRestricted(load.provider) ||
         !this._integrationManager
           .getAllowedSocialsIntegrations()
           .includes(load.provider)
@@ -117,7 +119,7 @@ export class EnterpriseController {
       // looked up first, and only its own posts go — never the whole post
       // group, which spans the other channels the post was written for.
       const deleted = await deleteChannelWithPosts(
-        { integrations: this._integrationService, posts: this._postsService },
+        { integrations: this._integrationService, posts: this._postsService, excludeProvider: isYouTubeDataRestricted },
         org.id,
         load.id
       );

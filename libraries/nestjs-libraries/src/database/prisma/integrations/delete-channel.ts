@@ -15,6 +15,7 @@
  * this channel only and stops the workflows of the root posts it deleted.
  */
 export type ChannelDeleteServices = {
+  excludeProvider?: (provider: string) => boolean;
   integrations: {
     getIntegrationById: (org: string, id: string) => Promise<{ providerIdentifier: string } | null>;
     deleteChannel: (org: string, id: string) => Promise<unknown>;
@@ -26,13 +27,13 @@ export type ChannelDeleteServices = {
 };
 
 export const deleteChannelWithPosts = async (
-  { integrations, posts }: ChannelDeleteServices,
+  { integrations, posts, excludeProvider }: ChannelDeleteServices,
   org: string,
   id: string
 ): Promise<{ channel: unknown; posts: number } | null> => {
   if (!id) return null;
   const channel = await integrations.getIntegrationById(org, id);
-  if (!channel) return null;
+  if (!channel || excludeProvider?.(channel.providerIdentifier)) return null;
   if (channel.providerIdentifier === 'youtube') {
     return integrations.deleteYoutubeChannel(org, id, (workspace, channelId) =>
       posts.deleteChannelPosts(workspace, channelId)

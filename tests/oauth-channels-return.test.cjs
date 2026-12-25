@@ -130,7 +130,7 @@ describe('backend OAuth returnURL and YouTube reconnect mismatch', () => {
     });
   });
 
-  test('NoAuthIntegrationsController.connectSocialMedia attaches returnURL and youtube_channel_mismatch when youtube reConnect fails', async () => {
+  function youtubeConnection() {
     const { NotEnoughScopes } = loadTypeScriptModule(
       'libraries/nestjs-libraries/src/integrations/social.abstract.ts'
     );
@@ -200,11 +200,16 @@ describe('backend OAuth returnURL and YouTube reconnect mismatch', () => {
       }
     );
 
+    const saveProviderPage = jest.fn(async (_org, id, _body, source) => {
+      if (source !== 'web') throw new Error('Integration not found');
+      return {id};
+    });
     const controller = new NoAuthIntegrationsController(
       {
         getAllowedSocialsIntegrations: () => ['youtube'],
         getSocialIntegration: () => ({
           customFields: null,
+          isBetweenSteps: true,
           externalUrl: null,
           authenticate: async () => ({
             id: 'google-user-1',
@@ -220,12 +225,37 @@ describe('backend OAuth returnURL and YouTube reconnect mismatch', () => {
           },
         }),
       },
-      {},
-      {},
+      {createOrUpdateIntegration: async () => ({id: 'web-channel'}), saveProviderPage},
+      {startRefreshWorkflow: async () => {}},
       { getOrgById: async () => ({ id: 'org-1', apiKey: 'k' }) },
-      {},
-      { recordTrusted: async () => ({ recorded: true }) }
+      {recordTrusted: async () => ({recorded: true})},
+      {recordTrusted: async () => ({recorded: true})}
     );
+    return {controller, redisStore, NotEnoughScopes, saveProviderPage};
+  }
+
+  test('only the pending YouTube channel from this web login can complete page selection', async () => {
+    const {controller, redisStore, saveProviderPage} = youtubeConnection();
+    redisStore.delete('refresh:st-1');
+    redisStore.set('product-event-user:st-1', 'user-1');
+    const body = {state: 'st-1', code: 'code-1', timezone: '180'};
+    const pending = await controller.connectSocialMedia('youtube', body);
+    expect(pending.id).toBe('web-channel');
+    await expect(controller.saveProviderPage('other', body)).rejects.toThrow('Integration not found');
+    await expect(controller.saveProviderPage(pending.id, body)).resolves.toEqual({id: pending.id});
+    await expect(controller.saveProviderPage(pending.id, body)).rejects.toThrow('Integration not found');
+    expect(saveProviderPage.mock.calls.map(args => args[3])).toEqual(['external', 'web', 'external']);
+  });
+
+  test('NoAuthIntegrationsController.connectSocialMedia attaches returnURL and youtube_channel_mismatch when youtube reConnect fails', async () => {
+    const {controller, redisStore, NotEnoughScopes} = youtubeConnection();
+    // A public or enterprise login has no initiating web user. It cannot
+    // exchange a code, including for a pending authorization issued before the change.
+    await expect(controller.connectSocialMedia('youtube', {
+      state: 'st-1', code: 'code-1', timezone: '180',
+    })).rejects.toThrow('Integration not allowed');
+    expect(redisStore.has('login:st-1')).toBe(true);
+    redisStore.set('product-event-user:st-1', 'user-1');
 
     let thrown = null;
     try {

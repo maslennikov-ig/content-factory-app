@@ -144,6 +144,14 @@ export class NoAuthIntegrationsController {
       throw new Error('Organization not found');
     }
 
+    // Only the signed-in web flow binds its initiating user to the OAuth state.
+    // Previously issued public and enterprise states must fail before exchange.
+    const youtubeActor = integration === 'youtube'
+      ? await ioRedis.get(`product-event-user:${body.state}`)
+      : null;
+    if (integration === 'youtube' && !youtubeActor) {
+      throw new Error('Integration not allowed');
+    }
     const org = await this._organizationService.getOrgById(organization);
 
     if (!integrationProvider.customFields) {
@@ -338,10 +346,13 @@ export class NoAuthIntegrationsController {
         ...(googleSubject ? [{
           subject: googleSubject,
           startedAt,
-          actor: (await ioRedis.get(`product-event-user:${body.state}`)) || undefined,
+          actor: youtubeActor || (await ioRedis.get(`product-event-user:${body.state}`)) || undefined,
         }] as const : [])
       );
 
+    if (youtubeActor && integrationProvider.isBetweenSteps && !refresh) {
+      await ioRedis.set(`youtube-web-channel:${body.state}`, createUpdate.id, 'EX', 3600);
+    }
     if (!integrationProvider.isBetweenSteps && !refresh) {
       await this.recordChannelAdded(body.state, org.id, createUpdate.id);
     } else if (!integrationProvider.isBetweenSteps && refresh) {
@@ -377,7 +388,7 @@ export class NoAuthIntegrationsController {
       }
     }
 
-    const webhookUrl = await ioRedis.get(`webhookUrl:${body.state}`);
+    const webhookUrl = youtubeActor ? null : await ioRedis.get(`webhookUrl:${body.state}`);
     if (webhookUrl) {
       try {
         await fetch(webhookUrl, {
@@ -437,11 +448,14 @@ export class NoAuthIntegrationsController {
 
     const org = await this._organizationService.getOrgById(organization);
 
+    const webChannel = await ioRedis.get(`youtube-web-channel:${body.state}`);
     const result = await this._integrationService.saveProviderPage(
       org.id,
       id,
-      body
+      body,
+      webChannel === id ? 'web' : 'external'
     );
+    if (webChannel === id) await ioRedis.del(`youtube-web-channel:${body.state}`);
     await this.recordChannelAdded(
       body.state,
       org.id,

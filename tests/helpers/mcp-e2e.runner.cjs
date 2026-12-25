@@ -30,6 +30,7 @@ const { loadTypeScriptModule } = require('./load-ts-module.cjs');
 const {
   loadRegistry,
   permissionsService,
+  ordinaryWorkspace,
   services: serviceTokens,
 } = require('./agent-capabilities.cjs');
 const { createMemoryMcpOAuthRepository, standardPeople } = require('./mcp-oauth-memory.cjs');
@@ -45,7 +46,8 @@ const load = (file, aliases = []) => {
   return exports;
 };
 
-const registry = loadRegistry();
+class PrismaService {}
+const registry = loadRegistry({ mocks: { '../../database/prisma/prisma.service': { PrismaService } } });
 const permissions = permissionsService();
 const PermissionsService = permissions.constructor;
 for (const alias of [
@@ -104,6 +106,7 @@ const publications = new Map();
 const publicationWrites = [];
 const releaseBindings = [];
 const fakes = [
+  { provide: PrismaService, useValue: ordinaryWorkspace },
   {
     provide: token('@contentfactory/nestjs-libraries/analytics-results/results-dashboard.service', 'ResultsDashboardService'),
     useValue: {

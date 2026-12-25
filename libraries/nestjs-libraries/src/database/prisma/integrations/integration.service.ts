@@ -786,13 +786,18 @@ export class IntegrationService {
     return this._integrationRepository.checkForDeletedOnceAndUpdate(org, page);
   }
 
-  async saveProviderPage(org: string, id: string, data: any) {
+  async saveProviderPage(
+    org: string,
+    id: string,
+    data: any,
+    source: 'web' | 'external' = 'web'
+  ) {
     const startedAt = new Date();
     const getIntegration = await this._integrationRepository.getIntegrationById(
       org,
       id
     );
-    if (!getIntegration) {
+    if (!getIntegration || (source === 'external' && getIntegration.providerIdentifier === 'youtube')) {
       throw new HttpException('Integration not found', HttpStatus.NOT_FOUND);
     }
     if (!getIntegration.inBetweenSteps) {

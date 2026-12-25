@@ -353,6 +353,9 @@ describe('Area 2: Analytics token auto-refresh parity with publishing', () => {
     const temporal = { client: { getRawClient: () => ({ workflow: { start } }) } };
     const service = new IntegrationService(repository, {}, manager, {}, {}, temporal, {});
 
+    await assert.rejects(service.saveProviderPage('org', 'pending', {}, 'external'), /Integration not found/);
+    assert.equal(start.mock.callCount(), 0);
+
     assert.deepEqual(await service.saveProviderPage('org', 'pending', {}), {
       success: true, id: 'saved-channel',
     });

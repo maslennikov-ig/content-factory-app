@@ -48,6 +48,8 @@ function load(relativePath, rejectJsdom = false) {
     }
     if (request === '@contentfactory/helpers/utils/html.extraction')
       return load(paths.helper, rejectJsdom);
+    if (request === '../../../integrations/youtube-data-policy')
+      return load('libraries/nestjs-libraries/src/integrations/youtube-data-policy.ts', rejectJsdom);
     if (request.endsWith('/ssrf.safe.fetch'))
       return { fetchSafePublicHttpsUrl: safeFetch };
     if (
