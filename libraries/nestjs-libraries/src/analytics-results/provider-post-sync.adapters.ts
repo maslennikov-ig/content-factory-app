@@ -627,7 +627,8 @@ export class ProviderPostSyncAdapters {
     metrics.likes = fallbackLikes;
     metrics.comments = fallbackComments;
     const response = await this.fetchFn(
-      `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,reach,saved,likes,comments,shares&access_token=${encodeURIComponent(accessToken)}`
+      `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,reach,saved,likes,comments,shares`,
+      {headers: {Authorization: 'Bearer ' + accessToken}, redirect: 'error'}
     );
     let body: any = await response.json().catch(() => ({}));
     // Always enforce auth (190/401) and Meta rate-limit (4/17/32/429) checks before reading data.
@@ -636,7 +637,8 @@ export class ProviderPostSyncAdapters {
     if (response.status === 400 && body?.error?.code === 100) {
       // Stories or certain legacy media types reject `shares` / `saved`; retry core `views,reach`.
       const retryResp = await this.fetchFn(
-        `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,reach&access_token=${encodeURIComponent(accessToken)}`
+        `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,reach`,
+        { headers: { Authorization: 'Bearer ' + accessToken }, redirect: 'error' }
       );
       body = await retryResp.json().catch(() => ({}));
       checkHttpStatus('instagram', retryResp, body);
@@ -682,8 +684,10 @@ export class ProviderPostSyncAdapters {
     host: string
   ): Promise<ProviderImportedPost[]> {
     const [accessToken] = ctx.accessToken.split('___');
-    const url = `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(ctx.internalId)}/media?fields=id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count&limit=${limit}&access_token=${encodeURIComponent(accessToken)}`;
-    const response = await this.fetchFn(url);
+    const url = `https://${host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(ctx.internalId)}/media?fields=id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count&limit=${limit}`;
+    const response = await this.fetchFn(url, {
+      headers: {Authorization: 'Bearer ' + accessToken}, redirect: 'error',
+    });
     const body: any = await response.json().catch(() => ({}));
     checkHttpStatus(ctx.platform, response, body);
     const items: any[] = Array.isArray(body?.data) ? body.data.slice(0, limit) : [];

@@ -359,6 +359,10 @@ describe('34-provider audience comment matrix & official API adapters', () => {
       expect(await adapter.replyToComment(auth, { ...defaultReply, externalPostId: 'm1', externalThreadId: 'c1', parentExternalCommentId: 'c1' })).toMatchObject({ externalReplyId: 'ig-reply-1' });
       expect(new URL(request.mock.calls[0][0]).host).toBe(host);
       expect(new URL(request.mock.calls[0][0]).pathname).toBe('/v25.0/m1/comments');
+      for (const [url, options] of request.mock.calls) {
+        expect(url).not.toContain(auth.accessToken);
+        expect(options.headers.Authorization).toBe('Bearer ' + auth.accessToken);
+      }
       expect(new URL(request.mock.calls[1][0]).host).toBe(host);
       expect(new URL(request.mock.calls[1][0]).pathname).toBe('/v25.0/c1/replies');
       expect(new URL(request.mock.calls[1][0]).searchParams.get('message')).toBe(defaultReply.text);

@@ -540,6 +540,14 @@ export class IntegrationsController {
       throw new Error('Invalid provider');
     }
 
+    // Account discovery and credential exchange belong to OAuth, never to
+    // the browser's dynamic provider-function endpoint.
+    if (integrationProvider.accountLogin &&
+        !(body.name === 'pages' && getIntegration.inBetweenSteps) &&
+        !integrationProvider.accountLogin.browserMethods.includes(body.name)) {
+      throw new HttpException('Unsupported channel action', 400);
+    }
+
     // @ts-ignore
     if (integrationProvider[body.name]) {
       try {

@@ -15,6 +15,7 @@ const { AudienceCommentsWebhookController } = loadTypeScriptModule(
 const mockSecrets = {
   FACEBOOK_APP_SECRET: 'test-facebook-secret',
   INSTAGRAM_APP_SECRET: 'test-instagram-secret',
+  INSTAGRAM_UNIFIED_APP_SECRET: 'test-unified-secret',
   VK_CALLBACK_SECRET: 'test-vk-secret',
   VK_CALLBACK_CONFIRMATION_CODE: 'test-confirmation',
   META_WEBHOOK_VERIFY_TOKEN: 'test-token',
@@ -119,6 +120,14 @@ describe('audience comments verified webhook dispatch', () => {
       [{ organizationId: 'org-a', integrationId: 'fb-a' }],
       [{ organizationId: 'org-b', integrationId: 'fb-b' }],
     ]);
+  });
+
+  test('the Unified Login app signature is limited to Instagram Graph comment events', async () => {
+    const env = makeEnv([channel('ig','instagram','100')]);
+    const secret = mockSecrets.INSTAGRAM_UNIFIED_APP_SECRET;
+    await env.controller.handleMetaEvent(...signedMeta(secret, {object:'instagram', entry:[igEntry('100')]}));
+    expect(env.findMany.mock.calls[0][0].where.providerIdentifier.in).toEqual(['instagram']);
+    await expect(env.controller.handleMetaEvent(...signedMeta(secret, {object:'page',entry:[fbEntry('100')]}))).rejects.toMatchObject({status:403});
   });
 
   test('Meta signature scopes Facebook-login Instagram and standalone Instagram to the app that signed the event', async () => {

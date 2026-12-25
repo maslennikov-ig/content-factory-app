@@ -92,6 +92,17 @@ function reconnect(repository, refreshToken, oneTimeToken = false) {
   return repository.createOrUpdateIntegration(...args);
 }
 
+test('a complete system-user grant replaces stale personal expiry and refresh credentials', async () => {
+  const f = repositoryFixture([channel('selected', {providerIdentifier:'instagram'})]);
+  await f.repository.createOrUpdateIntegration(
+    undefined, false, 'tenant-a', 'Account', undefined, 'social', 'selected',
+    'instagram', 'system-grant', '', 0, 'account', false, 'selected', 0, 'sealed-context'
+  );
+  expect(f.rows[0]).toMatchObject({
+    refreshToken:'', tokenExpiration:null, token:'system-grant', customInstanceDetails:'sealed-context',
+  });
+});
+
 test.each(['omitted', undefined, null, ''])('reconnect preserves stored refresh token for %s', async value => {
   const f = repositoryFixture([channel('selected')]);
   if (value === 'omitted') await reconnect(f.repository);

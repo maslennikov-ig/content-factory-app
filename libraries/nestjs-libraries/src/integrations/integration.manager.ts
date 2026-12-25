@@ -90,6 +90,7 @@ export class IntegrationManager {
         this.getConnectableIntegrations().map(async (p) => ({
           name: p.name,
           identifier: p.identifier,
+          ...(p.loginVariant ? {loginVariant: p.loginVariant} : {}),
           toolTip: p.toolTip,
           editor: p.editor,
           isExternal: !!p.externalUrl,

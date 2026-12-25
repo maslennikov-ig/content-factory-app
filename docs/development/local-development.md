@@ -80,6 +80,59 @@ docker compose -f docker-compose.dev.yaml up -d cf-dev-postgres cf-dev-redis cf-
 
 Google/GitHub/generic OAuth и Telegram OpenID Connect требуют credentials и точных redirect URL. Google login в текущем коде использует `YOUTUBE_CLIENT_ID`/`YOUTUBE_CLIENT_SECRET` и redirect `http://localhost:4200/integrations/social/youtube` при стандартном `FRONTEND_URL`. Telegram login использует отдельные `TELEGRAM_CLIENT_ID`/`TELEGRAM_CLIENT_SECRET` и callback `${FRONTEND_URL}/auth?provider=TELEGRAM`. Они не нужны, чтобы войти внутрь продукта локально.
 
+## Instagram Unified Login
+
+Для [единого входа Meta](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)
+используйте серверные настройки `INSTAGRAM_UNIFIED_APP_ID`,
+`INSTAGRAM_UNIFIED_APP_SECRET` и `INSTAGRAM_UNIFIED_CONFIG_ID`.
+Это данные приложения Meta и конфигурации с поддержкой входа через Instagram.
+Если ID конфигурации пуст, сохраняется прежний вход через Facebook Page.
+Ключи `INSTAGRAM_APP_*` относятся к старому прямому входу.
+
+В обычной HTTPS-среде адрес возврата по умолчанию равен
+`${FRONTEND_URL}/integrations/social/instagram-standalone`.
+На локальном стенде можно сохранить автовход и не открывать сайт в интернет.
+
+1. Запустите интерфейс на `http://127.0.0.1:4457`. Для проверки без Meta
+   доступен локальный HTTPS-приёмник `scripts/development/instagram-unified-loopback.cjs`
+   через `listen({cert, key})`. Проверяйте `https://localhost:4443/health`
+   с указанием собственного сертификата. В форме Unified Login Meta отклонила
+   адрес с `localhost:4443`. Установка сертификата не меняет эту проверку.
+2. Для реального входа нужен зарегистрированный HTTPS-адрес. Сохраните
+   действующий адрес рабочего сайта. Если в конфигурации доступен только
+   один адрес, используйте отдельную конфигурацию для тестирования.
+   Задайте `INSTAGRAM_UNIFIED_REDIRECT_URI` равным точному адресу возврата.
+3. Откройте «Каналы» → «Подключить канал» → «Instagram · Единый вход».
+   Для тестирования в режиме разработки используйте профессиональный аккаунт
+   с доступом к нужному бизнес-портфолио и ролью в приложении.
+   Проверьте права на публикацию, комментарии и статистику отдельно.
+   Вход сам по себе не подтверждает эти разрешения.
+
+Приёмник принимает только ответ Instagram и передаёт его в локальный интерфейс.
+Для нескольких профилей выбор действует пять минут. После истечения срока
+начните подключение заново. Не передавайте код из адресной строки в чат.
+
+### Временный адрес для локального Instagram
+
+После разрешения владельца можно использовать [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/).
+Через Cloudflare пройдёт одноразовый код. Для стенда с автоматическим
+входом открывайте только отдельный HTTP-приёмник на `127.0.0.1:4481`.
+Не направляйте туннель на порты интерфейса, API или хранилищ.
+
+1. Запустите `cloudflared tunnel --url http://127.0.0.1:4481`. Не включайте
+   ведение журналов запросов. Задайте на локальном сервере разработки
+   `INSTAGRAM_UNIFIED_LOCAL_TUNNEL_HOST` равным полученному имени хоста без
+   протокола и порта. Укажите полный адрес возврата вида
+   `https://<имя>.trycloudflare.com/integrations/social/instagram-standalone`.
+2. Запустите отдельный слушатель через `http.createServer(createTunnelReceiver(host, isPending))`
+   из того же модуля приёмника. Передавайте в `isPending(state)` проверку
+   совпадения записи Redis `login:<state>` с проверочным значением текущей
+   конфигурации Instagram. Запросы к любым другим страницам и ответы на
+   неизвестные запросы входа должны возвращать 404.
+3. Сверьте адрес в Meta до входа. После проверки удалите временный адрес
+   из Meta, остановите туннель и очистите параметры временного адреса.
+   При перезапуске туннеля заново проверьте имя и регистрацию.
+
 ## Проверка OAuth через HTTPS-туннель
 
 Пять провайдеров, которым нужен HTTPS callback (Threads, standalone Instagram,

@@ -69,6 +69,8 @@ export type GenerateAuthUrlResponse = {
 
 export type AuthTokenDetails = {
   id: string;
+  /** Private provider metadata persisted alongside the credential, never returned. */
+  connectionContext?: Record<string, string>;
   name: string;
   error?: string;
   accessToken: string; // The obtained access token
@@ -141,10 +143,23 @@ export type FetchPageInformationResult = {
   username: string;
 };
 
+/** Resolve the account before persisting a channel, even for multi-account grants. */
+export interface AccountLogin {
+  browserMethods: readonly string[];
+  exchange(code: string, verifier: string, refresh?: string): Promise<
+    AuthTokenDetails | { pending: object; pages: {id: string; name: string}[] }
+  >;
+  select(pending: object, id: string): AuthTokenDetails;
+  enabled(): boolean;
+  start(): GenerateAuthUrlResponse;
+}
+
 export interface SocialProvider
   extends IAuthenticator,
     ISocialMediaIntegration {
   identifier: string;
+  accountLogin?: AccountLogin;
+  loginVariant?: string;
   /** Whether new connections may be offered for the current server configuration. */
   isConnectionConfigured?(): boolean;
   /** Provider-side authenticated account capability lookup; never a client assertion. */

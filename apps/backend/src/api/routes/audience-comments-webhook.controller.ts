@@ -183,7 +183,12 @@ export class AudienceCommentsWebhookController {
       signature,
       process.env.INSTAGRAM_APP_SECRET
     );
-    if (!facebookVerified && !instagramVerified) {
+    const unifiedVerified = verifyMetaWebhookSignature(
+      payload,
+      signature,
+      process.env.INSTAGRAM_UNIFIED_APP_SECRET
+    );
+    if (!facebookVerified && !instagramVerified && !unifiedVerified) {
       throw new ForbiddenException('Неверная подпись X-Hub-Signature-256.');
     }
 
@@ -205,7 +210,7 @@ export class AudienceCommentsWebhookController {
       providers.push('facebook');
     }
     if (body?.object === 'instagram') {
-      if (facebookVerified) providers.push('instagram');
+      if (facebookVerified || unifiedVerified) providers.push('instagram');
       if (instagramVerified) providers.push('instagram-standalone');
     }
     const internalIds = entries.flatMap((entry: any) => {

@@ -488,6 +488,9 @@ export class IntegrationRepository {
       ? await this.resolveNewChannelWorkspaceDefaults(org)
       : {};
     const isYT = provider === 'youtube';
+    // A replacement system-user grant has its own lifecycle. An absent expiry
+    // means no scheduled expiration, including on an existing Page channel.
+    const systemGrant = provider === 'instagram' && Boolean(customInstanceDetails);
     const avatar = isYT ? { picture: youtubeAvatarReference(picture) } : picture ? { picture } : {};
     const write = (target: Pick<Prisma.TransactionClient,'integration'>) => target.integration.upsert({
       where: {
@@ -542,11 +545,11 @@ export class IntegrationRepository {
         ...(username ? { profile: username } : {}),
         providerIdentifier: provider,
         token,
-        // Missing reconnect credentials do not revoke an existing grant.
-        ...(refreshToken ? { refreshToken } : {}),
+        // Other providers may omit a still-valid refresh token on reconnect.
+        ...(systemGrant ? { refreshToken: '' } : refreshToken ? { refreshToken } : {}),
         ...(expiresIn
           ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
-          : {}),
+          : systemGrant ? {tokenExpiration: null} : {}),
         internalId,
         organizationId: org,
         deletedAt: null,

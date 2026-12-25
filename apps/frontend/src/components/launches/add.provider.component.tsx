@@ -52,6 +52,7 @@ export const useAddProvider = (
     modal.openModal({
       title: t('add_channel', 'Add Channel'),
       withCloseButton: true,
+      size: 1200,
       children: (
         <AddProviderComponent
           invite={!!invite}
@@ -461,6 +462,7 @@ export const AddProviderComponent: FC<{
   social: Array<{
     identifier: string;
     name: string;
+    loginVariant?: 'unified';
     toolTip?: string;
     isExternal: boolean;
     isWeb3: boolean;
@@ -555,6 +557,10 @@ export const AddProviderComponent: FC<{
 
     const describe = (item: (typeof available)[number]) => {
       const twin = PLATFORM_TWINS[item.identifier];
+      const unifiedInstagram =
+        item.identifier === 'instagram' &&
+        (item.loginVariant === 'unified' ||
+          item.name === 'Instagram\n(Unified Login)');
       return {
         ...item,
         // The twin's own name, not the backend's: `M. Instance` does not say
@@ -562,7 +568,11 @@ export const AddProviderComponent: FC<{
         // twice once the qualifier is showing it.
         name: twin?.name ?? item.name,
         connectedChannels: connectedCounts[item.identifier] ?? 0,
-        qualifier: twin ? t(twin.key, twin.default) : undefined,
+        qualifier: unifiedInstagram
+          ? t('platform_qualifier_instagram_unified', 'Unified Login')
+          : twin ? t(twin.key, twin.default) : undefined,
+        unifiedInstagram,
+        toolTip: unifiedInstagram ? undefined : item.toolTip,
       };
     };
 
@@ -900,6 +910,14 @@ export const AddProviderComponent: FC<{
               aria-hidden={true}
             />
           </div>
+          {band.items.some((item) => item.unifiedInstagram) && (
+            <p className="cf-body-sm text-cf-ink-muted [text-wrap:pretty]">
+              {t(
+                'instagram_unified_account_requirement',
+                'For Instagram (Unified Login), connect a professional account (business or creator). A Facebook Page is optional.'
+              )}
+            </p>
+          )}
 
           {/*
             One layout from 390 to 1440, with the column count stated rather
@@ -916,7 +934,14 @@ export const AddProviderComponent: FC<{
             around the picker happens to have, and at 390px that measured out to
             one column.
           */}
-          <div className="grid gap-[8px] grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 2xl:grid-cols-9">
+          <div
+            className={clsx(
+              'grid gap-[8px] lg:grid-cols-7 xl:grid-cols-8 2xl:grid-cols-9',
+              band.items.some((item) => item.unifiedInstagram)
+                ? 'grid-cols-2 sm:grid-cols-4 md:grid-cols-5'
+                : 'grid-cols-3 sm:grid-cols-5 md:grid-cols-6'
+            )}
+          >
             {band.items.map((item) => (
               <div
                 key={item.identifier}

@@ -1,22 +1,23 @@
 'use client';
 
 import { withContinueProvider } from '../with-continue-provider';
+import { Avatar } from '@contentfactory/frontend/components/ui/avatar';
 
 interface InstagramItem {
   id: string;
-  pageId: string;
+  pageId?: string;
   username: string;
   name: string;
-  picture: {
-    data: {
-      url: string;
+  picture?: {
+    data?: {
+      url?: string;
     };
   };
 }
 
 interface InstagramSelection {
   id: string;
-  pageId: string;
+  pageId?: string;
 }
 
 export const InstagramContinue = withContinueProvider<
@@ -47,14 +48,21 @@ export const InstagramContinue = withContinueProvider<
   isSelected: (item, selection) => selection?.id === item.id,
   renderItem: (item) => (
     <>
-      <div>
+      {item.picture?.data?.url ? (
         <img
           className="w-full max-w-[156px]"
           src={item.picture.data.url}
-          alt="profile"
+          alt=""
         />
-      </div>
-      <div>{item.name}</div>
+      ) : (
+        <Avatar name={item.username || item.name} size={48} className="self-center" />
+      )}
+      <div className="min-w-0 break-words">{item.name || item.username}</div>
+      {item.username && (
+        <div className="cf-body-sm min-w-0 break-words text-cf-ink-muted">
+          @{item.username}
+        </div>
+      )}
     </>
   ),
 });

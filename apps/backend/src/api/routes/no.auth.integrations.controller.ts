@@ -136,12 +136,29 @@ export class NoAuthIntegrationsController {
       ? 'none'
       : await ioRedis.get(`login:${body.state}`);
     if (!getCodeVerifier) {
-      throw new Error('Invalid state');
+      throw new HttpException('Invalid state', 400);
     }
 
-    const organization = await ioRedis.get(`organization:${body.state}`);
+    // Account-first logins resolve the real channel before writing anything.
+    // A one-use selection is a continuation of the original workspace grant.
+    const flow = integrationProvider.accountLogin;
+    const prefix = `account:${integration}:`;
+    const selecting = getCodeVerifier.startsWith(prefix + 'pick:');
+    const accountLogin = getCodeVerifier.startsWith('account:');
+    if ((accountLogin && (!flow || !getCodeVerifier.startsWith(prefix))) ||
+        (!accountLogin && integrationProvider.loginVariant)) {
+      throw new HttpException('Invalid login provider', 400);
+    }
+    if (accountLogin && (await ioRedis.del(`login:${body.state}`)) !== 1) {
+      throw new HttpException('Expired login. Please reconnect.', 400);
+    }
+    const selection = selecting
+      ? JSON.parse(AuthService.fixedDecryption(getCodeVerifier.slice((prefix + 'pick:').length)))
+      : undefined;
+    const state: string = selection?.state ?? body.state;
+    const organization = await ioRedis.get(`organization:${state}`);
     if (!organization) {
-      throw new Error('Organization not found');
+      throw new HttpException('Organization not found', 400);
     }
 
     // Only the signed-in web flow binds its initiating user to the OAuth state.
@@ -154,10 +171,44 @@ export class NoAuthIntegrationsController {
     }
     const org = await this._organizationService.getOrgById(organization);
 
-    if (!integrationProvider.customFields) {
+    if (!integrationProvider.customFields && !accountLogin) {
       await ioRedis.del(`login:${body.state}`);
     }
 
+    const refresh = await ioRedis.get(`refresh:${state}`);
+    const onboarding = await ioRedis.get(`onboarding:${state}`);
+    const returnURL = await ioRedis.get(`redirect:${state}`);
+    let resolvedAccount: AuthTokenDetails | undefined;
+    if (accountLogin && flow) {
+      if (selection && selection.organization !== organization) {
+        throw new HttpException('Expired login. Please reconnect.', 400);
+      }
+      const result = await (async () => {
+        try {
+          return selection
+            ? flow.select(selection.pending, body.code)
+            : await flow.exchange(body.code, getCodeVerifier, refresh || undefined);
+        } catch (error) {
+          throw new NotEnoughScopes(
+            error instanceof Error ? error.message : 'Account login failed',
+            returnURL || undefined
+          );
+        }
+      })();
+      if ('pending' in result) {
+        const selectionState = randomUUID();
+        const encrypted = AuthService.fixedEncryption(
+          JSON.stringify({ state, organization, pending: result.pending })
+        );
+        await ioRedis.set(`login:${selectionState}`, prefix + 'pick:' + encrypted, 'EX', 300);
+        return {
+          inBetweenSteps: true, pages: result.pages, selectionState,
+          onboarding: onboarding === 'true', ...(returnURL ? {returnURL} : {}),
+        };
+      }
+      resolvedAccount = result;
+    }
+    const betweenSteps = !resolvedAccount && integrationProvider.isBetweenSteps;
     const details = integrationProvider.externalUrl
       ? await ioRedis.get(`external:${body.state}`)
       : undefined;
@@ -166,19 +217,16 @@ export class NoAuthIntegrationsController {
       await ioRedis.del(`external:${body.state}`);
     }
 
-    const refresh = await ioRedis.get(`refresh:${body.state}`);
     if (refresh) {
-      await ioRedis.del(`refresh:${body.state}`);
+      await ioRedis.del(`refresh:${state}`);
     }
 
-    const onboarding = await ioRedis.get(`onboarding:${body.state}`);
     if (onboarding) {
-      await ioRedis.del(`onboarding:${body.state}`);
+      await ioRedis.del(`onboarding:${state}`);
     }
 
-    const returnURL = await ioRedis.get(`redirect:${body.state}`);
     if (returnURL) {
-      await ioRedis.del(`redirect:${body.state}`);
+      await ioRedis.del(`redirect:${state}`);
     }
 
     const isGoogle = integration === 'youtube' || integration === 'gmb';
@@ -195,7 +243,7 @@ export class NoAuthIntegrationsController {
       username,
       additionalSettings,
       // eslint-disable-next-line no-async-promise-executor
-    } = await new Promise<AuthTokenDetails>(async (res) => {
+    } = resolvedAccount ?? await new Promise<AuthTokenDetails>(async (res) => {
       try {
         const auth = await integrationProvider.authenticate(
           {
@@ -331,10 +379,12 @@ export class NoAuthIntegrationsController {
         refreshToken,
         expiresIn,
         username,
-        refresh ? false : integrationProvider.isBetweenSteps,
-        isGoogle ? refresh ?? undefined : body.refresh,
+        refresh ? false : betweenSteps,
+        isGoogle || resolvedAccount ? refresh ?? undefined : body.refresh,
         +body.timezone,
-        integrationProvider.isChromeExtension
+        resolvedAccount?.connectionContext
+          ? AuthService.fixedEncryption(JSON.stringify(resolvedAccount.connectionContext))
+          : integrationProvider.isChromeExtension
           ? this.encryptedExtensionCookies(body.code, connectionGeneration!)
           : details
           ? AuthService.fixedEncryption(details)
@@ -350,12 +400,12 @@ export class NoAuthIntegrationsController {
         }] as const : [])
       );
 
-    if (youtubeActor && integrationProvider.isBetweenSteps && !refresh) {
+    if (youtubeActor && betweenSteps && !refresh) {
       await ioRedis.set(`youtube-web-channel:${body.state}`, createUpdate.id, 'EX', 3600);
     }
-    if (!integrationProvider.isBetweenSteps && !refresh) {
-      await this.recordChannelAdded(body.state, org.id, createUpdate.id);
-    } else if (!integrationProvider.isBetweenSteps && refresh) {
+    if (!betweenSteps && !refresh) {
+      await this.recordChannelAdded(state, org.id, createUpdate.id);
+    } else if (!betweenSteps && refresh) {
       this._resultsSyncService
         ?.triggerInitialChannelBackfill(org.id, createUpdate.id)
         .catch((): undefined => undefined);
@@ -369,7 +419,7 @@ export class NoAuthIntegrationsController {
 
     // Fetch pages if this is a two-step provider and not a refresh
     let pages: any[] = [];
-    if (integrationProvider.isBetweenSteps && !refresh) {
+    if (betweenSteps && !refresh) {
       try {
         // Check which method the provider uses (pages or companies)
         const fetchMethod =
@@ -388,7 +438,7 @@ export class NoAuthIntegrationsController {
       }
     }
 
-    const webhookUrl = youtubeActor ? null : await ioRedis.get(`webhookUrl:${body.state}`);
+    const webhookUrl = youtubeActor ? null : await ioRedis.get(`webhookUrl:${state}`);
     if (webhookUrl) {
       try {
         await fetch(webhookUrl, {
@@ -402,7 +452,7 @@ export class NoAuthIntegrationsController {
         });
       } catch (err) {}
 
-      await ioRedis.del(`webhookUrl:${body.state}`);
+      await ioRedis.del(`webhookUrl:${state}`);
     }
 
     const extensionToken = integrationProvider.isChromeExtension

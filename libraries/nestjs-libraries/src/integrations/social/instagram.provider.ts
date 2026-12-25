@@ -1,5 +1,6 @@
 import { providerErrorDiagnostic } from './provider-error-diagnostic';
 import { META_GRAPH_API_VERSION } from './meta.constants';
+import { instagramUnifiedLogin, unifiedRequested } from './instagram.unified';
 import { normalizeAnalytics } from './analytics.data';
 import {
   AnalyticsData,
@@ -23,6 +24,10 @@ import { Tool } from '@contentfactory/nestjs-libraries/integrations/tool.decorat
 import { isVideoMediaPath } from '@contentfactory/helpers/utils/media-kind';
 import { canSignMediaPullUrlV1, createMediaPullUrlV1 } from '@contentfactory/nestjs-libraries/chat/media/media-pull-url.v1';
 
+function graphAuth(token: string, method = 'GET'): RequestInit {
+  return {method, headers: {Authorization: 'Bearer ' + token}, redirect: 'error'};
+}
+
 @Rules(
   "Instagram should have at least one attachment, if it's a story, it can have only one picture"
 )
@@ -42,9 +47,22 @@ export class InstagramProvider
       return type === 'BUSINESS' ? 'business' : ['CREATOR','MEDIA_CREATOR'].includes(type) ? 'creator' : 'unknown';
     } catch { return 'unknown'; }
   }
-  name = 'Instagram\n(Facebook Business)';
+  readonly accountLogin = instagramUnifiedLogin;
+  get loginVariant() {
+    return unifiedRequested() ? 'unified' : undefined;
+  }
+  get name() {
+    return unifiedRequested() ? 'Instagram\n(Unified Login)' : 'Instagram\n(Facebook Business)';
+  }
+  isConnectionConfigured() {
+    return !unifiedRequested() || instagramUnifiedLogin.enabled();
+  }
   isBetweenSteps = true;
-  toolTip = 'Instagram must be business and connected to a Facebook page';
+  get toolTip() {
+    return unifiedRequested()
+      ? 'Connect a professional Instagram account (business or creator).'
+      : 'Instagram must be business and connected to a Facebook page';
+  }
   scopes = [
     'instagram_basic',
     'pages_show_list',
@@ -428,6 +446,7 @@ export class InstagramProvider
   }
 
   async generateAuthUrl() {
+    if (unifiedRequested()) return instagramUnifiedLogin.start();
     const state = makeId(6);
     return {
       url:
@@ -637,8 +656,8 @@ export class InstagramProvider
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const { status_code } = await (
         await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?fields=status_code&access_token=${pollToken}`,
-          undefined,
+          `https://${type}/${META_GRAPH_API_VERSION}/${containerId}?fields=status_code`,
+          graphAuth(pollToken),
           '',
           0,
           true
@@ -754,10 +773,8 @@ export class InstagramProvider
 
         const { id: photoId } = await (
           await this.fetch(
-            `https://${type}/${META_GRAPH_API_VERSION}/${id}/media?${mediaType}${isCarousel}${itemCollaborators}${altText}${trialParams}${audioConfiguration}&access_token=${accessToken}${caption}`,
-            {
-              method: 'POST',
-            }
+            `https://${type}/${META_GRAPH_API_VERSION}/${id}/media?${mediaType}${isCarousel}${itemCollaborators}${altText}${trialParams}${audioConfiguration}${caption}`,
+            graphAuth(accessToken, 'POST')
           )
         ).json();
         console.log('in progress2', id);
@@ -776,19 +793,15 @@ export class InstagramProvider
       for (const mediaCreationId of medias) {
         const { id: mediaId } = await (
           await this.fetch(
-            `https://${type}/${META_GRAPH_API_VERSION}/${id}/media_publish?creation_id=${mediaCreationId}&access_token=${accessToken}&field=id`,
-            {
-              method: 'POST',
-            }
+            `https://${type}/${META_GRAPH_API_VERSION}/${id}/media_publish?creation_id=${mediaCreationId}&field=id`,
+            graphAuth(accessToken, 'POST')
           )
         ).json();
         lastMediaId = mediaId;
 
         const { permalink } = await (
           await this.fetch(
-            `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink&access_token=${
-              userToken || accessToken
-            }`
+            `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink`, graphAuth(userToken || accessToken)
           )
         ).json();
         lastPermalink = permalink;
@@ -805,18 +818,14 @@ export class InstagramProvider
     } else if (medias.length === 1) {
       const { id: mediaId } = await (
         await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${id}/media_publish?creation_id=${medias[0]}&access_token=${accessToken}&field=id`,
-          {
-            method: 'POST',
-          }
+          `https://${type}/${META_GRAPH_API_VERSION}/${id}/media_publish?creation_id=${medias[0]}&field=id`,
+          graphAuth(accessToken, 'POST')
         )
       ).json();
 
       const { permalink } = await (
         await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink&access_token=${
-            userToken || accessToken
-          }`
+          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink`, graphAuth(userToken || accessToken)
         )
       ).json();
 
@@ -835,10 +844,8 @@ export class InstagramProvider
             firstPost?.message
           )}&media_type=CAROUSEL&children=${encodeURIComponent(
             medias.join(',')
-          )}${collaborators}&access_token=${accessToken}`,
-          {
-            method: 'POST',
-          }
+          )}${collaborators}`,
+          graphAuth(accessToken, 'POST')
         )
       ).json();
 
@@ -846,18 +853,14 @@ export class InstagramProvider
 
       const { id: mediaId, ...all4 } = await (
         await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${id}/media_publish?creation_id=${containerId}&access_token=${accessToken}&field=id`,
-          {
-            method: 'POST',
-          }
+          `https://${type}/${META_GRAPH_API_VERSION}/${id}/media_publish?creation_id=${containerId}&field=id`,
+          graphAuth(accessToken, 'POST')
         )
       ).json();
 
       const { permalink } = await (
         await this.fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink&access_token=${
-            userToken || accessToken
-          }`
+          `https://${type}/${META_GRAPH_API_VERSION}/${mediaId}?fields=permalink`, graphAuth(userToken || accessToken)
         )
       ).json();
 
@@ -888,19 +891,15 @@ export class InstagramProvider
       await this.fetch(
         `https://${type}/${META_GRAPH_API_VERSION}/${postId}/comments?message=${encodeURIComponent(
           commentPost.message
-        )}&access_token=${accessToken}`,
-        {
-          method: 'POST',
-        }
+        )}`,
+        graphAuth(accessToken, 'POST')
       )
     ).json();
 
     // Get the permalink from the parent post
     const { permalink } = await (
       await this.fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${postId}?fields=permalink&access_token=${
-          userToken || accessToken
-        }`
+        `https://${type}/${META_GRAPH_API_VERSION}/${postId}?fields=permalink`, graphAuth(userToken || accessToken)
       )
     ).json();
 
@@ -968,13 +967,13 @@ export class InstagramProvider
 
     const { data, ...all } = await (
       await fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=follower_count,reach&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+        `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric=follower_count,reach&period=day&since=${since}&until=${until}`, graphAuth(accessToken)
       )
     ).json();
 
     const { data: data2, ...all2 } = await (
       await fetch(
-        `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric_type=total_value&metric=likes,views,comments,shares,saves,replies&access_token=${accessToken}&period=day&since=${since}&until=${until}`
+        `https://${type}/${META_GRAPH_API_VERSION}/${id}/insights?metric_type=total_value&metric=likes,views,comments,shares,saves,replies&period=day&since=${since}&until=${until}`, graphAuth(accessToken)
       )
     ).json();
     const analytics = [];
@@ -1010,7 +1009,7 @@ export class InstagramProvider
     return this.fetch(
       `https://graph.facebook.com/${META_GRAPH_API_VERSION}/music/search?q=${encodeURIComponent(
         data.q
-      )}&access_token=${accessToken}`
+      )}`, graphAuth(accessToken)
     );
   }
 
@@ -1045,7 +1044,7 @@ export class InstagramProvider
       await this.fetch(
         `https://graph.facebook.com/${META_GRAPH_API_VERSION}/ig_audio?audio_type=${audioType}&user_id=${internalId}${
           data?.q ? `&search_query=${encodeURIComponent(data.q)}` : ''
-        }&access_token=${userToken || accessToken}`
+        }`, graphAuth(userToken || accessToken)
       )
     ).json();
 
@@ -1077,7 +1076,7 @@ export class InstagramProvider
       // Fetch media insights from Instagram Graph API
       const { data } = await (
         await fetch(
-          `https://${type}/${META_GRAPH_API_VERSION}/${postId}/insights?metric=views,reach,saved,likes,comments,shares&access_token=${accessToken}`
+          `https://${type}/${META_GRAPH_API_VERSION}/${postId}/insights?metric=views,reach,saved,likes,comments,shares`, graphAuth(accessToken)
         )
       ).json();
 

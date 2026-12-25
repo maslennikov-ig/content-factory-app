@@ -27,6 +27,10 @@ export class InstagramStandaloneProvider
   implements SocialProvider
 {
   identifier = 'instagram-standalone';
+  isConnectionConfigured() {
+    return !process.env.INSTAGRAM_UNIFIED_CONFIG_ID?.trim() ||
+      Boolean(process.env.INSTAGRAM_APP_ID?.trim() && process.env.INSTAGRAM_APP_SECRET?.trim());
+  }
   async readAccountType(integration: Integration): Promise<'business' | 'creator' | 'unknown'> {
     if (!integration.token || integration.disabled || integration.refreshNeeded || integration.deletedAt) return 'unknown';
     try {

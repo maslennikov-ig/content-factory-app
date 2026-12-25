@@ -86,12 +86,13 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
       'id,text,timestamp,username,from{id,username},like_count,hidden,replies{id,text,timestamp,username,from{id,username},like_count,hidden}'
     );
     url.searchParams.set('limit', String(Math.min(50, params?.limit ?? 30)));
-    url.searchParams.set('access_token', auth.accessToken);
     if (params?.cursor) {
       url.searchParams.set('after', params.cursor);
     }
 
-    const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString());
+    const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
+      headers: {Authorization: 'Bearer ' + auth.accessToken}, redirect: 'error',
+    });
     const comments: RemoteCommentItem[] = [];
     for (const item of data?.data ?? []) {
       const threadId = String(item?.id ?? '');
@@ -132,9 +133,10 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
       'fields',
       'id,text,timestamp,username,from{id,username},like_count,hidden'
     );
-    url.searchParams.set('access_token', auth.accessToken);
 
-    const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString());
+    const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
+      headers: {Authorization: 'Bearer ' + auth.accessToken}, redirect: 'error',
+    });
     const comments = (Array.isArray(data?.data) ? data.data : []).map((reply: any) =>
       this.mapComment(
         reply,
@@ -161,9 +163,9 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
       `${this.host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(targetId)}/replies`
     );
     url.searchParams.set('message', req.text);
-    url.searchParams.set('access_token', auth.accessToken);
 
     const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
+      headers: {Authorization: 'Bearer ' + auth.accessToken}, redirect: 'error',
       method: 'POST',
     });
     return {
@@ -179,8 +181,8 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
     const url = new URL(
       `${this.host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(params.externalCommentId)}`
     );
-    url.searchParams.set('access_token', auth.accessToken);
     const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
+      headers: {Authorization: 'Bearer ' + auth.accessToken}, redirect: 'error',
       method: 'DELETE',
     });
     return { ok: Boolean(data?.success !== false) };
@@ -194,8 +196,8 @@ export class InstagramCommentAdapter implements CommentProviderAdapter {
       `${this.host}/${META_GRAPH_API_VERSION}/${encodeURIComponent(params.externalCommentId)}`
     );
     url.searchParams.set('hide', params.hidden ? 'true' : 'false');
-    url.searchParams.set('access_token', auth.accessToken);
     const data = await safeJsonFetch(this.fetchImpl, this.identifier, url.toString(), {
+      headers: {Authorization: 'Bearer ' + auth.accessToken}, redirect: 'error',
       method: 'POST',
     });
     return { ok: Boolean(data?.success !== false) };

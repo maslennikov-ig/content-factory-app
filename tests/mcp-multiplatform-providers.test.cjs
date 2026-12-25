@@ -148,6 +148,10 @@ describe('Instagram, YouTube, TikTok provider improvements', () => {
 
     await instagram.post('ig-1', 'token', [{ id: 'p1', message: 'Hi', settings: { post_type: 'post' }, media: [{ path: 'https://m.invalid/a.mp4' }] }], {});
     expect(timerCalls).toEqual([5000, 10000, 15000, 30000, 30000]);
+    for (const [url, options] of instagram.fetch.mock.calls) {
+      expect(url).not.toContain('access_token=');
+      expect(options.headers.Authorization).toBe('Bearer token');
+    }
 
     for (const badStatus of ['ERROR', 'EXPIRED']) {
       timerCalls.length = 0;

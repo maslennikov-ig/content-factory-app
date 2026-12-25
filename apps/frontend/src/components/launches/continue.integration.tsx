@@ -1,9 +1,10 @@
 'use client';
 
-import { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HttpStatusCode } from 'axios';
 import { useRouter } from 'next/navigation';
 import { Redirect } from '@contentfactory/frontend/components/layout/redirect';
+import { Button } from '@contentfactory/react/form/button';
 import { useT } from '@contentfactory/react/translation/get.transation.service.client';
 import { useFetch } from '@contentfactory/helpers/utils/custom.fetch';
 import dayjs from 'dayjs';
@@ -26,7 +27,8 @@ import {
 } from '@contentfactory/frontend/components/ui/surface';
 
 interface TwoStepState {
-  integrationId: string;
+  integrationId?: string;
+  selectionState?: string;
   onboarding: boolean;
   pages: any[];
   returnURL?: string;
@@ -41,7 +43,15 @@ export const ContinueIntegration: FC<{
   searchParams: any;
   logged: boolean;
 }> = (props) => {
-  const { provider, searchParams, logged } = props;
+  const { searchParams, logged } = props;
+  // Both Instagram Login variants can return through the standalone route.
+  // The backend verifies the opaque state before accepting the exchange.
+  const unifiedInstagram =
+    (props.provider === 'instagram-standalone' || props.provider === 'instagram') &&
+    typeof searchParams.state === 'string' &&
+    searchParams.state.startsWith('igul_');
+  const provider = unifiedInstagram ? 'instagram' : props.provider;
+  const isInstagram = provider === 'instagram' || provider === 'instagram-standalone';
   const { push } = useRouter();
   const t = useT();
   const fetch = useFetch();
@@ -54,6 +64,8 @@ export const ContinueIntegration: FC<{
   const [twoStepState, setTwoStepState] = useState<TwoStepState | null>(null);
   const [successState, setSuccessState] = useState<SuccessState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const initialExchangeStarted = useRef(false);
+  const saveInFlight = useRef(false);
 
   // Helper to handle navigation - redirects if logged or returnURL exists, otherwise shows inline
   const navigateOrShow = useCallback(
@@ -111,6 +123,33 @@ export const ContinueIntegration: FC<{
   }, []);
 
   useEffect(() => {
+    // OAuth codes are single-use, including when StrictMode replays effects.
+    if (initialExchangeStarted.current) return;
+    initialExchangeStarted.current = true;
+
+    if (unifiedInstagram) {
+      const callbackUrl = new URL(window.location.href);
+      if (callbackUrl.searchParams.has('code')) {
+        callbackUrl.searchParams.delete('code');
+        window.history.replaceState(null, '', callbackUrl);
+      }
+    }
+
+    if (isInstagram && (
+      modifiedParams.error ||
+      typeof modifiedParams.code !== 'string' ||
+      !modifiedParams.code.trim()
+    )) {
+      setErrorTitle(t('could_not_add_provider', 'Could not add provider'));
+      setErrorMessage(t(
+        'instagram_unified_connect_cancelled',
+        'Instagram access was not granted. Return to the channels page and reconnect your professional account, allowing the requested permissions.'
+      ));
+      setErrorReturnUrl(sanitizeReturnTo(searchParams.returnTo) || '/channels');
+      setError(true);
+      return;
+    }
+
     (async () => {
       const timezone = String(dayjs.tz().utcOffset());
 
@@ -121,7 +160,7 @@ export const ContinueIntegration: FC<{
       });
 
       // If public endpoint fails with specific errors, try authenticated endpoint
-      if (data.status === HttpStatusCode.BadRequest) {
+      if (!unifiedInstagram && data.status === HttpStatusCode.BadRequest) {
         const errorData = await data.json().catch(() => ({}));
         // "Invalid connection type" means this wasn't started as a public flow
         if (
@@ -174,6 +213,7 @@ export const ContinueIntegration: FC<{
       const {
         inBetweenSteps,
         id,
+        selectionState,
         onboarding: resOnboarding,
         pages,
         returnURL,
@@ -206,9 +246,10 @@ export const ContinueIntegration: FC<{
       }
 
       // If it's a two-step provider, show the selection UI inline
-      if (inBetweenSteps && !searchParams.refresh) {
+      if (inBetweenSteps && (!searchParams.refresh || selectionState)) {
         setTwoStepState({
           integrationId: id,
+          selectionState,
           onboarding,
           pages: pages || [],
           returnURL,
@@ -223,24 +264,37 @@ export const ContinueIntegration: FC<{
         returnURL,
         'Channel Updated'
       );
-    })();
+    })().catch(() => {
+      setErrorReturnUrl(sanitizeReturnTo(searchParams.returnTo) || null);
+      setError(true);
+    });
   }, []);
 
   const onSave = useCallback(
     async (data: any) => {
-      if (!twoStepState) return;
+      if (!twoStepState || saveInFlight.current) return;
 
+      saveInFlight.current = true;
       setIsSaving(true);
 
       try {
         // Use public or authenticated endpoint based on the flow
-        const endpoint = logged
-          ? `/integrations/provider/${twoStepState.integrationId}/connect`
-          : `/integrations/public/provider/${twoStepState.integrationId}/connect`;
+        const endpoint = twoStepState.selectionState
+          ? '/integrations/social-connect/instagram'
+          : logged
+            ? `/integrations/provider/${twoStepState.integrationId}/connect`
+            : `/integrations/public/provider/${twoStepState.integrationId}/connect`;
+        const body = twoStepState.selectionState
+          ? {
+              state: twoStepState.selectionState,
+              code: data.id,
+              timezone: String(dayjs.tz().utcOffset()),
+            }
+          : { ...modifiedParams, ...data };
 
         const response = await fetch(endpoint, {
           method: 'POST',
-          body: JSON.stringify({ ...modifiedParams, ...data }),
+          body: JSON.stringify(body),
         });
 
         if (
@@ -254,7 +308,7 @@ export const ContinueIntegration: FC<{
           setErrorMessage(
             errorData.message ||
               errorData.msg ||
-              'Failed to save channel configuration'
+              t('could_not_connect_to_platform', 'Could not connect to the platform')
           );
           setErrorReturnUrl(
             sanitizeReturnTo(errorData.returnURL) ||
@@ -266,18 +320,26 @@ export const ContinueIntegration: FC<{
           return;
         }
 
+        const finalResult = twoStepState.selectionState
+          ? await response.json().catch(() => ({}))
+          : {};
+        const onboarding = finalResult.onboarding ?? twoStepState.onboarding;
         navigateOrShow(
           `/launches?added=${provider}&msg=Channel Added${
-            twoStepState.onboarding ? '&onboarding=true' : ''
+            onboarding ? '&onboarding=true' : ''
           }`,
-          twoStepState.returnURL,
+          finalResult.returnURL || twoStepState.returnURL,
           'Channel Added'
         );
+      } catch {
+        setErrorReturnUrl(sanitizeReturnTo(twoStepState.returnURL) || null);
+        setError(true);
       } finally {
+        saveInFlight.current = false;
         setIsSaving(false);
       }
     },
-    [twoStepState, fetch, modifiedParams, provider, navigateOrShow]
+    [twoStepState, fetch, modifiedParams, provider, navigateOrShow, logged, t]
   );
 
   const Provider = useMemo(() => {
@@ -326,7 +388,7 @@ export const ContinueIntegration: FC<{
   }
 
   // Show the two-step selection UI
-  if (twoStepState && Provider) {
+  if (twoStepState && Provider && !error) {
     return (
       <div className="flex flex-1 items-center justify-center bg-cf-canvas p-[20px]">
         <Panel className="w-full max-w-[550px]" as="div">
@@ -350,7 +412,7 @@ export const ContinueIntegration: FC<{
                   additionalSettings: '',
                   display: '',
                   time: [{ time: 0 }],
-                  id: twoStepState.integrationId,
+                  id: twoStepState.integrationId || '',
                   type: '',
                   name: '',
                   picture: '',
@@ -389,7 +451,13 @@ export const ContinueIntegration: FC<{
             }
             action={
               logged ? (
-                <Redirect url={errorReturnUrl || '/launches'} delay={errorDelayMs} />
+                isInstagram ? (
+                  <Button onClick={() => push(errorReturnUrl || '/channels')}>
+                    {t('back', 'Back')}
+                  </Button>
+                ) : (
+                  <Redirect url={errorReturnUrl || '/launches'} delay={errorDelayMs} />
+                )
               ) : undefined
             }
           />
