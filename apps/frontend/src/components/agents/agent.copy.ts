@@ -1495,6 +1495,38 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
           what: 'Статус публикации пока неизвестен.',
           next: 'Проверьте статус через post_publication_status с тем же requestId.',
         },
+        POST_TARGET_REQUIRED: {
+          what: 'Не указано, к какому посту относится запрос.',
+          next: 'Передайте postId из календаря или requestId публикации.',
+        },
+        POST_TARGET_MISMATCH: {
+          what: 'Переданные postId и requestId относятся к разным постам.',
+          next: 'Укажите только один идентификатор или проверьте, что они совпадают.',
+        },
+        POST_NOT_FOUND: {
+          what: 'Пост не найден в этом рабочем пространстве.',
+          next: 'Проверьте postId в календаре или requestId исходной публикации.',
+        },
+        POST_EDIT_EMPTY: {
+          what: 'Не передано ни одного поля для изменения поста.',
+          next: 'Укажите новый текст, медиафайлы, обложку, формат, настройки площадки или первый комментарий.',
+        },
+        POST_MANAGED_BY_PIECE: {
+          what: 'Этот пост относится к материалу, поэтому менять его напрямую нельзя.',
+          next: 'Откройте карточку материала и обновите или перенесите пост там.',
+        },
+        POST_ALREADY_PUBLISHED: {
+          what: 'Пост уже опубликован, его нельзя изменить, перенести или отменить.',
+          next: 'Проверьте статус публикации или создайте новый пост.',
+        },
+        POST_IN_FLIGHT: {
+          what: 'Пост уже отправляется или подошло время его публикации.',
+          next: 'Подождите и сначала проверьте статус доставки.',
+        },
+        POST_ALREADY_CANCELLED: {
+          what: 'Пост уже отменён, его нельзя изменить или перенести.',
+          next: 'Создайте новую публикацию, если пост всё ещё нужен.',
+        },
         MEDIA_PROMPT_MISSING: {
           what: 'Рисовать не из чего: нет ни слов о картинке, ни текста поста — ничего не потратили.',
           next: 'Скажите, что на картинке, или назовите пост, к которому она.',
@@ -2599,6 +2631,38 @@ export const agentCopy: Record<AgentCopyLocale, AgentWords> = {
         POST_PUBLISH_UNKNOWN: {
           what: 'The publication outcome is unknown.',
           next: 'Check post_publication_status with the same requestId.',
+        },
+        POST_TARGET_REQUIRED: {
+          what: 'No post target was provided.',
+          next: 'Pass a postId from the calendar or the publication requestId.',
+        },
+        POST_TARGET_MISMATCH: {
+          what: 'The provided postId and requestId refer to different posts.',
+          next: 'Pass only one identifier or verify that both match the same post.',
+        },
+        POST_NOT_FOUND: {
+          what: 'The post was not found in this workspace.',
+          next: 'Check the postId in the calendar or the original publication requestId.',
+        },
+        POST_EDIT_EMPTY: {
+          what: 'No fields were provided to edit.',
+          next: 'Pass replacement text, HTML, media, cover, format, platform settings, or first comment.',
+        },
+        POST_MANAGED_BY_PIECE: {
+          what: 'This post belongs to a content piece and cannot be modified directly.',
+          next: 'Edit or reschedule it through that content piece instead.',
+        },
+        POST_ALREADY_PUBLISHED: {
+          what: 'This post has already been published and cannot be edited, rescheduled, or cancelled.',
+          next: 'Check its publication status or create a new post.',
+        },
+        POST_IN_FLIGHT: {
+          what: 'This post is already being sent or is due for dispatch.',
+          next: 'Wait and check its delivery status before taking further action.',
+        },
+        POST_ALREADY_CANCELLED: {
+          what: 'This post has already been cancelled and cannot be edited or rescheduled.',
+          next: 'Create a new post if you still want to publish it.',
         },
         MEDIA_PROMPT_MISSING: {
           what: 'There is nothing to draw from: no words about the picture and no post text — nothing was spent.',
