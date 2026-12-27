@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "קבלת תגובות",
   "audience_comments_source_notifications": "קבלת התראות על תגובות",
   "audience_comments_source_disabled": "הקבלה כבויה",
-  "audience_comments_source_hint": "בחרו מאילו ערוצים לקבל תגובות בסביבת עבודה זו. כיבוי מקור שומר את ההיסטוריה ואינו משפיע על הפרסום."
+  "audience_comments_source_hint": "בחרו מאילו ערוצים לקבל תגובות בסביבת עבודה זו. כיבוי מקור שומר את ההיסטוריה ואינו משפיע על הפרסום.",
+  "post_managed_by_piece_refusal": "פוסט זה מנוהל כחלק מפריט תוכן. ערוך או תזמן אותו משם.",
+  "post_already_published_refusal": "פוסט זה כבר פורסם ולא ניתן לשנות או לבטל אותו.",
+  "post_in_flight_refusal": "פוסט זה נמצא כעת בשליחה או הגיע מועד הפרסום שלו. בדוק קודם את סטטוס המסירה.",
+  "post_already_cancelled_refusal": "פוסט זה כבר בוטל ולא ניתן לערוך או לתזמן אותו מחדש.",
+  "post_publish_schedule_invalid_refusal": "בחר תאריך ושעה תקינים בעתיד כדי לתזמן פוסט זה."
 }

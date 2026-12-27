@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "接收评论",
   "audience_comments_source_notifications": "接收评论通知",
   "audience_comments_source_disabled": "接收已关闭",
-  "audience_comments_source_hint": "选择要在此工作区接收评论的频道。关闭来源会保留已收集的历史记录，并且不会影响发布。"
+  "audience_comments_source_hint": "选择要在此工作区接收评论的频道。关闭来源会保留已收集的历史记录，并且不会影响发布。",
+  "post_managed_by_piece_refusal": "此帖子属于某条内容作品，请在该作品页面中编辑或重新安排时间。",
+  "post_already_published_refusal": "此帖子已发布，无法再修改或取消。",
+  "post_in_flight_refusal": "此帖子正在发送中或已到发布时间，请先查看其发送状态。",
+  "post_already_cancelled_refusal": "此帖子已取消，无法编辑或重新安排时间。",
+  "post_publish_schedule_invalid_refusal": "请选择有效的未来日期和时间来安排此帖子。"
 }

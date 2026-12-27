@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "コメントを受信する",
   "audience_comments_source_notifications": "コメントの通知を受け取る",
   "audience_comments_source_disabled": "受信はオフ",
-  "audience_comments_source_hint": "このワークスペースでコメントを受け取るチャンネルを選択します。ソースをオフにしても履歴は保持され、投稿に影響はありません。"
+  "audience_comments_source_hint": "このワークスペースでコメントを受け取るチャンネルを選択します。ソースをオフにしても履歴は保持され、投稿に影響はありません。",
+  "post_managed_by_piece_refusal": "この投稿はコンテンツピースの一部として管理されています。該当ページから編集または再スケジュールしてください。",
+  "post_already_published_refusal": "この投稿はすでに公開されているため、変更や取り消しはできません。",
+  "post_in_flight_refusal": "この投稿は送信中または公開予定時刻に達しています。先に配信状況を確認してください。",
+  "post_already_cancelled_refusal": "この投稿はすでにキャンセルされているため、編集や再スケジュールはできません。",
+  "post_publish_schedule_invalid_refusal": "公開を予約するには有効な将来の日時を指定してください。"
 }

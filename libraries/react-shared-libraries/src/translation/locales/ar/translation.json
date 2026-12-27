@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "استقبال التعليقات",
   "audience_comments_source_notifications": "استقبال إشعارات التعليقات",
   "audience_comments_source_disabled": "الاستقبال متوقف",
-  "audience_comments_source_hint": "اختر القنوات التي تريد استقبال تعليقاتها في مساحة العمل هذه. يؤدي إيقاف المصدر إلى الاحتفاظ بالسجل دون التأثير على النشر."
+  "audience_comments_source_hint": "اختر القنوات التي تريد استقبال تعليقاتها في مساحة العمل هذه. يؤدي إيقاف المصدر إلى الاحتفاظ بالسجل دون التأثير على النشر.",
+  "post_managed_by_piece_refusal": "يتم إدارة هذا المنشور ضمن عنصر محتوى. عدّله أو أعد جدولته من هناك.",
+  "post_already_published_refusal": "تم نشر هذا المنشور بالفعل ولا يمكن تعديله أو إلغاؤه.",
+  "post_in_flight_refusal": "جاري إرسال هذا المنشور أو حان وقت نشره. تحقق من حالة التسليم أولاً.",
+  "post_already_cancelled_refusal": "تم إلغاء هذا المنشور بالفعل ولا يمكن تعديله أو إعادة جدولته.",
+  "post_publish_schedule_invalid_refusal": "اختر تاريخاً ووقتاً صحيحين في المستقبل لجدولة هذا المنشور."
 }

@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "Yorumları al",
   "audience_comments_source_notifications": "Yorum bildirimlerini al",
   "audience_comments_source_disabled": "Alım kapalı",
-  "audience_comments_source_hint": "Bu çalışma alanında hangi kanallardan yorum alınacağını seçin. Bir kaynağı kapatmak geçmişi korur ve yayınları etkilemez."
+  "audience_comments_source_hint": "Bu çalışma alanında hangi kanallardan yorum alınacağını seçin. Bir kaynağı kapatmak geçmişi korur ve yayınları etkilemez.",
+  "post_managed_by_piece_refusal": "Bu gönderi bir içerik parçasının parçası olarak yönetiliyor. Düzenlemeyi veya yeniden planlamayı oradan yapın.",
+  "post_already_published_refusal": "Bu gönderi zaten yayınlandı; değiştirilemez veya iptal edilemez.",
+  "post_in_flight_refusal": "Bu gönderi şu anda gönderiliyor veya yayın zamanı geldi. Değişiklik yapmadan önce durumunu kontrol edin.",
+  "post_already_cancelled_refusal": "Bu gönderi zaten iptal edildi; düzenlenemez veya yeniden planlanamaz.",
+  "post_publish_schedule_invalid_refusal": "Bu gönderiyi planlamak için gelecekte geçerli bir tarih ve saat seçin."
 }

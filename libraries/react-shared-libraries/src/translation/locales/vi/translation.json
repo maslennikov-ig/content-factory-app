@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "Nhận bình luận",
   "audience_comments_source_notifications": "Nhận thông báo bình luận",
   "audience_comments_source_disabled": "Đã tắt nhận",
-  "audience_comments_source_hint": "Chọn các kênh để nhận bình luận trong không gian làm việc này. Khi tắt nguồn, lịch sử vẫn được giữ và việc đăng bài không bị ảnh hưởng."
+  "audience_comments_source_hint": "Chọn các kênh để nhận bình luận trong không gian làm việc này. Khi tắt nguồn, lịch sử vẫn được giữ và việc đăng bài không bị ảnh hưởng.",
+  "post_managed_by_piece_refusal": "Bài đăng này thuộc một mục nội dung. Hãy chỉnh sửa hoặc lên lịch lại từ mục đó.",
+  "post_already_published_refusal": "Bài đăng này đã được xuất bản nên không thể thay đổi hoặc hủy.",
+  "post_in_flight_refusal": "Bài đăng này đang được gửi hoặc đã đến giờ đăng. Hãy kiểm tra trạng thái trước.",
+  "post_already_cancelled_refusal": "Bài đăng này đã bị hủy nên không thể chỉnh sửa hoặc lên lịch lại.",
+  "post_publish_schedule_invalid_refusal": "Hãy chọn ngày và giờ hợp lệ trong tương lai để lên lịch bài đăng này."
 }

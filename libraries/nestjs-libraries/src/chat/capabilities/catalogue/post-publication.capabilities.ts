@@ -244,32 +244,32 @@ function parseJournalFlags(journal: unknown): { hasPending: boolean; hasConfirme
 function getStandaloneMutabilityBlocker(
   post: any,
   options: { allowDeleted?: boolean; nowMs?: number } = {}
-): { code: string; message: string } | null {
+): { failureCode: string; message: string } | null {
   if (!post || post.parentPostId != null) {
-    return { code: 'POST_NOT_FOUND', message: 'Post was not found in this workspace.' };
+    return { failureCode: 'POST_NOT_FOUND', message: 'Post was not found in this workspace.' };
   }
   if (Array.isArray(post.contentDerivations) && post.contentDerivations.length > 0) {
     return {
-      code: 'POST_MANAGED_BY_PIECE',
+      failureCode: 'POST_MANAGED_BY_PIECE',
       message: 'This post belongs to a content piece. Use the plan_* or adaptation_* tools instead.',
     };
   }
   const { hasPending, hasConfirmed } = parseJournalFlags(post.publicationJournal);
   if (post.state === 'PUBLISHED' || post.releaseId != null || hasConfirmed) {
     return {
-      code: 'POST_ALREADY_PUBLISHED',
+      failureCode: 'POST_ALREADY_PUBLISHED',
       message: 'This post has already been published and cannot be modified or cancelled.',
     };
   }
   if (hasPending) {
     return {
-      code: 'POST_IN_FLIGHT',
+      failureCode: 'POST_IN_FLIGHT',
       message: 'This post is currently publishing or has an uncertain delivery state; check status first.',
     };
   }
   if (post.deletedAt != null && !options.allowDeleted) {
     return {
-      code: 'POST_ALREADY_CANCELLED',
+      failureCode: 'POST_ALREADY_CANCELLED',
       message: 'This post has already been cancelled and cannot be edited or rescheduled.',
     };
   }
@@ -282,7 +282,7 @@ function getStandaloneMutabilityBlocker(
       (Number.isFinite(publishMs) && publishMs <= nowMs)
     ) {
       return {
-        code: 'POST_IN_FLIGHT',
+        failureCode: 'POST_IN_FLIGHT',
         message: 'This post is already due or dispatching and cannot be modified or cancelled.',
       };
     }
@@ -292,7 +292,7 @@ function getStandaloneMutabilityBlocker(
 
 function assertMutableOrThrow(post: any, options: { allowDeleted?: boolean; nowMs?: number } = {}) {
   const blocker = getStandaloneMutabilityBlocker(post, options);
-  if (blocker) throw codedFailure(blocker.code, blocker.message);
+  if (blocker) throw codedFailure(blocker.failureCode, blocker.message);
 }
 
 const isAllowedTikTokPhoto = (path?: string | null) =>
@@ -1334,8 +1334,8 @@ export const postReschedule = defineCapability({
     const blocker = getStandaloneMutabilityBlocker(post, { allowDeleted: false });
     if (blocker) {
       return ru
-        ? `Пост ${post.id} нельзя перенести (${blocker.code}) — ничего не изменится`
-        : `Post ${post.id} cannot be rescheduled (${blocker.code}) — nothing will change`;
+        ? `Пост ${post.id} нельзя перенести (${blocker.failureCode}) — ничего не изменится`
+        : `Post ${post.id} cannot be rescheduled (${blocker.failureCode}) — nothing will change`;
     }
     let resolved: { publishDateIso: string; zone: string };
     try {
@@ -1662,8 +1662,8 @@ export const postEdit = defineCapability({
     const blocker = getStandaloneMutabilityBlocker(post, { allowDeleted: false });
     if (blocker) {
       return ru
-        ? `Пост ${post.id} нельзя изменить (${blocker.code}) — ничего не изменится`
-        : `Post ${post.id} cannot be edited (${blocker.code}) — nothing will change`;
+        ? `Пост ${post.id} нельзя изменить (${blocker.failureCode}) — ничего не изменится`
+        : `Post ${post.id} cannot be edited (${blocker.failureCode}) — nothing will change`;
     }
     const fields = [
       input.format !== undefined ? 'format' : null,

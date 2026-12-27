@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "댓글 받기",
   "audience_comments_source_notifications": "댓글 알림 받기",
   "audience_comments_source_disabled": "수신 꺼짐",
-  "audience_comments_source_hint": "이 작업 공간에서 댓글을 받을 채널을 선택하세요. 소스를 끄더라도 기록은 유지되고 게시에는 영향을 주지 않습니다."
+  "audience_comments_source_hint": "이 작업 공간에서 댓글을 받을 채널을 선택하세요. 소스를 끄더라도 기록은 유지되고 게시에는 영향을 주지 않습니다.",
+  "post_managed_by_piece_refusal": "이 게시물은 콘텐츠 피스의 일부로 관리됩니다. 해당 화면에서 수정하거나 일정을 변경하세요.",
+  "post_already_published_refusal": "이 게시물은 이미 게시되어 변경하거나 취소할 수 없습니다.",
+  "post_in_flight_refusal": "이 게시물은 현재 전송 중이거나 게시 시각이 도래했습니다. 먼저 전송 상태를 확인하세요.",
+  "post_already_cancelled_refusal": "이 게시물은 이미 취소되어 수정하거나 일정을 변경할 수 없습니다.",
+  "post_publish_schedule_invalid_refusal": "예약 게시를 위해 올바른 미래 날짜와 시간을 선택하세요."
 }

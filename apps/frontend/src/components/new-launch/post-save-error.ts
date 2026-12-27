@@ -94,6 +94,31 @@ export const POST_SAVE_REFUSAL_COPY: Record<
     fallback:
       'The auto-posting rule changed while this draft was being created. Try saving again.',
   },
+  POST_MANAGED_BY_PIECE: {
+    key: 'post_managed_by_piece_refusal',
+    fallback:
+      'This post is managed as part of a content piece. Edit or reschedule it from that piece instead.',
+  },
+  POST_ALREADY_PUBLISHED: {
+    key: 'post_already_published_refusal',
+    fallback:
+      'This post has already been published and cannot be changed or cancelled.',
+  },
+  POST_IN_FLIGHT: {
+    key: 'post_in_flight_refusal',
+    fallback:
+      'This post is already being sent or is due for dispatch. Check its delivery status before making changes.',
+  },
+  POST_ALREADY_CANCELLED: {
+    key: 'post_already_cancelled_refusal',
+    fallback:
+      'This post has already been cancelled and cannot be edited or rescheduled.',
+  },
+  POST_PUBLISH_SCHEDULE_INVALID: {
+    key: 'post_publish_schedule_invalid_refusal',
+    fallback:
+      'Choose a valid future date and time to schedule this post.',
+  },
 };
 
 export const postSaveErrorMessage = async (

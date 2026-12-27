@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "Receive comments",
   "audience_comments_source_notifications": "Receive comment notifications",
   "audience_comments_source_disabled": "Receiving is off",
-  "audience_comments_source_hint": "Choose which channels receive comments in this workspace. Turning off a source preserves collected history and does not affect publishing."
+  "audience_comments_source_hint": "Choose which channels receive comments in this workspace. Turning off a source preserves collected history and does not affect publishing.",
+  "post_managed_by_piece_refusal": "This post is managed as part of a content piece. Edit or reschedule it from that piece instead.",
+  "post_already_published_refusal": "This post has already been published and cannot be changed or cancelled.",
+  "post_in_flight_refusal": "This post is already being sent or is due for dispatch. Check its delivery status before making changes.",
+  "post_already_cancelled_refusal": "This post has already been cancelled and cannot be edited or rescheduled.",
+  "post_publish_schedule_invalid_refusal": "Choose a valid future date and time to schedule this post."
 }

@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "Kommentare empfangen",
   "audience_comments_source_notifications": "Kommentarbenachrichtigungen empfangen",
   "audience_comments_source_disabled": "Empfang deaktiviert",
-  "audience_comments_source_hint": "Wähle die Kanäle, deren Kommentare in diesem Arbeitsbereich empfangen werden. Beim Ausschalten einer Quelle bleiben der Verlauf und die Veröffentlichung erhalten."
+  "audience_comments_source_hint": "Wähle die Kanäle, deren Kommentare in diesem Arbeitsbereich empfangen werden. Beim Ausschalten einer Quelle bleiben der Verlauf und die Veröffentlichung erhalten.",
+  "post_managed_by_piece_refusal": "Dieser Beitrag gehört zu einem Inhaltsbeitrag. Bearbeite oder verschiebe ihn dort.",
+  "post_already_published_refusal": "Dieser Beitrag wurde bereits veröffentlicht und kann nicht mehr geändert oder abgebrochen werden.",
+  "post_in_flight_refusal": "Dieser Beitrag wird gerade gesendet oder ist zur Veröffentlichung fällig. Prüfe zuerst den Status.",
+  "post_already_cancelled_refusal": "Dieser Beitrag wurde bereits abgebrochen und kann nicht bearbeitet oder verschoben werden.",
+  "post_publish_schedule_invalid_refusal": "Wähle ein gültiges Datum und eine gültige Uhrzeit in der Zukunft."
 }

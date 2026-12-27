@@ -2484,5 +2484,10 @@
   "audience_comments_source_receive": "Receber comentários",
   "audience_comments_source_notifications": "Receber notificações de comentários",
   "audience_comments_source_disabled": "Recebimento desativado",
-  "audience_comments_source_hint": "Escolha os canais dos quais deseja receber comentários neste espaço de trabalho. Desativar uma fonte preserva o histórico e não afeta as publicações."
+  "audience_comments_source_hint": "Escolha os canais dos quais deseja receber comentários neste espaço de trabalho. Desativar uma fonte preserva o histórico e não afeta as publicações.",
+  "post_managed_by_piece_refusal": "Esta publicação faz parte de uma peça de conteúdo. Edite ou reagende por lá.",
+  "post_already_published_refusal": "Esta publicação já foi publicada e não pode ser alterada nem cancelada.",
+  "post_in_flight_refusal": "Esta publicação já está sendo enviada ou está prestes a sair. Verifique o status primeiro.",
+  "post_already_cancelled_refusal": "Esta publicação já foi cancelada e não pode ser editada nem reagendada.",
+  "post_publish_schedule_invalid_refusal": "Escolha uma data e hora válidas no futuro para agendar esta publicação."
 }
