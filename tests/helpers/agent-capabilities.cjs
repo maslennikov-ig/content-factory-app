@@ -810,6 +810,130 @@ const fixtures = () => ({
     input: { requestId: '4ed97ca3-5bfc-4caf-bfa0-12770ee3403e' },
     services: { PostsRepository: { getPost: async () => null } },
   },
+  'post.cancel': {
+    input: { postId: 'mcp-post-fixture' },
+    services: {
+      PostsRepository: {
+        getPostByIdIncludingDeleted: async (id, orgId) => ({
+          id,
+          organizationId: orgId,
+          integrationId: 'c1',
+          state: 'QUEUE',
+          publishDate: new Date(Date.now() + 3600_000).toISOString(),
+          settings: JSON.stringify({ _cfMcpMeta: { mode: 'schedule', format: 'caption', manualFollowUps: [] } }),
+          childrenPost: [],
+          contentDerivations: [],
+          integration: { id: 'c1', name: INJECTION, providerIdentifier: 'telegram' },
+        }),
+      },
+      PostsService: {
+        cancelStandalonePost: async (_orgId, postId) => ({
+          post: {
+            id: postId,
+            integrationId: 'c1',
+            state: 'QUEUE',
+            deletedAt: new Date('2031-03-01T10:00:00.000Z'),
+            settings: JSON.stringify({ _cfMcpMeta: { mode: 'schedule', format: 'caption', manualFollowUps: [] } }),
+            childrenPost: [],
+          },
+          alreadyCancelled: false,
+          alreadyUnscheduled: false,
+        }),
+      },
+    },
+  },
+  'post.reschedule': {
+    input: {
+      postId: 'mcp-post-fixture',
+      scheduledAt: '2031-03-05T12:00:00+03:00',
+      timeZone: 'Europe/Moscow',
+    },
+    services: {
+      PostsRepository: {
+        getPostByIdIncludingDeleted: async (id, orgId) => ({
+          id,
+          organizationId: orgId,
+          integrationId: 'c1',
+          state: 'QUEUE',
+          publishDate: '2031-03-04T09:00:00.000Z',
+          settings: JSON.stringify({ _cfMcpMeta: { mode: 'schedule', format: 'caption', manualFollowUps: [] } }),
+          childrenPost: [],
+          contentDerivations: [],
+          integration: { id: 'c1', name: INJECTION, providerIdentifier: 'telegram' },
+        }),
+      },
+      PostsService: {
+        rescheduleStandalonePost: async (_orgId, postId, publishDateIso) => ({
+          post: {
+            id: postId,
+            integrationId: 'c1',
+            state: 'QUEUE',
+            publishDate: publishDateIso,
+            settings: JSON.stringify({ _cfMcpMeta: { mode: 'schedule', format: 'caption', manualFollowUps: [] } }),
+            childrenPost: [],
+          },
+          unchanged: false,
+        }),
+      },
+    },
+  },
+  'post.edit': {
+    input: {
+      postId: 'mcp-post-fixture',
+      html: `<p>Updated ${INJECTION}</p>`,
+    },
+    services: {
+      IntegrationService: {
+        getIntegrationById: async (organizationId, id) => ({
+          id,
+          organizationId,
+          internalId: 'tg_channel',
+          name: INJECTION,
+          providerIdentifier: 'telegram',
+        }),
+      },
+      MediaService: {
+        getMediaById: async (organizationId, id) => ({
+          id,
+          organizationId,
+          name: 'cover.jpg',
+          path: '/uploads/cover.jpg',
+        }),
+      },
+      PostsRepository: {
+        getPostByIdIncludingDeleted: async (id, orgId) => ({
+          id,
+          organizationId: orgId,
+          integrationId: 'c1',
+          state: 'QUEUE',
+          publishDate: '2031-03-04T09:00:00.000Z',
+          content: '<p>Original</p>',
+          image: JSON.stringify([{ id: '1926f180-7f69-48fa-b83f-c268ce2c385f', path: '/uploads/cover.jpg' }]),
+          settings: JSON.stringify({ __type: 'telegram', _cfMcpMeta: { mode: 'schedule', format: 'caption', manualFollowUps: [] } }),
+          childrenPost: [],
+          contentDerivations: [],
+          integration: { id: 'c1', name: INJECTION, providerIdentifier: 'telegram' },
+        }),
+      },
+      PostsService: {
+        mapTypeToPost: async (body) => body,
+        validatePosts: async () => [{ valid: true, errors: true, emptyContent: false, tooLong: false }],
+        editStandalonePost: async (_orgId, postId, update) => ({
+          post: {
+            id: postId,
+            integrationId: 'c1',
+            state: 'QUEUE',
+            publishDate: '2031-03-04T09:00:00.000Z',
+            content: update.rootContent,
+            image: JSON.stringify(update.rootImages),
+            settings: JSON.stringify(update.settings),
+            childrenPost: [],
+          },
+          unchanged: false,
+        }),
+      },
+    },
+  },
   'telegram.business_connections': {
     role: 'ADMIN',
     input: {},

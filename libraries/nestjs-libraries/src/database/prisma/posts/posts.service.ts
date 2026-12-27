@@ -1728,4 +1728,73 @@ export class PostsService {
       timeZone: planAheadTimeZone(query.timeZone),
     });
   }
+
+  async cancelStandalonePost(
+    orgId: string,
+    postId: string,
+    options: { keepAsDraft?: boolean; now?: Date } = {}
+  ) {
+    const result = await this._postRepository.cancelStandalonePost(orgId, postId, options);
+    await this.stopPostWorkflows(postId);
+    return result;
+  }
+
+  async rescheduleStandalonePost(
+    orgId: string,
+    postId: string,
+    publishDateIso: string
+  ) {
+    const result = await this._postRepository.rescheduleStandalonePost(orgId, postId, publishDateIso);
+    if (result.post?.state === 'QUEUE') {
+      const synced = await this.syncPostWorkflow(orgId, postId);
+      if (synced === 'failed') {
+        const error: any = new Error(
+          'Post schedule was updated in the database, but the scheduler job failed to sync. Check status and retry reschedule.'
+        );
+        error.code = 'POST_SCHEDULER_SYNC_FAILED';
+        error.status = 503;
+        throw error;
+      }
+    } else {
+      await this.stopPostWorkflows(postId);
+    }
+    return result;
+  }
+
+  async editStandalonePost(
+    orgId: string,
+    postId: string,
+    update: {
+      rootContent: string;
+      rootImages: unknown[];
+      settings: Record<string, unknown>;
+      firstComment?: { id: string; content: string } | null;
+    }
+  ) {
+    const result = await this._postRepository.editStandalonePost(orgId, postId, update);
+    const richTelegramHtml = (update.settings as any)?.telegramRichLayout?.html;
+    await Promise.resolve(
+      this._shortLinkService?.bindTrackedLinksInPostTexts?.(orgId, {
+        postId,
+        integrationId: result.post.integrationId,
+        texts: [
+          update.rootContent,
+          ...(update.firstComment?.content ? [update.firstComment.content] : []),
+          ...(typeof richTelegramHtml === 'string' ? [richTelegramHtml] : []),
+        ],
+      })
+    ).catch(() => {});
+    if (result.post?.state === 'QUEUE') {
+      const synced = await this.syncPostWorkflow(orgId, postId);
+      if (synced === 'failed') {
+        const error: any = new Error(
+          'Post changes were saved, but the scheduler job failed to sync. Check status and retry edit or reschedule.'
+        );
+        error.code = 'POST_SCHEDULER_SYNC_FAILED';
+        error.status = 503;
+        throw error;
+      }
+    }
+    return result;
+  }
 }

@@ -60,13 +60,33 @@ const publicationInput = z.object({
 });
 type PublicationInput = z.infer<typeof publicationInput>;
 
-const postIdFor = (ctx: ApprovalDescribeContext, request: string) =>
+export const telegramPostIdFor = (
+  ctx: Pick<ApprovalDescribeContext, 'organizationId' | 'userId'>,
+  request: string
+) =>
   'mcp-tg-' + createHash('sha256')
     .update(JSON.stringify([ctx.organizationId, ctx.userId, request.toLowerCase()]))
     .digest('hex');
 
-const findPost = async (ctx: ApprovalDescribeContext, id: string) => {
+const postIdFor = telegramPostIdFor;
+
+const findPost = async (ctx: Pick<ApprovalDescribeContext, 'organizationId' | 'service'>, id: string) => {
   const post = await ctx.service(PostsRepository).getPost(id, false, ctx.organizationId);
+  if (post) await assertAgentChannel(ctx, post.integrationId);
+  return post;
+};
+
+const findTelegramPostIncludingDeleted = async (
+  ctx: Pick<ApprovalDescribeContext, 'organizationId' | 'service'>,
+  id: string
+) => {
+  const repo = ctx.service(PostsRepository) as {
+    getPostByIdIncludingDeleted?: (postId: string, orgId: string) => Promise<any>;
+    getPost?: (postId: string, includeIntegration?: boolean, orgId?: string) => Promise<any>;
+  };
+  const post = typeof repo.getPostByIdIncludingDeleted === 'function'
+    ? await repo.getPostByIdIncludingDeleted(id, ctx.organizationId)
+    : (await repo.getPost?.(id, false, ctx.organizationId)) ?? null;
   if (post) await assertAgentChannel(ctx, post.integrationId);
   return post;
 };
@@ -76,12 +96,29 @@ const telegramUrl = (url: string | null) =>
     ? url
     : null;
 
-const receipt = (post: { id: string; integrationId: string; state: string; releaseURL: string | null }) => ({
-  postId: post.id,
-  channelId: post.integrationId,
-  state: post.state,
-  telegramUrl: post.state === 'PUBLISHED' ? telegramUrl(post.releaseURL) : null,
-});
+const receipt = (post: {
+  id: string;
+  integrationId: string;
+  state: string;
+  releaseURL: string | null;
+  deletedAt?: Date | string | null;
+}) => {
+  if (post.deletedAt && post.state !== 'PUBLISHED') {
+    return {
+      postId: post.id,
+      channelId: post.integrationId,
+      state: 'CANCELLED' as const,
+      cancelledAt: new Date(post.deletedAt).toISOString(),
+      telegramUrl: null as string | null,
+    };
+  }
+  return {
+    postId: post.id,
+    channelId: post.integrationId,
+    state: post.state,
+    telegramUrl: post.state === 'PUBLISHED' ? telegramUrl(post.releaseURL) : null,
+  };
+};
 
 export async function prepareTelegramReadyPost(ctx: ApprovalDescribeContext, input: PublicationInput) {
   const mediaIds = input.mediaIds ?? (input.coverMediaId ? [input.coverMediaId] : []);
@@ -272,7 +309,7 @@ export const telegramPublishReady = defineCapability({
   },
   run: async (ctx, input) => {
     const id = postIdFor(ctx, input.requestId);
-    const existing = await findPost(ctx, id);
+    const existing = await findTelegramPostIncludingDeleted(ctx, id);
     if (existing) return receipt(existing);
 
     const { body } = await prepareTelegramReadyPost(ctx, input);
@@ -322,13 +359,23 @@ export const telegramPublicationStatus = defineCapability({
   label: { ru: 'Статус публикации в Telegram', en: 'Telegram publication status' },
   group: 'plan',
   entrances: ['mcp'],
-  input: z.object({ requestId }),
-  description: 'Read delivery status for your ready-post request. PUBLISHED and telegramUrl are read from the recorded provider result. Missing or queued is not a published post. Never retry an uncertain publication with a different requestId.',
+  input: z.object({
+    requestId: requestId.optional(),
+    postId: z.string().min(1).max(128).optional().describe('Standalone post ID returned by plan_calendar or telegram_publish_ready.'),
+  }).strict(),
+  description: 'Read delivery status for your ready-post request by requestId or postId. PUBLISHED and telegramUrl are read from the recorded provider result. CANCELLED means the post was removed before publishing. Missing or queued is not a published post. Never retry an uncertain publication with a different requestId.',
   risk: 'read',
   door: door(PostsController, 'getPost'),
   untrusted: [],
   run: async (ctx, input) => {
-    const post = await findPost(ctx, postIdFor(ctx, input.requestId));
+    if (!input.requestId && !input.postId) {
+      throw codedFailure('POST_TARGET_REQUIRED', 'Provide requestId or postId.');
+    }
+    if (input.requestId && input.postId && input.postId !== postIdFor(ctx, input.requestId)) {
+      throw codedFailure('POST_TARGET_MISMATCH', 'postId does not match requestId.');
+    }
+    const id = input.postId ?? postIdFor(ctx, input.requestId!);
+    const post = await findTelegramPostIncludingDeleted(ctx, id);
     return post ? receipt(post) : { state: 'NOT_FOUND' as const };
   },
   summarize: output => output,

@@ -210,6 +210,8 @@ const fakes = [
     provide: token('@contentfactory/nestjs-libraries/database/prisma/posts/posts.repository', 'PostsRepository'),
     useValue: {
       getPost: async (id, _includeIntegration, org) =>
+        publications.get(id)?.org === org && !publications.get(id)?.deletedAt ? publications.get(id) : null,
+      getPostByIdIncludingDeleted: async (id, org) =>
         publications.get(id)?.org === org ? publications.get(id) : null,
     },
   },
@@ -224,12 +226,47 @@ const fakes = [
         publications.set(post.id, {
           id: post.id,
           org,
+          organizationId: org,
           integrationId: integration.id,
           state: body.type === 'draft' ? 'DRAFT' : 'QUEUE',
           editorialStage: body.posts[0]?.editorialStage ?? null,
+          publishDate: body.date,
+          content: post.content,
+          image: JSON.stringify(post.image || []),
           settings: settings ? JSON.stringify(settings) : null,
           releaseURL: null,
+          deletedAt: null,
+          childrenPost: [],
+          contentDerivations: [],
+          integration: telegramChannel,
         });
+      },
+      editStandalonePost: async (org, postId, update) => {
+        const existing = publications.get(postId);
+        if (!existing || existing.org !== org) throw new Error('not found');
+        existing.content = update.rootContent;
+        existing.image = JSON.stringify(update.rootImages);
+        existing.settings = JSON.stringify(update.settings);
+        return { post: existing, unchanged: false };
+      },
+      rescheduleStandalonePost: async (org, postId, publishDateIso) => {
+        const existing = publications.get(postId);
+        if (!existing || existing.org !== org) throw new Error('not found');
+        existing.publishDate = publishDateIso;
+        return { post: existing, unchanged: false };
+      },
+      cancelStandalonePost: async (org, postId, options = {}) => {
+        const existing = publications.get(postId);
+        if (!existing || existing.org !== org) throw new Error('not found');
+        if (options.keepAsDraft) {
+          existing.state = 'DRAFT';
+          return { post: existing, alreadyCancelled: false, alreadyUnscheduled: false };
+        }
+        if (existing.deletedAt) {
+          return { post: existing, alreadyCancelled: true, alreadyUnscheduled: false };
+        }
+        existing.deletedAt = new Date();
+        return { post: existing, alreadyCancelled: false, alreadyUnscheduled: false };
       },
     },
   },
@@ -526,7 +563,7 @@ class Assistant {
     return {
       toolNames: tools.map((tool) => tool.name),
       annotations: Object.fromEntries(
-        tools.filter((tool) => ['channels_list', 'piece_create', 'telegram_publish_ready'].includes(tool.name)).map((tool) => [tool.name, tool.annotations])
+        tools.filter((tool) => ['channels_list', 'piece_create', 'telegram_publish_ready', 'post_reschedule', 'post_edit'].includes(tool.name)).map((tool) => [tool.name, tool.annotations])
       ),
       channels: JSON.parse(channels.content[0].text),
       paid: JSON.parse(paid.content[0].text),
@@ -586,9 +623,30 @@ class Assistant {
     };
     const draft = await call('post_publish_ready', draftReq);
     const status = await call('post_publication_status', { requestId: draftReq.requestId });
+    const edited = await call('post_edit', { postId: draft.postId, html: '<p>Edited standalone caption</p>' });
+    const newSlot = '2031-03-10T12:00:00+03:00';
+    const rescheduled = await call('post_reschedule', {
+      postId: draft.postId,
+      scheduledAt: newSlot,
+      timeZone: 'Europe/Moscow',
+    });
+    const statusByPostId = await call('post_publication_status', { postId: draft.postId });
+    const cancelled = await call('post_cancel', { postId: draft.postId });
+    const statusAfterCancel = await call('post_publication_status', { postId: draft.postId });
     const overview = await call('analytics_overview', { days: 30 });
     const linked = await call('analytics_release_link', { trackedPostId: 'ext-tiktok-1', releaseKey: draftReq.releaseKey });
-    return { draft, status, overview, linked, releaseBindings: [...releaseBindings] };
+    return {
+      draft,
+      status,
+      edited,
+      rescheduled,
+      statusByPostId,
+      cancelled,
+      statusAfterCancel,
+      overview,
+      linked,
+      releaseBindings: [...releaseBindings],
+    };
   });
 
   await step('telegramBusiness', async () => {

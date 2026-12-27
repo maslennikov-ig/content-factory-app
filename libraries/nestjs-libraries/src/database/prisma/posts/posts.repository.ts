@@ -10,6 +10,7 @@ import {
   APPROVED_SUBMIT_FOR_ORDER,
   CreationMethod,
   Post,
+  Prisma,
   State,
 } from '@prisma/client';
 import { GetPostsDto } from '@contentfactory/nestjs-libraries/dtos/posts/get.posts.dto';
@@ -92,6 +93,110 @@ function repositoryError(code: string, status: number, message: string): never {
   error.status = status;
   throw error;
 }
+
+export function parsePublicationJournalState(journal: unknown): {
+  hasPending: boolean;
+  hasConfirmed: boolean;
+} {
+  if (!journal || typeof journal !== 'object') {
+    return { hasPending: false, hasConfirmed: false };
+  }
+  const attempts = (journal as { attempts?: unknown }).attempts;
+  if (!Array.isArray(attempts)) {
+    return { hasPending: false, hasConfirmed: false };
+  }
+  let hasPending = false;
+  let hasConfirmed = false;
+  for (const attempt of attempts) {
+    const status = (attempt as { status?: unknown } | null)?.status;
+    if (status === 'pending') hasPending = true;
+    if (status === 'confirmed') hasConfirmed = true;
+  }
+  return { hasPending, hasConfirmed };
+}
+
+function parseSettingsObject(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export type StandaloneMutablePost = {
+  id: string;
+  state: string;
+  parentPostId?: string | null;
+  releaseId?: string | null;
+  publishDate?: Date | string | null;
+  deletedAt?: Date | string | null;
+  settings?: string | null;
+  publicationJournal?: unknown;
+  contentDerivations?: Array<{ id?: string; contentPieceId?: string | null }>;
+};
+
+export function assertStandalonePostMutable<T extends StandaloneMutablePost>(
+  post: T | null | undefined,
+  options: { allowDeleted?: boolean; nowMs?: number } = {}
+): asserts post is T {
+  if (!post || post.parentPostId != null) {
+    repositoryError('POST_NOT_FOUND', 404, 'Post was not found.');
+  }
+  if (Array.isArray(post.contentDerivations) && post.contentDerivations.length > 0) {
+    repositoryError(
+      'POST_MANAGED_BY_PIECE',
+      409,
+      'This post belongs to a content piece. Use the plan_* or adaptation_* tools instead.'
+    );
+  }
+  const { hasPending, hasConfirmed } = parsePublicationJournalState(post.publicationJournal);
+  if (post.state === 'PUBLISHED' || post.releaseId != null || hasConfirmed) {
+    repositoryError(
+      'POST_ALREADY_PUBLISHED',
+      409,
+      'This post has already been published and cannot be modified or cancelled.'
+    );
+  }
+  if (hasPending) {
+    repositoryError(
+      'POST_IN_FLIGHT',
+      409,
+      'This post is currently publishing or has an uncertain delivery state; check status first.'
+    );
+  }
+  if (post.deletedAt != null && !options.allowDeleted) {
+    repositoryError(
+      'POST_ALREADY_CANCELLED',
+      409,
+      'This post has already been cancelled and cannot be edited or rescheduled.'
+    );
+  }
+  if (!post.deletedAt && post.state === 'QUEUE') {
+    const settings = parseSettingsObject(post.settings);
+    const meta = settings._cfMcpMeta as { mode?: unknown } | undefined;
+    const nowMs = options.nowMs ?? Date.now();
+    const publishMs = post.publishDate ? new Date(post.publishDate).getTime() : NaN;
+    if (meta?.mode === 'publish_now' || (Number.isFinite(publishMs) && publishMs <= nowMs)) {
+      repositoryError(
+        'POST_IN_FLIGHT',
+        409,
+        'This post is already due or dispatching and cannot be modified or cancelled.'
+      );
+    }
+  }
+}
+
+export type StandalonePostEditInput = {
+  rootContent: string;
+  rootImages: unknown[];
+  settings: Record<string, unknown>;
+  /** `undefined` preserves existing child comment, `null` removes it, object upserts it. */
+  firstComment?: { id: string; content: string } | null;
+};
 
 @Injectable()
 export class PostsRepository {
@@ -2047,6 +2152,438 @@ export class PostsRepository {
           select: { message: true },
         },
       },
+    });
+  }
+
+  private async runStandaloneTransaction<T>(work: (client: any) => Promise<T>): Promise<T> {
+    if (this._transaction?.model && typeof (this._transaction.model as any).$transaction === 'function') {
+      return (this._transaction.model as any).$transaction(work, {
+        isolationLevel: 'RepeatableRead',
+        maxWait: 5_000,
+        timeout: 10_000,
+      });
+    }
+    return work(this._post.model);
+  }
+
+  getPostByIdIncludingDeleted(id: string, orgId: string) {
+    return this._post.model.post.findFirst({
+      where: {
+        id,
+        organizationId: orgId,
+      },
+      include: {
+        integration: true,
+        childrenPost: {
+          orderBy: { createdAt: 'asc' },
+        },
+        contentDerivations: {
+          where: { organizationId: orgId },
+          select: { id: true, contentPieceId: true },
+          take: 1,
+        },
+      },
+    });
+  }
+
+  private loadStandaloneForMutation(client: any, id: string, orgId: string) {
+    return client.post.findFirst({
+      where: {
+        id,
+        organizationId: orgId,
+      },
+      include: {
+        integration: true,
+        childrenPost: {
+          orderBy: { createdAt: 'asc' },
+        },
+        contentDerivations: {
+          where: { organizationId: orgId },
+          select: { id: true, contentPieceId: true },
+          take: 1,
+        },
+      },
+    });
+  }
+
+  async cancelStandalonePost(
+    orgId: string,
+    postId: string,
+    options: { keepAsDraft?: boolean; now?: Date } = {}
+  ): Promise<{
+    post: any;
+    alreadyCancelled: boolean;
+    alreadyUnscheduled: boolean;
+  }> {
+    const keepAsDraft = Boolean(options.keepAsDraft);
+    const now = options.now ?? new Date();
+    return this.runStandaloneTransaction(async (client) => {
+      const post = await this.loadStandaloneForMutation(client, postId, orgId);
+      assertStandalonePostMutable(post, {
+        allowDeleted: !keepAsDraft,
+        nowMs: now.getTime(),
+      });
+
+      if (post.deletedAt != null) {
+        return {
+          post,
+          alreadyCancelled: true,
+          alreadyUnscheduled: false,
+        };
+      }
+
+      if (keepAsDraft && post.state === 'DRAFT') {
+        return {
+          post,
+          alreadyCancelled: false,
+          alreadyUnscheduled: true,
+        };
+      }
+
+      const settingsObj = parseSettingsObject(post.settings);
+      const prevMeta =
+        settingsObj._cfMcpMeta && typeof settingsObj._cfMcpMeta === 'object'
+          ? (settingsObj._cfMcpMeta as Record<string, unknown>)
+          : {};
+      const nextSettings = keepAsDraft
+        ? {
+            ...settingsObj,
+            _cfMcpMeta: {
+              ...prevMeta,
+              ...(prevMeta.mode === 'schedule' || prevMeta.mode === 'publish_now'
+                ? { mode: 'draft' }
+                : {}),
+            },
+          }
+        : {
+            ...settingsObj,
+            _cfMcpMeta: {
+              ...prevMeta,
+              cancelledAt: now.toISOString(),
+            },
+          };
+
+      const journalMatch = post.publicationJournal == null ? Prisma.DbNull : post.publicationJournal;
+      const updateData = keepAsDraft
+        ? {
+            state: 'DRAFT' as State,
+            error: null as string | null,
+            settings: JSON.stringify(nextSettings),
+          }
+        : {
+            deletedAt: now,
+            settings: JSON.stringify(nextSettings),
+          };
+
+      const claimed = await client.post.updateMany({
+        where: {
+          id: postId,
+          organizationId: orgId,
+          deletedAt: null,
+          state: post.state,
+          releaseId: null,
+          publicationJournal: { equals: journalMatch },
+        },
+        data: updateData,
+      });
+
+      if (claimed.count !== 1) {
+        const current = await this.loadStandaloneForMutation(client, postId, orgId);
+        assertStandalonePostMutable(current, {
+          allowDeleted: !keepAsDraft,
+          nowMs: now.getTime(),
+        });
+        if (!keepAsDraft && current.deletedAt != null) {
+          return {
+            post: current,
+            alreadyCancelled: true,
+            alreadyUnscheduled: false,
+          };
+        }
+        if (keepAsDraft && current.state === 'DRAFT') {
+          return {
+            post: current,
+            alreadyCancelled: false,
+            alreadyUnscheduled: true,
+          };
+        }
+        repositoryError(
+          'POST_STATE_CHANGED',
+          409,
+          'This post changed state concurrently. Check its status and try again.'
+        );
+      }
+
+      if (keepAsDraft) {
+        await client.post.updateMany({
+          where: {
+            organizationId: orgId,
+            parentPostId: postId,
+            deletedAt: null,
+          },
+          data: {
+            state: 'DRAFT' as State,
+            error: null,
+          },
+        });
+      } else {
+        await client.post.updateMany({
+          where: {
+            organizationId: orgId,
+            parentPostId: postId,
+            deletedAt: null,
+          },
+          data: {
+            deletedAt: now,
+          },
+        });
+      }
+
+      const updated = await this.loadStandaloneForMutation(client, postId, orgId);
+      return {
+        post: updated,
+        alreadyCancelled: false,
+        alreadyUnscheduled: false,
+      };
+    });
+  }
+
+  async rescheduleStandalonePost(
+    orgId: string,
+    postId: string,
+    publishDateIso: string,
+    now = new Date()
+  ): Promise<{
+    post: any;
+    unchanged: boolean;
+  }> {
+    const nextDate = new Date(publishDateIso);
+    if (Number.isNaN(nextDate.getTime())) {
+      repositoryError('POST_PUBLISH_SCHEDULE_INVALID', 400, 'scheduledAt must be a valid ISO date-time.');
+    }
+    return this.runStandaloneTransaction(async (client) => {
+      const post = await this.loadStandaloneForMutation(client, postId, orgId);
+      assertStandalonePostMutable(post, { allowDeleted: false, nowMs: now.getTime() });
+
+      // Never promote an unconfirmed DRAFT/RESERVED post into QUEUE via reschedule.
+      const nextState: State = post.state === 'DRAFT' ? 'DRAFT' : 'QUEUE';
+      const currentDateMs = post.publishDate ? new Date(post.publishDate).getTime() : NaN;
+      if (post.state === nextState && currentDateMs === nextDate.getTime()) {
+        return { post, unchanged: true };
+      }
+
+      const settingsObj = parseSettingsObject(post.settings);
+      const prevMeta =
+        settingsObj._cfMcpMeta && typeof settingsObj._cfMcpMeta === 'object'
+          ? (settingsObj._cfMcpMeta as Record<string, unknown>)
+          : {};
+      const nextSettings =
+        post.state === 'ERROR'
+          ? {
+              ...settingsObj,
+              _cfMcpMeta: { ...prevMeta, mode: 'schedule' },
+            }
+          : settingsObj;
+
+      const journalMatch = post.publicationJournal == null ? Prisma.DbNull : post.publicationJournal;
+      const claimed = await client.post.updateMany({
+        where: {
+          id: postId,
+          organizationId: orgId,
+          deletedAt: null,
+          state: post.state,
+          releaseId: null,
+          publicationJournal: { equals: journalMatch },
+        },
+        data: {
+          publishDate: nextDate,
+          state: nextState,
+          ...(post.state === 'ERROR' ? { error: null, settings: JSON.stringify(nextSettings) } : {}),
+        },
+      });
+
+      if (claimed.count !== 1) {
+        const current = await this.loadStandaloneForMutation(client, postId, orgId);
+        assertStandalonePostMutable(current, { allowDeleted: false, nowMs: now.getTime() });
+        repositoryError(
+          'POST_STATE_CHANGED',
+          409,
+          'This post changed state concurrently. Check its status and try again.'
+        );
+      }
+
+      await client.post.updateMany({
+        where: {
+          organizationId: orgId,
+          parentPostId: postId,
+          deletedAt: null,
+        },
+        data: {
+          publishDate: nextDate,
+          ...(post.state === 'ERROR' ? { state: nextState, error: null } : {}),
+        },
+      });
+
+      const updated = await this.loadStandaloneForMutation(client, postId, orgId);
+      return { post: updated, unchanged: false };
+    });
+  }
+
+  async editStandalonePost(
+    orgId: string,
+    postId: string,
+    update: StandalonePostEditInput,
+    now = new Date()
+  ): Promise<{
+    post: any;
+    unchanged: boolean;
+  }> {
+    return this.runStandaloneTransaction(async (client) => {
+      const post = await this.loadStandaloneForMutation(client, postId, orgId);
+      assertStandalonePostMutable(post, { allowDeleted: false, nowMs: now.getTime() });
+
+      const nextImageJson = JSON.stringify(update.rootImages);
+      const nextSettingsJson = JSON.stringify(update.settings);
+      const liveChildren = Array.isArray(post.childrenPost)
+        ? post.childrenPost.filter((child: any) => !child.deletedAt)
+        : [];
+      const currentChild = liveChildren[0] ?? null;
+
+      const rootUnchanged =
+        post.content === update.rootContent &&
+        (post.image ?? '[]') === nextImageJson &&
+        (post.settings ?? '{}') === nextSettingsJson;
+      const commentUnchanged =
+        update.firstComment === undefined
+          ? true
+          : update.firstComment === null
+            ? liveChildren.length === 0
+            : liveChildren.length === 1 && currentChild.content === update.firstComment.content;
+
+      if (rootUnchanged && commentUnchanged) {
+        return { post, unchanged: true };
+      }
+
+      const journalMatch = post.publicationJournal == null ? Prisma.DbNull : post.publicationJournal;
+      const claimed = await client.post.updateMany({
+        where: {
+          id: postId,
+          organizationId: orgId,
+          deletedAt: null,
+          state: post.state,
+          releaseId: null,
+          publicationJournal: { equals: journalMatch },
+        },
+        data: {
+          content: update.rootContent,
+          image: nextImageJson,
+          settings: nextSettingsJson,
+        },
+      });
+
+      if (claimed.count !== 1) {
+        const current = await this.loadStandaloneForMutation(client, postId, orgId);
+        assertStandalonePostMutable(current, { allowDeleted: false, nowMs: now.getTime() });
+        repositoryError(
+          'POST_STATE_CHANGED',
+          409,
+          'This post changed state concurrently. Check its status and try again.'
+        );
+      }
+
+      if (update.firstComment === null) {
+        await client.post.updateMany({
+          where: {
+            organizationId: orgId,
+            parentPostId: postId,
+            deletedAt: null,
+          },
+          data: {
+            deletedAt: now,
+            parentPostId: null,
+          },
+        });
+      } else if (update.firstComment !== undefined) {
+        if (currentChild) {
+          await client.post.updateMany({
+            where: {
+              id: currentChild.id,
+              organizationId: orgId,
+              parentPostId: postId,
+              deletedAt: null,
+            },
+            data: {
+              content: update.firstComment.content,
+              settings: nextSettingsJson,
+              publishDate: post.publishDate,
+            },
+          });
+          if (liveChildren.length > 1) {
+            await client.post.updateMany({
+              where: {
+                organizationId: orgId,
+                parentPostId: postId,
+                deletedAt: null,
+                id: { not: currentChild.id },
+              },
+              data: {
+                deletedAt: now,
+                parentPostId: null,
+              },
+            });
+          }
+        } else {
+          const existingDeletedChild = await client.post.findFirst({
+            where: {
+              id: update.firstComment.id,
+              organizationId: orgId,
+            },
+            select: { id: true },
+          });
+          if (existingDeletedChild) {
+            await client.post.updateMany({
+              where: {
+                id: update.firstComment.id,
+                organizationId: orgId,
+                deletedAt: { not: null },
+              },
+              data: {
+                deletedAt: null,
+                parentPostId: postId,
+                group: post.group,
+                state: post.state as State,
+                publishDate: post.publishDate,
+                content: update.firstComment.content,
+                image: '[]',
+                settings: nextSettingsJson,
+                error: null,
+              },
+            });
+          } else {
+            await client.post.create({
+              data: {
+                id: update.firstComment.id,
+                organizationId: orgId,
+                integrationId: post.integrationId,
+                parentPostId: postId,
+                group: post.group,
+                state: post.state as State,
+                publishDate: post.publishDate,
+                content: update.firstComment.content,
+                delay: 0,
+                image: '[]',
+                settings: nextSettingsJson,
+                researchSources: '[]',
+                approvedSubmitForOrder: APPROVED_SUBMIT_FOR_ORDER.NO,
+                creationMethod: post.creationMethod,
+              },
+            });
+          }
+        }
+      }
+
+      const updated = await this.loadStandaloneForMutation(client, postId, orgId);
+      return { post: updated, unchanged: false };
     });
   }
 }

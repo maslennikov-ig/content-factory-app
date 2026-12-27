@@ -487,6 +487,8 @@ describe('kcxz.49: scheduling and moving over MCP ask in the conversation', () =
     expect(offered.map(({ id, mcpConfirm }) => [id, mcpConfirm])).toEqual([
       ['telegram.publish_ready', 'ask'],
       ['post.publish_ready', 'ask'],
+      ['post.reschedule', 'request'],
+      ['post.edit', 'request'],
       ['video.heygen_voice_intake', 'ask'],
       ['video.heygen_voice_select', 'ask'],
       ['comments.send', 'ask'],

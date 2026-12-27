@@ -131,7 +131,13 @@ import {
   telegramPublicationStatus,
   telegramPublishReady,
 } from './catalogue/telegram-publication.capabilities';
-import { postPublicationStatus, postPublishReady } from './catalogue/post-publication.capabilities';
+import {
+  postCancel,
+  postEdit,
+  postPublicationStatus,
+  postPublishReady,
+  postReschedule,
+} from './catalogue/post-publication.capabilities';
 import {
   pieceAnswer,
   pieceArchive,
@@ -161,6 +167,9 @@ export const CAPABILITY_CATALOGUE: readonly CapabilityDeclaration[] = [
   telegramBusinessConnect as CapabilityDeclaration,
   postPublishReady as CapabilityDeclaration,
   postPublicationStatus as CapabilityDeclaration,
+  postCancel as CapabilityDeclaration,
+  postReschedule as CapabilityDeclaration,
+  postEdit as CapabilityDeclaration,
   ...NATIVE_CLIP_PREPRODUCTION_CAPABILITIES_V1 as readonly CapabilityDeclaration[],
   ...NATIVE_CLIP_PRODUCTION_CAPABILITIES_V1 as readonly CapabilityDeclaration[],
   ...SOCIAL_FACTORY_CAPABILITIES as readonly CapabilityDeclaration[],

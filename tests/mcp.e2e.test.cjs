@@ -112,10 +112,15 @@ describe('the tools', () => {
     expect(run.toolNames).toContain('ideas_check');
     expect(run.toolNames).toContain('telegram_publish_ready');
     expect(run.toolNames).toContain('telegram_publication_status');
+    expect(run.toolNames).toContain('post_cancel');
+    expect(run.toolNames).toContain('post_reschedule');
+    expect(run.toolNames).toContain('post_edit');
     expect(run.toolNames).toContain('analytics_overview');
     expect(run.toolNames).toContain('analytics_posts');
     expect(run.toolNames).toContain('analytics_insights');
     expect(run.annotations.telegram_publish_ready).toMatchObject({ destructiveHint: true });
+    expect(run.annotations.post_reschedule).toMatchObject({ destructiveHint: true });
+    expect(run.annotations.post_edit).toMatchObject({ destructiveHint: true });
     for (const webOnly of ['piece_delete', 'channel_connect', 'plan_publish_now', 'ai_key_enter', 'ideas_topic_add', 'media_keep']) {
       expect(run.toolNames).not.toContain(webOnly);
     }
@@ -152,10 +157,25 @@ describe('the tools', () => {
     }]);
   });
 
-  test('the SDK prepares a universal post draft, binds its cross-platform releaseKey, and reads analytics_overview', () => {
+  test('the SDK prepares a universal post draft, edits/reschedules/cancels it by postId, binds its cross-platform releaseKey, and reads analytics_overview', () => {
     const run = noError('universalPostPublication');
     expect(run.draft).toMatchObject({ state: 'DRAFT', channelId: 'c1', manualFollowUps: [] });
     expect(run.status).toMatchObject({ state: 'DRAFT', postId: run.draft.postId, firstCommentState: 'NONE' });
+    expect(run.edited).toMatchObject({ postId: run.draft.postId, state: 'DRAFT', unchanged: false });
+    expect(run.rescheduled).toMatchObject({
+      postId: run.draft.postId,
+      state: 'DRAFT',
+      scheduledAt: '2031-03-10T09:00:00.000Z',
+      timeZone: 'Europe/Moscow',
+      unchanged: false,
+    });
+    expect(run.statusByPostId).toMatchObject({
+      postId: run.draft.postId,
+      state: 'DRAFT',
+      scheduledAt: '2031-03-10T09:00:00.000Z',
+    });
+    expect(run.cancelled).toMatchObject({ postId: run.draft.postId, state: 'CANCELLED', alreadyCancelled: false });
+    expect(run.statusAfterCancel).toMatchObject({ postId: run.draft.postId, state: 'CANCELLED' });
     expect(run.releaseBindings).toEqual([
       expect.objectContaining({
         organizationId: 'org-1',
