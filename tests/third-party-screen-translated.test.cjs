@@ -40,10 +40,10 @@ describe('the integrations screen speaks the language of the menu that leads to 
   });
 
   test('every visible string goes through a translation key', () => {
-    expect(screen).toMatch(/t\('no_integrations_yet', 'No Integrations Yet'\)/);
-    expect(screen).toMatch(/t\(\s*'delete_integration_confirm',/);
+    expect(list).toMatch(/t\('no_integrations_yet', 'No Integrations Yet'\)/);
+    expect(list).toMatch(/t\(\s*'delete_integration_confirm',/);
     expect(list).toMatch(/t\('label_api_key', 'API Key'\)/);
-    expect(list).toMatch(/t\('add', 'Add'\)/);
+    expect(list).toContain('words.addKey');
   });
 
   test('the provider description is translated by identifier, server text as fallback', () => {
@@ -52,7 +52,7 @@ describe('the integrations screen speaks the language of the menu that leads to 
     );
   });
 
-  test('both shipped providers have a description key in every locale', () => {
+  test('legacy provider descriptions remain available for all locales, including paused providers', () => {
     const providers = fs
       .readdirSync(path.join(root, 'libraries/nestjs-libraries/src/3rdparties'), {
         withFileTypes: true,

@@ -400,7 +400,6 @@ const HEX_ALLOWED = [
   'apps/frontend/src/components/new-launch/select.current.tsx',
   'apps/frontend/src/components/new-layout/billing.after.tsx',
   'apps/frontend/src/components/notifications/notification.component.tsx',
-  'apps/frontend/src/components/third-parties/third-party.component.tsx',
   // Vendored icon sets, shipped with their own fixed colours.
   'apps/frontend/src/components/ui/check.icon.component.tsx',
   'apps/frontend/src/components/ui/icons/index.tsx',
@@ -486,7 +485,6 @@ const LEGACY_WORD_ALIAS_ALLOWED = [
   'apps/frontend/src/components/plugs/plug.tsx',
   'apps/frontend/src/components/sets/sets.tsx',
   'apps/frontend/src/components/third-parties/providers/heygen.provider.tsx',
-  'apps/frontend/src/components/third-parties/third-party.component.tsx',
   'apps/frontend/src/components/videos/providers/image-text-slides.provider.tsx',
   'apps/frontend/src/components/webhooks/webhooks.tsx',
 ];

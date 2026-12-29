@@ -37,6 +37,10 @@ export class ThirdPartyManager {
       Reflect.getMetadata('third:party', ThirdPartyAbstract) || []
     ).find((p: any) => p.identifier === identifier);
 
+    if (!thirdParty) {
+      return undefined;
+    }
+
     return { ...thirdParty, instance: this._moduleRef.get(thirdParty.target) };
   }
 
@@ -48,8 +52,10 @@ export class ThirdPartyManager {
     return this._thirdPartyService.getIntegrationById(org, id);
   }
 
-  getAllThirdPartiesByOrganization(org: string) {
-    return this._thirdPartyService.getAllThirdPartiesByOrganization(org);
+  async getAllThirdPartiesByOrganization(org: string) {
+    const saved = await this._thirdPartyService.getAllThirdPartiesByOrganization(org);
+    const active = new Set(this.getAllThirdParties().map(provider => provider.identifier));
+    return saved.filter(account => active.has(account.identifier));
   }
 
   saveIntegration(

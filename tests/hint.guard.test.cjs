@@ -41,7 +41,7 @@ const sourceFiles = (directory) =>
 const countTooltips = () => {
   const counts = {};
   for (const filePath of sourceFiles(path.join(repositoryRoot, SOURCE_ROOT))) {
-    const file = path.relative(repositoryRoot, filePath);
+    const file = path.relative(repositoryRoot, filePath).split(path.sep).join('/');
     if (HOST_FILES.has(file)) continue;
     const found = (
       fs.readFileSync(filePath, 'utf8').match(/data-tooltip-id/g) ?? []

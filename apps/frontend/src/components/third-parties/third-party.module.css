@@ -1,0 +1,116 @@
+.hub {
+  container-type: inline-size;
+}
+
+.table {
+  table-layout: fixed;
+}
+
+.table thead th:first-child {
+  width: 31%;
+}
+
+.table th:first-child {
+  padding-inline-start: 0;
+}
+
+.table th:nth-child(2) {
+  width: 30%;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 0;
+  text-align: end;
+}
+
+.table tbody :is(th, td) {
+  padding-block: 20px;
+  overflow-wrap: anywhere;
+}
+
+.personal,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.actions {
+  justify-content: flex-end;
+}
+
+.personal .status {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  padding-block: 4px;
+}
+
+.mobileLabel {
+  display: none;
+}
+
+@container (max-width: 940px) {
+  .personal, .actions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .actions {
+    align-items: flex-end;
+  }
+}
+
+@container (max-width: 680px) {
+  .table, .table tbody, .table tr, .table tbody :is(th, td) {
+    display: block;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table tbody tr {
+    padding-block: 16px;
+    border-bottom: 1px solid var(--cf-border);
+  }
+
+  .table tbody tr:first-child {
+    padding-block-start: 0;
+  }
+
+  .table tbody :is(th, td) {
+    height: auto;
+    border: 0;
+    padding: 0;
+    text-align: start;
+  }
+
+  .table tbody td {
+    margin-top: 16px;
+  }
+
+  .mobileLabel {
+    display: block;
+    margin-bottom: 8px;
+    text-align: start;
+  }
+
+  .personal, .actions {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    row-gap: 16px;
+  }
+
+  .actions button {
+    flex-grow: 1;
+  }
+}
