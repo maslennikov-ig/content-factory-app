@@ -1,6 +1,6 @@
 ---
 title: Termos de uso
-updated: 2026-12-25
+updated: 2026-12-30
 language: pt
 ---
 
@@ -12,9 +12,9 @@ Estas são as regras de uso do Content Factory em factory.aidevteam.ru. Ao criar
 uma conta ou usar o serviço, você as aceita. Se você não as aceita, não use o
 serviço.
 
-O serviço é prestado pela OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN
-1107746107204, INN 7719743262, com morada em 105318, Moscovo,
-ul. Izmaylovskiy val 2, piso 3, instalação I, sala 12G, Rússia. Contacte através
+O serviço é prestado pela HB AI DWC-LLC (número de registo 14228).
+A sede social fica em Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+Contacte através
 de [@content_factory_adtbot](https://t.me/content_factory_adtbot) ou em info@megacampus.com.
 
 ## 2. Quem pode usar o serviço

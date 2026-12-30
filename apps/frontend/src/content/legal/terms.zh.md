@@ -1,6 +1,6 @@
 ---
 title: 使用条款
-updated: 2026-12-25
+updated: 2026-12-30
 language: zh
 ---
 
@@ -10,7 +10,9 @@ language: zh
 
 这是使用位于 factory.aidevteam.ru 的 Content Factory 的规则。创建账户或使用本服务，即表示您接受这些规则。如果您不接受，请不要使用本服务。
 
-本服务由 OOO «МЕГАКАМПУС»（LLC MEGAKAMPUS）提供，OGRN 1107746107204，INN 7719743262，地址：105318，俄罗斯莫斯科，ul. Izmaylovskiy val 2，3 层，房舍 I，12G 室。您可以通过 [@content_factory_adtbot](https://t.me/content_factory_adtbot) 或 info@megacampus.com 与其联系。
+本服务由 HB AI DWC-LLC (注册号 14228) 提供。
+公司的注册地址为 Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates。
+您可以通过 [@content_factory_adtbot](https://t.me/content_factory_adtbot) 或 info@megacampus.com 与其联系。
 
 ## 2. 谁可以使用本服务
 

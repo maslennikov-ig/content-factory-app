@@ -1,6 +1,6 @@
 ---
 title: Условия использования
-updated: 2026-12-25
+updated: 2026-12-30
 language: ru
 ---
 
@@ -12,9 +12,9 @@ language: ru
 factory.aidevteam.ru. Заводя аккаунт или пользуясь сервисом, вы соглашаетесь с
 ними. Если не согласны — не пользуйтесь.
 
-Сервис предоставляет ООО «МЕГАКАМПУС», ОГРН 1107746107204, ИНН 7719743262,
-адрес: 105318, г. Москва, ул. Измайловский вал, д. 2, этаж 3, помещение I,
-комната 12Г. Связаться можно через [@content_factory_adtbot](https://t.me/content_factory_adtbot) или по адресу info@megacampus.com.
+Сервис предоставляет HB AI DWC-LLC (регистрационный номер 14228).
+Компания зарегистрирована по адресу Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+Связаться можно через [@content_factory_adtbot](https://t.me/content_factory_adtbot) или по адресу info@megacampus.com.
 
 ## 2. Кто может пользоваться сервисом
 

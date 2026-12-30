@@ -1,6 +1,6 @@
 ---
 title: תנאי שימוש
-updated: 2026-12-25
+updated: 2026-12-30
 language: he
 ---
 
@@ -11,9 +11,9 @@ language: he
 אלה הכללים לשימוש ב־Content Factory בכתובת factory.aidevteam.ru. ביצירת חשבון
 או בשימוש בשירות אתה מקבל אותם. אם אינך מקבל אותם, אל תשתמש בשירות.
 
-את השירות מספקת OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN 1107746107204,
-INN 7719743262, כתובת: 105318, מוסקבה, ul. Izmaylovskiy val 2, קומה 3, חלל I,
-חדר 12G, רוסיה. אפשר ליצור קשר דרך [@content_factory_adtbot](https://t.me/content_factory_adtbot) או בכתובת info@megacampus.com.
+השירות ניתן על ידי HB AI DWC-LLC (מספר רישום 14228).
+כתובתה הרשומה של החברה היא Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+אפשר ליצור קשר דרך [@content_factory_adtbot](https://t.me/content_factory_adtbot) או בכתובת info@megacampus.com.
 
 ## 2. מי רשאי להשתמש בשירות
 

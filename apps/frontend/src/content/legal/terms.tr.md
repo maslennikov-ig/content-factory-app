@@ -1,6 +1,6 @@
 ---
 title: Kullanım Koşulları
-updated: 2026-12-25
+updated: 2026-12-30
 language: tr
 ---
 
@@ -12,9 +12,9 @@ Bunlar, factory.aidevteam.ru adresindeki Content Factory hizmetinin kullanım
 kurallarıdır. Bir hesap oluşturarak ya da hizmeti kullanarak bunları kabul
 edersiniz. Kabul etmiyorsanız hizmeti kullanmayın.
 
-Hizmeti OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN 1107746107204, INN
-7719743262, adres: 105318, Moskova, ul. Izmaylovskiy val 2, kat 3, bölüm I,
-oda 12G, Rusya sunar. [@content_factory_adtbot](https://t.me/content_factory_adtbot) üzerinden veya info@megacampus.com adresinden
+Hizmeti HB AI DWC-LLC (sicil numarası 14228) sunar.
+Şirketin kayıtlı adresi Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates şeklindedir.
+[@content_factory_adtbot](https://t.me/content_factory_adtbot) üzerinden veya info@megacampus.com adresinden
 ulaşabilirsiniz.
 
 ## 2. Hizmeti kimler kullanabilir

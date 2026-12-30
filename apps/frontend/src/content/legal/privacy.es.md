@@ -1,6 +1,6 @@
 ---
 title: Aviso de privacidad
-updated: 2026-12-25
+updated: 2026-12-30
 language: es
 ---
 
@@ -12,9 +12,9 @@ eliminarlos. Es breve porque no hay muchos datos.
 
 ## 1. Quién es responsable y cómo contactarlo
 
-El operador de los datos personales es OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS),
-OGRN 1107746107204, INN 7719743262, con domicilio en 105318, Moscú,
-ul. Izmaylovskiy val 2, planta 3, local I, sala 12G, Rusia. El operador decide
+El operador de los datos personales es HB AI DWC-LLC (número de registro 14228).
+Su domicilio social es Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+El operador decide
 por qué y cómo se tratan los datos personales en Content Factory en
 factory.aidevteam.ru y responde de ese tratamiento.
 

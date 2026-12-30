@@ -1,6 +1,6 @@
 ---
 title: Điều khoản sử dụng
-updated: 2026-12-25
+updated: 2026-12-30
 language: vi
 ---
 
@@ -12,9 +12,9 @@ language: vi
 tạo tài khoản hoặc sử dụng dịch vụ, bạn chấp nhận chúng. Nếu bạn không chấp nhận,
 đừng sử dụng dịch vụ.
 
-Dịch vụ do OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN 1107746107204, INN
-7719743262, địa chỉ: 105318, Moskva, ul. Izmaylovskiy val 2, tầng 3, khu I,
-phòng 12G, Liên bang Nga cung cấp. Liên hệ qua [@content_factory_adtbot](https://t.me/content_factory_adtbot) hoặc
+Dịch vụ do HB AI DWC-LLC (số đăng ký 14228) cung cấp.
+Địa chỉ đăng ký của công ty là Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+Liên hệ qua [@content_factory_adtbot](https://t.me/content_factory_adtbot) hoặc
 info@megacampus.com.
 
 ## 2. Ai được sử dụng dịch vụ

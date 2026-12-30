@@ -1,6 +1,6 @@
 ---
 title: Thông báo về quyền riêng tư
-updated: 2026-12-25
+updated: 2026-12-30
 language: vi
 ---
 
@@ -12,9 +12,9 @@ bỏ chúng. Trang ngắn vì dữ liệu không nhiều.
 
 ## 1. Ai chịu trách nhiệm và liên hệ bằng cách nào
 
-Bên xử lý dữ liệu cá nhân là OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN
-1107746107204, INN 7719743262, địa chỉ: 105318, Moskva, ul. Izmaylovskiy val 2,
-tầng 3, khu I, phòng 12G, Liên bang Nga. Bên xử lý quyết định vì sao và bằng cách
+Bên kiểm soát dữ liệu cá nhân là HB AI DWC-LLC (số đăng ký 14228).
+Địa chỉ đăng ký của công ty là Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+Bên kiểm soát quyết định vì sao và bằng cách
 nào dữ liệu cá nhân được xử lý trong Content Factory tại factory.aidevteam.ru, và
 chịu trách nhiệm về việc xử lý đó.
 

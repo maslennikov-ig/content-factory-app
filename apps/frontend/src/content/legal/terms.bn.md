@@ -1,6 +1,6 @@
 ---
 title: ব্যবহারের শর্তাবলী
-updated: 2026-12-25
+updated: 2026-12-30
 language: bn
 ---
 
@@ -12,9 +12,9 @@ language: bn
 তৈরি করে বা পরিষেবাটি ব্যবহার করে আপনি এগুলো মেনে নিচ্ছেন। যদি না মানেন, তবে
 পরিষেবাটি ব্যবহার করবেন না।
 
-সেবাটি প্রদান করে OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN 1107746107204,
-INN 7719743262, ঠিকানা: 105318, মস্কো, ul. Izmaylovskiy val 2, তলা 3, প্রাঙ্গণ I,
-কক্ষ 12G, রাশিয়া। যোগাযোগ করুন [@content_factory_adtbot](https://t.me/content_factory_adtbot)-এর মাধ্যমে অথবা info@megacampus.com-এ।
+HB AI DWC-LLC (নিবন্ধন নম্বর 14228) এই সেবা প্রদান করে।
+কোম্পানির নিবন্ধিত ঠিকানা Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates।
+যোগাযোগ করুন [@content_factory_adtbot](https://t.me/content_factory_adtbot)-এর মাধ্যমে অথবা info@megacampus.com-এ।
 
 ## 2. কারা পরিষেবাটি ব্যবহার করতে পারেন
 

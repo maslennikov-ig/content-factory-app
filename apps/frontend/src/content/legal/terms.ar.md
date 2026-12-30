@@ -1,6 +1,6 @@
 ---
 title: شروط الاستخدام
-updated: 2026-12-25
+updated: 2026-12-30
 language: ar
 ---
 
@@ -11,9 +11,9 @@ language: ar
 هذه هي قواعد استخدام Content Factory على factory.aidevteam.ru. بإنشائك حسابًا
 أو باستخدامك الخدمة فأنت تقبلها. وإن كنت لا تقبلها، فلا تستخدم الخدمة.
 
-تقدّم الخدمة شركة OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS)، OGRN 1107746107204،
-INN 7719743262، العنوان: 105318، موسكو، ul. Izmaylovskiy val 2، الطابق 3،
-الوحدة I، الغرفة 12G، روسيا. يمكنك الوصول إليها عبر [@content_factory_adtbot](https://t.me/content_factory_adtbot) أو على
+تقدّم HB AI DWC-LLC (رقم التسجيل 14228) الخدمة.
+عنوان الشركة المسجّل هو Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+يمكنك الوصول إليها عبر [@content_factory_adtbot](https://t.me/content_factory_adtbot) أو على
 info@megacampus.com.
 
 ## 2. من يجوز له استخدام الخدمة

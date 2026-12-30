@@ -1,6 +1,6 @@
 ---
 title: 利用規約
-updated: 2026-12-25
+updated: 2026-12-30
 language: ja
 ---
 
@@ -10,7 +10,9 @@ language: ja
 
 これは、factory.aidevteam.ruにあるContent Factoryを使うためのルールです。アカウントを作るか、サービスを使うことで、あなたはこれを受け入れます。受け入れないのであれば、サービスを使わないでください。
 
-本サービスは OOO «МЕГАКАМПУС»（LLC MEGAKAMPUS）が提供します。OGRN 1107746107204、INN 7719743262、所在地：105318 ロシア・モスクワ市 ul. Izmaylovskiy val 2、3 階、区画 I、12G 号室。連絡は [@content_factory_adtbot](https://t.me/content_factory_adtbot) または info@megacampus.com へ。
+本サービスは HB AI DWC-LLC (登録番号 14228) が提供します。
+登記上の住所は Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates です。
+連絡は [@content_factory_adtbot](https://t.me/content_factory_adtbot) または info@megacampus.com へ。
 
 ## 2. 誰がサービスを使えるか
 

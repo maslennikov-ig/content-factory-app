@@ -1,6 +1,6 @@
 ---
 title: 개인정보 처리 고지
-updated: 2026-12-25
+updated: 2026-12-30
 language: ko
 ---
 
@@ -10,7 +10,9 @@ language: ko
 
 ## 1. 책임자와 연락 방법
 
-개인정보 운영자는 OOO «МЕГАКАМПУС»(LLC MEGAKAMPUS), OGRN 1107746107204, INN 7719743262, 주소: 105318 러시아 모스크바 ul. Izmaylovskiy val 2, 3층, 구획 I, 12G호입니다. 운영자는 factory.aidevteam.ru의 Content Factory에서 개인정보를 왜, 어떻게 처리하는지 결정하며 그 처리에 책임을 집니다.
+개인정보 운영자는 HB AI DWC-LLC (등록 번호 14228)입니다.
+회사의 등록 주소는 Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates입니다.
+운영자는 factory.aidevteam.ru의 Content Factory에서 개인정보를 왜, 어떻게 처리하는지 결정하며 그 처리에 책임을 집니다.
 
 가장 빠른 창구는 Telegram 봇 [@content_factory_adtbot](https://t.me/content_factory_adtbot)이며, 같은 봇이 지원 창구이기도 합니다. 권리에 관한 공식 요청은 info@megacampus.com으로 보내거나 위 주소로 우편으로 보내 주십시오. 데이터가 처리되고 있는지에 대한 요청은 도달일로부터 10영업일 이내에 답변합니다. 이 기간은 최대 5영업일까지 연장될 수 있으며, 그 사유를 알려 드립니다.
 

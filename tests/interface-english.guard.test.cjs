@@ -18,7 +18,7 @@ const EXEMPT = [
   ['apps/frontend/src/app/(app)/layout.tsx', 'Content Factory', 'Product name in the page metadata.'],
   ['apps/frontend/src/app/manifest.ts', 'Content Factory', 'Product name in the web app manifest.'],
   ['apps/frontend/src/components/public-saas/public-shell.tsx', 'Content Factory', 'Product name as the wordmark.'],
-  ['apps/frontend/src/components/public-saas/public-shell.tsx', 'Content Factory · AGPL-3.0', 'Product name and licence.'],
+  ['apps/frontend/src/components/public-saas/public-shell.tsx', 'Content Factory · HB AI DWC-LLC · AGPL-3.0', 'Product name, registered provider and licence.'],
   ['apps/frontend/src/components/public-saas/legal-document.tsx', 'CONTENT FACTORY', 'Product name as the wordmark.'],
   ['apps/frontend/src/components/public-saas/public-info-page.tsx', 'CONTENT FACTORY', 'Product name as the wordmark.'],
   ['apps/frontend/src/components/media/image-editor/image-editor-surface.tsx', 'Golos Text', 'Font name.'],

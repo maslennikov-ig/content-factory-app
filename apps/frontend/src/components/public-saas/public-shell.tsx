@@ -92,8 +92,8 @@ export function PublicShell({ children }: { children: ReactNode }) {
 
       <footer className="border-t border-cf-border bg-cf-navigation">
         <div className="mx-auto flex max-w-[1360px] flex-wrap items-center gap-x-[24px] gap-y-[12px] px-[16px] py-[20px] md:px-[24px]">
-          <span className="cf-caption text-cf-ink-muted">
-            Content Factory · AGPL-3.0
+          <span dir="ltr" className="cf-caption text-cf-ink-muted">
+            Content Factory · HB AI DWC-LLC · AGPL-3.0
           </span>
           {/* Where a person looks for them: the footer, next to the licence
               and the Source link, on every public page rather than only on

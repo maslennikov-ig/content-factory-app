@@ -1,6 +1,6 @@
 ---
 title: Informativa sulla privacy
-updated: 2026-12-25
+updated: 2026-12-30
 language: it
 ---
 
@@ -12,9 +12,9 @@ breve perché i dati sono pochi.
 
 ## 1. Chi è responsabile e come mettersi in contatto
 
-Il titolare del trattamento dei dati personali è OOO «МЕГАКАМПУС»
-(LLC MEGAKAMPUS), OGRN 1107746107204, INN 7719743262, con sede in 105318, Mosca,
-ul. Izmaylovskiy val 2, piano 3, locale I, stanza 12G, Russia. Il titolare decide
+Il titolare del trattamento dei dati personali è HB AI DWC-LLC (numero di registrazione 14228).
+La sede legale è in Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+Il titolare decide
 perché e come i dati personali sono trattati in Content Factory all'indirizzo
 factory.aidevteam.ru e risponde di tale trattamento.
 

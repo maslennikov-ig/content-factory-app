@@ -1,6 +1,6 @@
 ---
 title: إشعار الخصوصية
-updated: 2026-12-25
+updated: 2026-12-30
 language: ar
 ---
 
@@ -12,9 +12,9 @@ Content Factory (factory.aidevteam.ru)، ولماذا تحتاج إليها، و
 
 ## 1. من المسؤول وكيف تصل إليه
 
-مشغّل البيانات الشخصية هو OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS)، رقم التسجيل
-OGRN 1107746107204، الرقم الضريبي INN 7719743262، العنوان: 105318، موسكو،
-ul. Izmaylovskiy val 2، الطابق 3، الوحدة I، الغرفة 12G، روسيا. يقرّر المشغّل لماذا
+مشغّل البيانات الشخصية هو HB AI DWC-LLC (رقم التسجيل 14228).
+عنوان الشركة المسجّل هو Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+يقرّر المشغّل لماذا
 وكيف تُعالج البيانات الشخصية في Content Factory على factory.aidevteam.ru، وهو
 المسؤول عن هذه المعالجة.
 

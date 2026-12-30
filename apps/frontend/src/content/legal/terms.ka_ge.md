@@ -1,6 +1,6 @@
 ---
 title: გამოყენების პირობები
-updated: 2026-12-25
+updated: 2026-12-30
 language: ka_ge
 ---
 
@@ -12,9 +12,9 @@ language: ka_ge
 ანგარიშის შექმნით ან სერვისით სარგებლობით თქვენ იღებთ მათ. თუ არ იღებთ, ნუ
 ისარგებლებთ სერვისით.
 
-სერვისს უზრუნველყოფს OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN
-1107746107204, INN 7719743262, მისამართი: 105318, მოსკოვი,
-ul. Izmaylovskiy val 2, სართული 3, სათავსი I, ოთახი 12G, რუსეთი. დაუკავშირდით
+მომსახურებას გთავაზობთ HB AI DWC-LLC (რეგისტრაციის ნომერი 14228).
+კომპანიის იურიდიული მისამართია Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+დაუკავშირდით
 [@content_factory_adtbot](https://t.me/content_factory_adtbot)-ს ან info@megacampus.com-ს.
 
 ## 2. ვის შეუძლია სერვისით სარგებლობა

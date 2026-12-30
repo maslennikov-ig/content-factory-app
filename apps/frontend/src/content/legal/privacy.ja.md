@@ -1,6 +1,6 @@
 ---
 title: プライバシーに関するお知らせ
-updated: 2026-12-25
+updated: 2026-12-30
 language: ja
 ---
 
@@ -10,7 +10,9 @@ language: ja
 
 ## 1. 責任者と連絡方法
 
-個人データの運営者は OOO «МЕГАКАМПУС»（LLC MEGAKAMPUS）、OGRN 1107746107204、INN 7719743262、所在地：105318 ロシア・モスクワ市 ul. Izmaylovskiy val 2、3 階、区画 I、12G 号室です。運営者は factory.aidevteam.ru の Content Factory で個人データをなぜ・どのように処理するかを決定し、その処理に責任を負います。
+個人データの運営者は HB AI DWC-LLC (登録番号 14228) です。
+登記上の住所は Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates です。
+運営者は factory.aidevteam.ru の Content Factory で個人データをなぜ・どのように処理するかを決定し、その処理に責任を負います。
 
 いちばん速い窓口は Telegram ボット [@content_factory_adtbot](https://t.me/content_factory_adtbot) で、同じボットがサポートも兼ねています。権利に関する正式な請求は info@megacampus.com、または上記住所宛の郵送でお送りください。データが処理されているかどうかの請求には、到達から 10 営業日以内に回答します。この期間は 5 営業日を超えない範囲で延長することがあり、その理由をお知らせします。
 

@@ -1,6 +1,6 @@
 ---
 title: 隐私声明
-updated: 2026-12-25
+updated: 2026-12-30
 language: zh
 ---
 
@@ -10,7 +10,9 @@ language: zh
 
 ## 1. 谁负责，以及如何联系
 
-个人数据的运营者是 OOO «МЕГАКАМПУС»（LLC MEGAKAMPUS），OGRN 1107746107204，INN 7719743262，地址：105318，俄罗斯莫斯科，ul. Izmaylovskiy val 2，3 层，房舍 I，12G 室。运营者决定 factory.aidevteam.ru 上的 Content Factory 为何以及如何处理个人数据，并对该处理负责。
+个人数据的运营者是 HB AI DWC-LLC (注册号 14228)。
+公司的注册地址为 Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates。
+运营者决定 factory.aidevteam.ru 上的 Content Factory 为何以及如何处理个人数据，并对该处理负责。
 
 最快的渠道是 Telegram 机器人 [@content_factory_adtbot](https://t.me/content_factory_adtbot)；同一机器人也是支持渠道。涉及您权利的正式请求请发送至 info@megacampus.com，或按上述地址邮寄。关于您的数据是否被处理的请求，将在收到后 10 个工作日内答复；该期限最多可延长 5 个工作日，我们会说明原因。
 

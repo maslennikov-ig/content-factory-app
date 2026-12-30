@@ -1,6 +1,6 @@
 ---
 title: Avis de confidentialité
-updated: 2026-12-25
+updated: 2026-12-30
 language: fr
 ---
 
@@ -12,9 +12,9 @@ et comment s'en débarrasser. Elle est courte parce qu'il y a peu de données.
 
 ## 1. Qui est responsable et comment prendre contact
 
-Le responsable du traitement des données personnelles est OOO «МЕГАКАМПУС»
-(LLC MEGAKAMPUS), OGRN 1107746107204, INN 7719743262, adresse : 105318, Moscou,
-ul. Izmaylovskiy val 2, 3e étage, local I, bureau 12G, Russie. Le responsable
+Le responsable du traitement des données personnelles est HB AI DWC-LLC (numéro d’enregistrement 14228).
+Le siège social se situe à Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+Le responsable
 décide pourquoi et comment les données personnelles sont traitées dans Content
 Factory à l'adresse factory.aidevteam.ru, et répond de ce traitement.
 

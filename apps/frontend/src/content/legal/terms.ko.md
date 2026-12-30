@@ -1,6 +1,6 @@
 ---
 title: 이용약관
-updated: 2026-12-25
+updated: 2026-12-30
 language: ko
 ---
 
@@ -10,7 +10,9 @@ language: ko
 
 이것은 factory.aidevteam.ru에 있는 Content Factory를 이용하기 위한 규칙입니다. 계정을 만들거나 서비스를 이용함으로써 이용자는 이 규칙을 받아들입니다. 받아들이지 않는다면 서비스를 이용하지 마십시오.
 
-본 서비스는 OOO «МЕГАКАМПУС»(LLC MEGAKAMPUS)가 제공합니다. OGRN 1107746107204, INN 7719743262, 주소: 105318 러시아 모스크바 ul. Izmaylovskiy val 2, 3층, 구획 I, 12G호. 연락은 [@content_factory_adtbot](https://t.me/content_factory_adtbot) 또는 info@megacampus.com으로 하십시오.
+본 서비스는 HB AI DWC-LLC (등록 번호 14228)가 제공합니다.
+회사의 등록 주소는 Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates입니다.
+연락은 [@content_factory_adtbot](https://t.me/content_factory_adtbot) 또는 info@megacampus.com으로 하십시오.
 
 ## 2. 누가 서비스를 이용할 수 있는가
 

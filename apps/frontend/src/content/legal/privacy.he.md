@@ -1,6 +1,6 @@
 ---
 title: הצהרת פרטיות
-updated: 2026-12-25
+updated: 2026-12-30
 language: he
 ---
 
@@ -12,9 +12,9 @@ Content Factory (factory.aidevteam.ru), למה היא זקוקה לו, מי עו
 
 ## 1. מי אחראי וכיצד ליצור איתו קשר
 
-מפעיל המידע האישי הוא OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN 1107746107204,
-INN 7719743262, כתובת: 105318, מוסקבה, ul. Izmaylovskiy val 2, קומה 3, חלל I,
-חדר 12G, רוסיה. המפעיל מחליט למה וכיצד מעובד מידע אישי ב‑Content Factory בכתובת
+מפעיל המידע האישי הוא HB AI DWC-LLC (מספר רישום 14228).
+כתובתה הרשומה של החברה היא Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+המפעיל מחליט למה וכיצד מעובד מידע אישי ב‑Content Factory בכתובת
 factory.aidevteam.ru, והוא האחראי לעיבוד הזה.
 
 הערוץ המהיר ביותר הוא בוט Telegram [@content_factory_adtbot](https://t.me/content_factory_adtbot); אותו בוט הוא גם ערוץ התמיכה. פנייה

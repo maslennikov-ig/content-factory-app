@@ -1,6 +1,6 @@
 ---
 title: Gizlilik Bildirimi
-updated: 2026-12-25
+updated: 2026-12-30
 language: tr
 ---
 
@@ -12,9 +12,9 @@ bunlardan nasıl kurtulacağınızı anlatır. Kısadır, çünkü fazla veri yo
 
 ## 1. Kim sorumlu ve kendisine nasıl ulaşılır
 
-Kişisel verilerin işleyeni OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN
-1107746107204, INN 7719743262, adres: 105318, Moskova, ul. Izmaylovskiy val 2,
-kat 3, bölüm I, oda 12G, Rusya'dır. İşleyen, Content Factory'de
+Kişisel verilerin sorumlusu HB AI DWC-LLC (sicil numarası 14228) şirketidir.
+Şirketin kayıtlı adresi Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates şeklindedir.
+Veri sorumlusu, Content Factory'de
 (factory.aidevteam.ru) kişisel verilerin neden ve nasıl işlendiğine karar verir
 ve bu işlemeden sorumludur.
 

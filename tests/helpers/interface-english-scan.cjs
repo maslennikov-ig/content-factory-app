@@ -105,7 +105,7 @@ function scanInterfaceEnglish() {
       true,
       file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
     );
-    const relative = path.relative(repositoryRoot, file);
+    const relative = path.relative(repositoryRoot, file).split(path.sep).join('/');
     const report = (node, kind, text) => {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
       findings.push({

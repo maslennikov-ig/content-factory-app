@@ -615,29 +615,23 @@ const LEGAL_CONTENT_ALLOWLIST = new Map(
       'apps/frontend/src/content/legal/subprocessors.ru.md',
       'Сервер находится в Нидерландах. База данных, файлы, система рассылок и сборщик',
     ],
-    // Who provides the service, in both sources. This is a decision and belongs
-    // here: the documents named no one until 2026-08-22, and a data subject
-    // cannot address a request to "the owner". The owner confirmed that the
-    // company operating megacampus.ru operates this service too. Changing the
-    // operator has to come back through this ledger.
+    // The owner confirmed the same provider and data controller on 2026-12-30.
+    // The registered office and the server location are different facts.
     [
       'apps/frontend/src/content/legal/terms.en.md',
-      'The service is provided by OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN',
+      'The service is provided by HB AI DWC-LLC (registration number 14228).',
     ],
     [
       'apps/frontend/src/content/legal/terms.ru.md',
-      'Сервис предоставляет ООО «МЕГАКАМПУС», ОГРН 1107746107204, ИНН 7719743262,',
+      'Сервис предоставляет HB AI DWC-LLC (регистрационный номер 14228).',
     ],
-    // The same decision in the privacy policy, where the registered address
-    // makes the line read as a location claim. It is a legal address, not where
-    // the machine runs — that stays the Netherlands, four entries above.
     [
       'apps/frontend/src/content/legal/privacy.en.md',
-      'The operator of personal data is OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN',
+      'The operator of personal data is HB AI DWC-LLC (registration number 14228).',
     ],
     [
       'apps/frontend/src/content/legal/privacy.ru.md',
-      '«МЕГАКАМПУС», ОГРН 1107746107204, ИНН 7719743262, адрес: 105318, г. Москва,',
+      'Оператор персональных данных — HB AI DWC-LLC (регистрационный номер 14228).',
     ],
     [
       'apps/frontend/src/content/legal/privacy.en.md',
@@ -1369,9 +1363,26 @@ describe('Cloud-first SaaS public contract', () => {
   });
 
   test('keeps undecided commercial and infrastructure promises off public surfaces', () => {
-    expect(matches(PUBLIC_CLAIM_ROOTS, UNDECIDED_PUBLIC_CLAIM_PATTERN)).toEqual(
-      []
-    );
+    const footer = 'apps/frontend/src/components/public-saas/public-shell.tsx';
+    const signature = 'Content Factory · HB AI DWC-LLC · AGPL-3.0';
+    const claims = matches(PUBLIC_CLAIM_ROOTS, UNDECIDED_PUBLIC_CLAIM_PATTERN);
+    expect(
+      compareExactAllowlist(claims, new Map([[footer, new Set([signature])]]))
+    ).toEqual({ extra: [], stale: [] });
+  });
+
+  test('names the same registered company and address in every public notice', () => {
+    const address =
+      'Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates';
+    for (const language of shippedLanguages()) {
+      for (const document of ['terms', 'privacy']) {
+        const source = read(`${LEGAL_CONTENT_ROOT}/${document}.${language}.md`);
+        expect(source).toContain('HB AI DWC-LLC');
+        expect(source).toContain('14228');
+        expect(source.replace(/\s+/g, ' ')).toContain(address);
+        expect(source).not.toMatch(/МЕГАКАМПУС|MEGAKAMPUS|1107746107204|7719743262|105318/iu);
+      }
+    }
   });
 
   test('scans the legal documents with the same pattern as every other surface', () => {

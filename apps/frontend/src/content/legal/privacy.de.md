@@ -1,6 +1,6 @@
 ---
 title: Datenschutzhinweis
-updated: 2026-12-25
+updated: 2026-12-30
 language: de
 ---
 
@@ -13,9 +13,9 @@ gibt.
 
 ## 1. Wer verantwortlich ist und wie Sie Kontakt aufnehmen
 
-Verantwortlicher für die personenbezogenen Daten ist die OOO «МЕГАКАМПУС»
-(LLC MEGAKAMPUS), OGRN 1107746107204, INN 7719743262, Anschrift: 105318, Moskau,
-ul. Izmaylovskiy val 2, 3. Etage, Räumlichkeit I, Zimmer 12G, Russland. Der
+Verantwortlicher für die personenbezogenen Daten ist HB AI DWC-LLC (Registernummer 14228).
+Die eingetragene Anschrift lautet Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates.
+Der
 Verantwortliche entscheidet, warum und wie personenbezogene Daten in Content
 Factory unter factory.aidevteam.ru verarbeitet werden, und haftet für diese
 Verarbeitung.

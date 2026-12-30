@@ -1,6 +1,6 @@
 ---
 title: গোপনীয়তা বিজ্ঞপ্তি
-updated: 2026-12-25
+updated: 2026-12-30
 language: bn
 ---
 
@@ -12,9 +12,9 @@ language: bn
 
 ## 1. দায়িত্ব কার এবং কীভাবে যোগাযোগ করবেন
 
-ব্যক্তিগত তথ্যের অপারেটর হলো OOO «МЕГАКАМПУС» (LLC MEGAKAMPUS), OGRN
-1107746107204, INN 7719743262, ঠিকানা: 105318, মস্কো, ul. Izmaylovskiy val 2,
-তলা 3, প্রাঙ্গণ I, কক্ষ 12G, রাশিয়া। অপারেটর সিদ্ধান্ত নেয় কেন এবং কীভাবে
+ব্যক্তিগত তথ্যের অপারেটর হলো HB AI DWC-LLC (নিবন্ধন নম্বর 14228)।
+কোম্পানির নিবন্ধিত ঠিকানা Business Centre, Floor 3, Building A3, Business Park, Dubai South, Dubai, United Arab Emirates।
+অপারেটর সিদ্ধান্ত নেয় কেন এবং কীভাবে
 factory.aidevteam.ru-এ Content Factory-তে ব্যক্তিগত তথ্য প্রক্রিয়া করা হয়, এবং
 সেই প্রক্রিয়াকরণের জন্য দায়ী।
 
